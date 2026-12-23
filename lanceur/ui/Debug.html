@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Archstone — Avancé / Diagnostic</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#f0a262}a:hover{color:#f6b27a}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; box-sizing: border-box; display: flex; background-color: #07090b; color: #e8e1d3; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+  <nav aria-label="Navigation du launcher">
+    <div class="nv-links">
+      <a href="Main.dc.html">Jouer</a>
+      <a href="Settings.dc.html" aria-current="page">Paramètres</a>
+      <a href="About.dc.html">Aide</a>
+    </div>
+    <div class="nv-ver"><div>Archstone [VERSION]</div></div>
+  </nav>
+
+  <main style="flex: 1; box-sizing: border-box; padding: 28px 40px 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0; overflow: auto; height: 100%">
+    <div style="display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap">
+      <h1 style="margin: 0; font-family: Cinzel, serif; font-weight: 700; font-size: 32px; letter-spacing: 4px">Avancé / Diagnostic</h1>
+      <span id="leverState" role="status" aria-live="polite" style="margin-left: auto; font-size: 13px; color: #a3a5a5">Écran technique : mesures et leviers du moteur</span>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start">
+      <section aria-labelledby="diag-title" style="border: 1px solid #24282b; border-radius: 8px; background-color: #0e1113; padding: 22px; display: flex; flex-direction: column; gap: 6px">
+        <h2 id="diag-title" style="margin: 0 0 6px; font-family: Cinzel, serif; font-size: 16px; letter-spacing: 2px; color: #d9823b">Diagnostic</h2>
+        <div style="display: flex; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid #1d1610">
+          <div style="display: flex; flex-direction: column; gap: 2px; flex: 1">
+            <span style="font-size: 14px; color: #e8e1d3">Trace GPU</span>
+            <span style="font-size: 12px; color: #a3a5a5">Réglage expérimental · appliqué au prochain lancement</span>
+          </div>
+          <button type="button" id="diagTrace" role="switch" aria-checked="false" style="width: 96px; height: 34px; flex-shrink: 0; border-radius: 4px; border: 1px solid #3a2c1e; background-color: #14171a; color: #b4b5b4; font-family: Inter, sans-serif; font-size: 13px; cursor: pointer">Désactivé</button>
+        </div>
+        <div style="display: flex; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid #1d1610">
+          <div style="display: flex; flex-direction: column; gap: 2px; flex: 1">
+            <span style="font-size: 14px; color: #e8e1d3">Scout de l'ordonnanceur</span>
+            <span style="font-size: 12px; color: #a3a5a5">Réglage expérimental · appliqué au prochain lancement</span>
+          </div>
+          <button type="button" id="diagScout" role="switch" aria-checked="false" style="width: 96px; height: 34px; flex-shrink: 0; border-radius: 4px; border: 1px solid #3a2c1e; background-color: #14171a; color: #b4b5b4; font-family: Inter, sans-serif; font-size: 13px; cursor: pointer">Désactivé</button>
+        </div>
+        <div style="display: flex; gap: 10px; padding-top: 12px; flex-wrap: wrap">
+          <button type="button" id="openLogs" style="height: 42px; padding: 0 18px; border-radius: 4px; border: 1px solid #3a2c1e; background-color: transparent; color: #d5cdbf; font-family: Inter, sans-serif; font-size: 14px; cursor: pointer">Ouvrir le dossier des logs</button>
+          <button type="button" id="openLast" style="height: 42px; padding: 0 18px; border-radius: 4px; border: 1px solid #3a2c1e; background-color: transparent; color: #d5cdbf; font-family: Inter, sans-serif; font-size: 14px; cursor: pointer">Journal du dernier lancement</button>
+        </div>
+      </section>
+
+      <section aria-labelledby="exp-title" style="border: 1px solid #24282b; border-radius: 8px; background-color: #0e1113; padding: 22px; display: flex; flex-direction: column; gap: 6px">
+        <h2 id="exp-title" style="margin: 0 0 6px; font-family: Cinzel, serif; font-size: 16px; letter-spacing: 2px; color: #d9823b">Options expérimentales</h2>
+        <p style="margin: 0 0 6px; font-size: 12px; line-height: 1.5; color: #a3a5a5">Réglages avancés du moteur. La valeur affichée est celle appliquée aujourd'hui ; 0 laisse le moteur à son défaut. Chaque changement est écrit immédiatement (sauf -DryRun).</p>
+        <div style="display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid #1d1610">
+          <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+            <span style="font-size: 14px; color: #e8e1d3">Le thread invité cède son quantum au lieu de tourner</span>
+            <span style="font-size: 12px; color: #a3a5a5">Réglage expérimental · appliqué au prochain lancement</span>
+          </div>
+          <button type="button" role="switch" aria-checked="false" data-lever="guest-spin-yield" data-kind="flag" style="width: 96px; height: 34px; flex-shrink: 0; border-radius: 4px; border: 1px solid #3a2c1e; background-color: #14171a; color: #b4b5b4; font-family: Inter, sans-serif; font-size: 13px; cursor: pointer">0</button>
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid #1d1610">
+          <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+            <span style="font-size: 14px; color: #e8e1d3">Attente bloquante maximale, en millisecondes</span>
+            <span style="font-size: 12px; color: #a3a5a5">Réglage expérimental · appliqué au prochain lancement</span>
+          </div>
+          <input type="number" min="0" max="3600" step="1" value="0" data-lever="guest-spin-waitms" data-kind="num" style="width: 96px; height: 34px; flex-shrink: 0; padding: 0 8px; box-sizing: border-box; border-radius: 4px; border: 1px solid #3a2c1e; background-color: #101316; color: #e8e1d3; font-family: Inter, sans-serif; font-size: 14px">
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid #1d1610">
+          <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+            <span style="font-size: 14px; color: #e8e1d3">Nombre de tours de spin avant l'attente bloquante</span>
+            <span style="font-size: 12px; color: #a3a5a5">Réglage expérimental · appliqué au prochain lancement</span>
+          </div>
+          <input type="number" min="0" max="3600" step="1" value="0" data-lever="guest-spin-k" data-kind="num" style="width: 96px; height: 34px; flex-shrink: 0; padding: 0 8px; box-sizing: border-box; border-radius: 4px; border: 1px solid #3a2c1e; background-color: #101316; color: #e8e1d3; font-family: Inter, sans-serif; font-size: 14px">
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid #1d1610">
+          <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+            <span style="font-size: 14px; color: #e8e1d3">Parque le thread pendant le balayage des descripteurs</span>
+            <span style="font-size: 12px; color: #a3a5a5">Réglage expérimental · appliqué au prochain lancement</span>
+          </div>
+          <button type="button" role="switch" aria-checked="false" data-lever="guest-scan-park" data-kind="flag" style="width: 96px; height: 34px; flex-shrink: 0; border-radius: 4px; border: 1px solid #3a2c1e; background-color: #14171a; color: #b4b5b4; font-family: Inter, sans-serif; font-size: 13px; cursor: pointer">0</button>
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid #1d1610">
+          <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+            <span style="font-size: 14px; color: #e8e1d3">Soumission rapide des command buffers (0, 1 ou 2)</span>
+            <span style="font-size: 12px; color: #a3a5a5">Réglage expérimental · appliqué au prochain lancement</span>
+          </div>
+          <input type="number" min="0" max="3600" step="1" value="0" data-lever="gpu-submit-fast" data-kind="num" style="width: 96px; height: 34px; flex-shrink: 0; padding: 0 8px; box-sizing: border-box; border-radius: 4px; border: 1px solid #3a2c1e; background-color: #101316; color: #e8e1d3; font-family: Inter, sans-serif; font-size: 14px">
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid #1d1610">
+          <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+            <span style="font-size: 14px; color: #e8e1d3">Soumission rapide côté APS5 (0 ou 1)</span>
+            <span style="font-size: 12px; color: #a3a5a5">Réglage expérimental · appliqué au prochain lancement</span>
+          </div>
+          <input type="number" min="0" max="3600" step="1" value="0" data-lever="submit-fast" data-kind="num" style="width: 96px; height: 34px; flex-shrink: 0; padding: 0 8px; box-sizing: border-box; border-radius: 4px; border: 1px solid #3a2c1e; background-color: #101316; color: #e8e1d3; font-family: Inter, sans-serif; font-size: 14px">
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid #1d1610">
+          <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+            <span style="font-size: 14px; color: #e8e1d3">Chemin rapide pour les DCB</span>
+            <span style="font-size: 12px; color: #a3a5a5">Réglage expérimental · appliqué au prochain lancement</span>
+          </div>
+          <button type="button" role="switch" aria-checked="false" data-lever="gpu-dcb-fast" data-kind="flag" style="width: 96px; height: 34px; flex-shrink: 0; border-radius: 4px; border: 1px solid #3a2c1e; background-color: #14171a; color: #b4b5b4; font-family: Inter, sans-serif; font-size: 13px; cursor: pointer">0</button>
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid #1d1610">
+          <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+            <span style="font-size: 14px; color: #e8e1d3">Microsecondes de spin GPU avant attente</span>
+            <span style="font-size: 12px; color: #a3a5a5">Réglage expérimental · appliqué au prochain lancement</span>
+          </div>
+          <input type="number" min="0" max="3600" step="1" value="0" data-lever="gpu-spin-us" data-kind="num" style="width: 96px; height: 34px; flex-shrink: 0; padding: 0 8px; box-sizing: border-box; border-radius: 4px; border: 1px solid #3a2c1e; background-color: #101316; color: #e8e1d3; font-family: Inter, sans-serif; font-size: 14px">
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid #1d1610">
+          <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+            <span style="font-size: 14px; color: #e8e1d3">Microsecondes de spin à la remise du travail</span>
+            <span style="font-size: 12px; color: #a3a5a5">Réglage expérimental · appliqué au prochain lancement</span>
+          </div>
+          <input type="number" min="0" max="3600" step="1" value="0" data-lever="handoff-spin-us" data-kind="num" style="width: 96px; height: 34px; flex-shrink: 0; padding: 0 8px; box-sizing: border-box; border-radius: 4px; border: 1px solid #3a2c1e; background-color: #101316; color: #e8e1d3; font-family: Inter, sans-serif; font-size: 14px">
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid #1d1610">
+          <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+            <span style="font-size: 14px; color: #e8e1d3">Budget de spin par image</span>
+            <span style="font-size: 12px; color: #a3a5a5">Réglage expérimental · appliqué au prochain lancement</span>
+          </div>
+          <input type="number" min="0" max="3600" step="1" value="0" data-lever="spin-budget" data-kind="num" style="width: 96px; height: 34px; flex-shrink: 0; padding: 0 8px; box-sizing: border-box; border-radius: 4px; border: 1px solid #3a2c1e; background-color: #101316; color: #e8e1d3; font-family: Inter, sans-serif; font-size: 14px">
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid #1d1610">
+          <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+            <span style="font-size: 14px; color: #e8e1d3">Mode de sémaphore de spin</span>
+            <span style="font-size: 12px; color: #a3a5a5">Réglage expérimental · appliqué au prochain lancement</span>
+          </div>
+          <input type="number" min="0" max="3600" step="1" value="0" data-lever="spin-semaphore" data-kind="num" style="width: 96px; height: 34px; flex-shrink: 0; padding: 0 8px; box-sizing: border-box; border-radius: 4px; border: 1px solid #3a2c1e; background-color: #101316; color: #e8e1d3; font-family: Inter, sans-serif; font-size: 14px">
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid #1d1610">
+          <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+            <span style="font-size: 14px; color: #e8e1d3">Garde contre les stores sur pointeur nul</span>
+            <span style="font-size: 12px; color: #a3a5a5">Réglage expérimental · appliqué au prochain lancement</span>
+          </div>
+          <button type="button" role="switch" aria-checked="false" data-lever="null-store-guard" data-kind="flag" style="width: 96px; height: 34px; flex-shrink: 0; border-radius: 4px; border: 1px solid #3a2c1e; background-color: #14171a; color: #b4b5b4; font-family: Inter, sans-serif; font-size: 13px; cursor: pointer">0</button>
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid #1d1610">
+          <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+            <span style="font-size: 14px; color: #e8e1d3">Jeu de correctifs à l'exécution (0 = aucun)</span>
+            <span style="font-size: 12px; color: #a3a5a5">Réglage expérimental · appliqué au prochain lancement</span>
+          </div>
+          <input type="number" min="0" max="3600" step="1" value="0" data-lever="runtime-patch" data-kind="num" style="width: 96px; height: 34px; flex-shrink: 0; padding: 0 8px; box-sizing: border-box; border-radius: 4px; border: 1px solid #3a2c1e; background-color: #101316; color: #e8e1d3; font-family: Inter, sans-serif; font-size: 14px">
+        </div>
+      </section>
+    </div>
+
+    <section aria-labelledby="log-title" style="border: 1px solid #24282b; border-radius: 8px; background-color: #0e1113; padding: 22px; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 180px">
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+        <h2 id="log-title" style="margin: 0; font-family: Cinzel, serif; font-size: 16px; letter-spacing: 2px; color: #d9823b">Journal du dernier lancement</h2>
+        <span id="logMeta" style="font-size: 13px; color: #a3a5a5; margin-left: auto">[DATE] · [DURÉE]</span>
+      </div>
+      <pre id="logBody" style="margin: 0; flex: 1; min-height: 120px; max-width: 100%; overflow: auto; padding: 14px; border-radius: 6px; background-color: #0a0907; border: 1px solid #1d1610; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.6; color: #b4b5b4; white-space: pre-wrap; overflow-wrap: anywhere">Aucun lancement enregistré pour l'instant : le journal du dernier lancement s'affiche ici.</pre>
+    </section>
+  </main>
+</div>
+</x-dc>
+</body>
+</html>

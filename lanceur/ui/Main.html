@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Archstone — Accueil</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#f0a262}a:hover{color:#f6b27a}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; box-sizing: border-box; display: flex; background-color: #07090b; color: #e8e1d3; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+  <nav aria-label="Navigation du launcher">
+    <div class="nv-links">
+      <a href="Main.dc.html" aria-current="page">Jouer</a>
+      <a href="Settings.dc.html">Paramètres</a>
+      <a href="About.dc.html">Aide</a>
+    </div>
+    <div class="nv-ver"><div>Archstone [VERSION]</div></div>
+  </nav>
+
+  <main class="hm">
+    <div class="hm-col">
+      <h1>ARCHSTONE</h1>
+      <p id="hmState" class="hm-state">—</p>
+      <div class="hm-prof" role="radiogroup" aria-label="Profil d'image">
+        <button type="button" role="radio" data-profile="perf" aria-checked="false"><b>Performance</b><span>Plus d’images</span></button>
+        <button type="button" role="radio" data-profile="equi" aria-checked="false"><b>Équilibré</b><span>Conseillé</span></button>
+        <button type="button" role="radio" data-profile="qual" aria-checked="false"><b>Qualité</b><span>Plus de détails</span></button>
+      </div>
+      <p id="hmProf" class="hm-gpu" style="margin:-12px 0 20px">—</p>
+      <a id="btnPlay" href="#">JOUER</a>
+      <button type="button" id="btnSetup" style="display: none">Préparer le jeu</button>
+      <span id="launchNote" data-launch-state="idle"></span>
+      <p class="hm-gpu"><i id="hmDot"></i><span id="hmGpu">—</span></p>
+    </div>
+    <div class="hm-foot">
+      <span id="kFooter">—</span>
+      <p id="dumpNotice"></p>
+    </div>
+    <div hidden><span id="kDumpState"></span><span id="kDumpDetail"></span><span id="kBuildState"></span><span id="kBuildDetail"></span><span id="kShaderState"></span><span id="kShaderDetail"></span></div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

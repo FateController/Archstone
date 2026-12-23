@@ -1,0 +1,121 @@
+{
+  "_comment": "Textes de l'ecran de preparation des shaders, peints par le MOTEUR dans la fenetre du jeu. Le launcher ecrit ces trois lignes (titre, compteur, detail) dans archstone-progress.txt AVANT le lancement ; le moteur remplace {done} {total} {percent} {seconds} {pipelines} {shaders} par ses propres mesures. Aucun pourcentage n'est calcule ni ecrit ici : seuls les jetons passent.",
+  "_format": "titre = une ligne ; compteur = une ligne ; detail = une ligne. Chaque ligne fait moins de 190 caracteres (le moteur en garde 191).",
+  "langs": {
+    "ar-AE": {
+      "title": "تحضير التظليل",
+      "counter": "{done} من {total} · {percent} %",
+      "detail": "الوقت المنقضي: {seconds} ث · المتبقي {pipelines} خطوة و {shaders} تظليل"
+    },
+    "da-DK": {
+      "title": "Forbereder shaders",
+      "counter": "{done} af {total} · {percent} %",
+      "detail": "Forløbet tid: {seconds} s · {pipelines} trin og {shaders} shaders tilbage"
+    },
+    "de-DE": {
+      "title": "Shader werden vorbereitet",
+      "counter": "{done} von {total} · {percent} %",
+      "detail": "Verstrichen: {seconds} s · {pipelines} Schritte und {shaders} Shader übrig"
+    },
+    "en-GB": {
+      "title": "Preparing shaders",
+      "counter": "{done} of {total} · {percent} %",
+      "detail": "Elapsed: {seconds} s · {pipelines} steps and {shaders} shaders left"
+    },
+    "en-US": {
+      "title": "Preparing shaders",
+      "counter": "{done} of {total} · {percent} %",
+      "detail": "Elapsed time: {seconds} s · {pipelines} steps and {shaders} shaders left"
+    },
+    "es-419": {
+      "title": "Preparando los shaders",
+      "counter": "{done} de {total} · {percent} %",
+      "detail": "Tiempo transcurrido: {seconds} s · quedan {pipelines} pasos y {shaders} shaders"
+    },
+    "es-ES": {
+      "title": "Preparando los shaders",
+      "counter": "{done} de {total} · {percent} %",
+      "detail": "Tiempo transcurrido: {seconds} s · quedan {pipelines} pasos y {shaders} shaders"
+    },
+    "fi-FI": {
+      "title": "Varjostimien valmistelu",
+      "counter": "{done} / {total} · {percent} %",
+      "detail": "Kulunut aika: {seconds} s · jäljellä {pipelines} vaihetta ja {shaders} varjostinta"
+    },
+    "fr-CA": {
+      "title": "Préparation des shaders",
+      "counter": "{done} sur {total} · {percent} %",
+      "detail": "Temps écoulé : {seconds} s · reste {pipelines} étapes et {shaders} shaders"
+    },
+    "it-IT": {
+      "title": "Preparazione degli shader",
+      "counter": "{done} di {total} · {percent} %",
+      "detail": "Tempo trascorso: {seconds} s · restano {pipelines} passaggi e {shaders} shader"
+    },
+    "ja-JP": {
+      "title": "シェーダーを準備しています",
+      "counter": "{done} / {total} · {percent} %",
+      "detail": "経過時間: {seconds} 秒 · 残り {pipelines} ステップ、{shaders} シェーダー"
+    },
+    "ko-KR": {
+      "title": "셰이더 준비 중",
+      "counter": "{done} / {total} · {percent} %",
+      "detail": "경과 시간: {seconds}초 · 남은 단계 {pipelines}개, 셰이더 {shaders}개"
+    },
+    "nl-NL": {
+      "title": "Shaders worden voorbereid",
+      "counter": "{done} van {total} · {percent} %",
+      "detail": "Verstreken: {seconds} s · nog {pipelines} stappen en {shaders} shaders"
+    },
+    "no-NO": {
+      "title": "Forbereder shadere",
+      "counter": "{done} av {total} · {percent} %",
+      "detail": "Medgått tid: {seconds} s · {pipelines} trinn og {shaders} shadere igjen"
+    },
+    "pl-PL": {
+      "title": "Przygotowywanie shaderów",
+      "counter": "{done} z {total} · {percent} %",
+      "detail": "Upłynęło: {seconds} s · pozostało {pipelines} kroków i {shaders} shaderów"
+    },
+    "pt-BR": {
+      "title": "Preparando os shaders",
+      "counter": "{done} de {total} · {percent} %",
+      "detail": "Tempo decorrido: {seconds} s · faltam {pipelines} etapas e {shaders} shaders"
+    },
+    "pt-PT": {
+      "title": "A preparar os shaders",
+      "counter": "{done} de {total} · {percent} %",
+      "detail": "Tempo decorrido: {seconds} s · faltam {pipelines} etapas e {shaders} shaders"
+    },
+    "ru-RU": {
+      "title": "Подготовка шейдеров",
+      "counter": "{done} из {total} · {percent} %",
+      "detail": "Прошло: {seconds} с · осталось {pipelines} шагов и {shaders} шейдеров"
+    },
+    "sv-SE": {
+      "title": "Förbereder shaders",
+      "counter": "{done} av {total} · {percent} %",
+      "detail": "Förfluten tid: {seconds} s · {pipelines} steg och {shaders} shaders kvar"
+    },
+    "th-TH": {
+      "title": "กำลังเตรียมเชเดอร์",
+      "counter": "{done} จาก {total} · {percent} %",
+      "detail": "เวลาที่ผ่านไป: {seconds} วินาที · เหลือ {pipelines} ขั้นตอน และ {shaders} เชเดอร์"
+    },
+    "tr-TR": {
+      "title": "Gölgelendiriciler hazırlanıyor",
+      "counter": "{done} / {total} · {percent} %",
+      "detail": "Geçen süre: {seconds} sn · kalan {pipelines} adım ve {shaders} gölgelendirici"
+    },
+    "zh-Hans": {
+      "title": "正在准备着色器",
+      "counter": "{done} / {total} · {percent} %",
+      "detail": "已用时间：{seconds} 秒 · 剩余 {pipelines} 步，{shaders} 个着色器"
+    },
+    "zh-Hant": {
+      "title": "正在準備著色器",
+      "counter": "{done} / {total} · {percent} %",
+      "detail": "已用時間：{seconds} 秒 · 剩餘 {pipelines} 步，{shaders} 個著色器"
+    }
+  }
+}

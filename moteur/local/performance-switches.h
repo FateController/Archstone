@@ -1,0 +1,289 @@
+#pragma once
+// Runtime switches of the performance paths. Their defaults are the release settings (the values the variables
+// define them with); an environment variable sets one for an A/B or a workaround (0 turns a path off). The GPU
+// thread applies them once, before it consumes commands. Values outside a switch's range abort.
+
+#include "native-buffer-residency.h"
+#include "local-platform.h"
+#include "live-switch.h"
+#include "mode-toggle.h"
+#include "native-resource-state.h"
+#include "speculation-ram-gate.h"
+#include "spin-gate.h"
+#include "weave.h"
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+extern "C" {
+extern volatile std::atomic_uint32_t arch_local_frame_pipeline_mode;
+extern volatile std::atomic_uint32_t arch_local_image_pool_mode;
+extern volatile std::atomic_uint32_t arch_local_backing_read_mode;
+extern volatile std::atomic<uint32_t> arch_local_move_compare;
+extern volatile std::atomic_uint32_t arch_local_stream_upload_mode;
+extern volatile std::atomic_uint32_t arch_local_binding_scratch_mode;
+extern volatile std::atomic_uint32_t arch_local_draw_run_ranges_mode;
+extern volatile std::atomic_uint32_t arch_local_image_barrier_dedupe;
+extern volatile std::atomic_uint32_t arch_local_draw_read_after_write;
+extern volatile std::atomic_uint32_t arch_local_pending_drain_mode;
+extern volatile std::atomic_uint32_t arch_local_write_guard_mode;
+extern volatile std::atomic_uint32_t arch_local_flush_defer;
+extern volatile std::atomic_uint32_t arch_local_framegen_sleep;
+extern volatile std::atomic_uint32_t arch_local_dispatch_batch;
+extern volatile std::atomic_uint32_t arch_local_draw_batch;
+extern volatile std::atomic<uint32_t> arch_local_upload_prologue;
+extern volatile std::atomic_uint32_t arch_local_async_lod_stats_mode;
+extern volatile std::atomic<uint32_t> arch_local_buffer_reclaim_mode;
+extern volatile std::atomic<uint32_t> arch_local_unmap_protect_skip_mode;
+extern volatile std::atomic<uint32_t> arch_local_pm4_regfile;
+extern volatile std::atomic<uint32_t> arch_local_upload_lanes;
+#if defined(ARCH_LOCAL_VULKAN_RECORDING)
+extern volatile std::atomic_uint32_t arch_local_vulkan_recording_mode;
+extern volatile std::atomic_uint32_t arch_local_deferred_submit_mode;
+extern volatile std::atomic_uint32_t arch_local_native_xpr_mode;
+extern volatile std::atomic_uint32_t arch_local_draw_packets_mode;
+extern volatile std::atomic_uint32_t arch_local_native_xpr_predict_mode;
+extern volatile std::atomic_uint32_t arch_local_native_image_proof_mode;
+extern volatile std::atomic_uint32_t arch_local_async_xpr_pipelines_mode;
+extern volatile std::atomic_uint32_t arch_local_native_xpr_relocate_mode;
+extern volatile std::atomic_uint32_t arch_local_native_xpr_store_budget;
+extern volatile std::atomic_uint32_t arch_local_native_xpr_keep_frames;
+extern volatile std::atomic_uint32_t arch_local_native_xpr_instance_mode;
+extern volatile std::atomic_uint32_t arch_local_table_xpr_mode;
+extern volatile std::atomic_uint32_t arch_local_table_dispatch_mode;
+extern volatile std::atomic_uint32_t arch_local_table_indirect_mode;
+extern volatile std::atomic_uint32_t arch_local_table_store_budget;
+extern volatile std::atomic_uint32_t arch_local_table_set_proofs;
+extern volatile std::atomic_uint32_t arch_local_table_mru;
+extern volatile std::atomic_uint32_t arch_local_table_target_read;
+extern volatile std::atomic<uint32_t> arch_local_table_gather_memo; // ARCH_TABLE_GATHER_MEMO (local/table-xpr.inc TableGather)
+#endif
+extern volatile std::atomic_uint32_t arch_local_scout_mode;
+// Speculative translation of graphics command buffers (src/graphics/guest_gpu/speculation.h).
+extern volatile std::atomic_uint32_t arch_local_speculate_mode;
+extern volatile std::atomic_uint32_t arch_local_speculate_threads;
+// Queue 0's draws translated on worker threads and woven back in order (weave.h).
+extern volatile std::atomic_uint32_t arch_local_weave_mode;
+extern volatile std::atomic_uint32_t arch_local_weave_workers;
+extern volatile std::atomic_uint32_t arch_local_weave_calls;
+}
+
+inline void InitializePerformanceSwitches() {
+	struct Switch {
+		const char*                     environment;
+		volatile std::atomic_uint32_t* value;
+		uint32_t                        minimum = 0;
+		uint32_t                        maximum = 1;
+	};
+	const std::array switches {
+	    // Shader resource preparation.
+	    Switch {"ARCH_SRT_PREDICATES", &arch_local_srt_predicate_mode},
+	    Switch {"ARCH_PREPARATION_SCRATCH", &arch_local_preparation_scratch_mode},
+	    Switch {"ARCH_PREPARATION_LOOKUP", &arch_local_preparation_lookup_mode},
+	    Switch {"ARCH_PREPARATION_TRIM", &arch_local_preparation_trim_mode},
+	    Switch {"ARCH_SPECIALIZATION_GUARD", &arch_local_specialization_guard_mode},
+	    Switch {"ARCH_PIPELINE_INDEX", &arch_local_pipeline_index_mode},
+	    Switch {"ARCH_BINDING_SCRATCH", &arch_local_binding_scratch_mode},
+	    Switch {"ARCH_DRAW_RUN_RANGES", &arch_local_draw_run_ranges_mode},
+	    // Buffers and guest memory.
+	    Switch {"ARCH_BUFFER_RESIDENCY", &arch_local_buffer_residency_mode},
+	    Switch {"ARCH_COPY_FEEDBACK", &arch_local_copy_feedback_mode},
+	    Switch {"ARCH_ASYNC_LOD_STATS", &arch_local_async_lod_stats_mode},
+	    Switch {"ARCH_BACKING_READ", &arch_local_backing_read_mode},
+	    // The game's large memmoves write only the pages whose bytes differ (default on; 0 for an A/B).
+	    Switch {"ARCH_GUEST_MOVE_COMPARE", &arch_local_move_compare},
+	    Switch {"ARCH_STREAM_UPLOAD", &arch_local_stream_upload_mode},
+	    Switch {"ARCH_FRAME_PIPELINE", &arch_local_frame_pipeline_mode},
+	    Switch {"ARCH_WRITE_WINDOW_HANDOFF", &arch_local_write_window_handoff_mode},
+	    Switch {"ARCH_READBACK_DETACH", &arch_local_readback_detach_mode},
+	    Switch {"ARCH_ASYNC_WRITE_READBACK", &arch_local_async_write_readback_mode},
+	    Switch {"ARCH_READBACK_SLOTS", &arch_local_readback_slots_mode},
+	    // 1: buffer upload copies on the upload worker; 2: image staging copies as well.
+	    Switch {"ARCH_ASYNC_UPLOAD", &arch_local_async_upload_mode, 0, 2},
+	    // The upload and recording workers spin for new work only while this process's CPUs keep three idle
+	    // (spin-gate.h); 0 always, 2 never.
+	    Switch {"ARCH_SPIN_GATE", &arch_local_spin_gate, 0, 2},
+	    Switch {"ARCH_BUFFER_RECLAIM", &arch_local_buffer_reclaim_mode},
+	    Switch {"ARCH_UNMAP_PROTECT_SKIP", &arch_local_unmap_protect_skip_mode},
+	    // The indirect register tables' plain stores without their calls (pm4Handlers.cpp Pm4Regfile; 2 = verify). Read
+	    // once a packet; the descriptors are proven once, at the first packet with it on, whatever the value.
+	    Switch {"ARCH_PM4_REGFILE", &arch_local_pm4_regfile, 0, 2},
+	    // The upload worker's write protections over two lanes (async-upload.h; 1 one, 2 two, 3 two with the order checks).
+	    // Read once a batch; the second thread, made at the first split, sleeps whatever the value.
+	    Switch {"ARCH_UPLOAD_LANES", &arch_local_upload_lanes, 1, 3},
+	    Switch {"ARCH_BDA_DIRTY_REGIONS", &arch_local_bda_dirty_regions_mode},
+	    Switch {"ARCH_GLOBAL_BARRIER_DEDUPE", &arch_local_global_barrier_dedupe},
+	    Switch {"ARCH_RANGE_SET_FAST", &arch_local_range_set_fast_mode},
+	    Switch {"ARCH_IMAGE_GRANULES", &arch_local_image_granules_mode, 0, 2},
+	    Switch {"ARCH_TEXTURE_RESOLVE_PAGES", &arch_local_texture_resolve_pages_mode},
+	    Switch {"ARCH_PARTIAL_IMAGE_DIRTY", &arch_local_partial_image_dirty_mode},
+	    Switch {"ARCH_PARTIAL_ROW_BANDS", &arch_local_partial_row_bands_mode},
+	    // Sampled views refresh only their levels of a streamed texture (default on; 0 for an A/B).
+	    Switch {"ARCH_TEXTURE_LEVELS", &arch_local_texture_levels_mode},
+	    Switch {"ARCH_ASYNC_REPROTECT", &arch_local_async_reprotect_mode},
+	    Switch {"ARCH_READBACK_NARROW", &arch_local_readback_narrow_mode},
+	    // Also creates the transfer queue at device creation (vulkanWindow.cpp).
+	    Switch {"ARCH_READBACK_QUEUE", &arch_local_readback_queue_mode},
+	    // Default 2: on unless read guards are on (0 for an A/B). 1 also spans with
+	    // ARCH_READ_GUARD=1 (not tested).
+	    Switch {"ARCH_READBACK_SPAN", &arch_local_readback_span_mode, 0, 2},
+	    // Images and command submission.
+	    Switch {"ARCH_IMAGE_BARRIER_DEDUPE", &arch_local_image_barrier_dedupe},
+	    // 1: a draw that reads an image it writes (the deferred decals' G-buffer) waits for the last draw's write: no
+	    // 2x2 holes in overlapping decals (issue #315), up to ~15% slower where there are hundreds of them. Default 0.
+	    Switch {"ARCH_DRAW_READ_AFTER_WRITE", &arch_local_draw_read_after_write},
+	    Switch {"ARCH_IMAGE_POOL", &arch_local_image_pool_mode},
+	    Switch {"ARCH_PENDING_DRAIN", &arch_local_pending_drain_mode},
+	    // 1: a guest write of the command processor lands at once, hidden from the game until the older upload jobs are
+	    // done (local/write-guard.h); 0: it waits for them (per-page protection churn on the mapped views is behind
+	    // MEMORY_MANAGEMENT blue screens on small-memory Windows PCs, #5, #50). Unset: on under ARCH_SPECULATE=4 only.
+	    Switch {"ARCH_WRITE_GUARD", &arch_local_write_guard_mode},
+	    // Submissions the GPU has still to run for a flush nothing waits on to be deferred (0: never).
+	    Switch {"ARCH_FLUSH_DEFER", &arch_local_flush_defer, 0, 64},
+	    // DLSS-G frames' Reflex sleep (0: none).
+	    Switch {"ARCH_FRAMEGEN_SLEEP", &arch_local_framegen_sleep},
+	    // Dispatches recorded per submission.
+	    Switch {"ARCH_DISPATCH_BATCH", &arch_local_dispatch_batch, 1, 65536},
+	    // Draws recorded per submission (0: no limit).
+	    Switch {"ARCH_DRAW_BATCH", &arch_local_draw_batch, 0, 65536},
+	    // Buffer uploads of pages dirty since before the open command buffer in its upload prologue (on by default).
+	    Switch {"ARCH_UPLOAD_PROLOGUE", &arch_local_upload_prologue},
+#if defined(ARCH_LOCAL_VULKAN_RECORDING)
+	    Switch {"ARCH_VULKAN_RECORDING", &arch_local_vulkan_recording_mode},
+	    Switch {"ARCH_DEFERRED_SUBMIT", &arch_local_deferred_submit_mode},
+	    // 1: native XPR draws; 2: verification (the normal path draws and is compared).
+	    Switch {"ARCH_NATIVE_XPR", &arch_local_native_xpr_mode, 0, 2},
+	    Switch {"ARCH_DRAW_PACKETS", &arch_local_draw_packets_mode},
+	    Switch {"ARCH_NATIVE_XPR_PREDICT", &arch_local_native_xpr_predict_mode},
+	    Switch {"ARCH_NATIVE_IMAGE_PROOF", &arch_local_native_image_proof_mode},
+	    Switch {"ARCH_ASYNC_XPR_PIPELINES", &arch_local_async_xpr_pipelines_mode},
+	    Switch {"ARCH_NATIVE_XPR_RELOCATE", &arch_local_native_xpr_relocate_mode},
+	    // Native XPR store requests per frame (0: no limit).
+	    Switch {"ARCH_NATIVE_XPR_STORE_BUDGET", &arch_local_native_xpr_store_budget, 0, 65536},
+	    // Frames an unused native XPR record stays (at least 2).
+	    Switch {"ARCH_NATIVE_XPR_KEEP_FRAMES", &arch_local_native_xpr_keep_frames, 0, 1000000},
+	    Switch {"ARCH_NATIVE_XPR_INSTANCES", &arch_local_native_xpr_instance_mode},
+	    // Table draws (src/local/table-xpr.inc), with native XPR draws; 2 also continues clean runs.
+	    Switch {"ARCH_TABLE_XPR", &arch_local_table_xpr_mode, 0, 2},
+	    // The scout thread (graphics/guest_gpu/scout.h; default 1, Steam Deck builds 0): 0 off, 1 tickets used, 2
+	    // verifier (tickets compared). It stands down while the spin gate is shut (ARCH_SPIN_GATE).
+	    Switch {"ARCH_SCOUT", &arch_local_scout_mode, 0, 2},
+	    // Table dispatches (src/local/table-xpr.inc).
+	    Switch {"ARCH_TABLE_DISPATCH", &arch_local_table_dispatch_mode},
+	    // The table path's gather: a V# unchanged at its index since the last draw keeps its resolved entry (no hash;
+	    // default on, 0 for an A/B).
+	    Switch {"ARCH_TABLE_GATHER_MEMO", &arch_local_table_gather_memo},
+	    // Table dispatches of programs with an address probe's indirect image or reads by device address at offsets no
+	    // slot fixes (the light loops; default on, 0 for an A/B).
+	    Switch {"ARCH_TABLE_INDIRECT", &arch_local_table_indirect_mode},
+	    // Table store requests per frame (0: no limit).
+	    Switch {"ARCH_TABLE_STORE_BUDGET", &arch_local_table_store_budget, 0, 65536},
+	    // Table set image uses checked again only when they changed (default on; 0 checks all, 2 verifies).
+	    Switch {"ARCH_TABLE_SET_PROOFS", &arch_local_table_set_proofs, 0, 2},
+	    // Table lookups that ask the last answer first (bits: pair cache size, variant, image set).
+	    Switch {"ARCH_TABLE_MRU", &arch_local_table_mru, 0, 7},
+	    // Table image sets that hold a target the shaders sample (on by default under ARCH_SPECULATE=4, set below;
+	    // local/native-xpr.inc).
+	    Switch {"ARCH_TABLE_TARGET_READ", &arch_local_table_target_read},
+#endif
+	    Switch {"ARCH_SPECULATE", &arch_local_speculate_mode, 0, 4},
+	    Switch {"ARCH_SPECULATE_THREADS", &arch_local_speculate_threads, 1, 12},
+	    // The weave (weave.h; on by default where its start gates allow, 0 turns it off): its workers (0: as many as the
+	    // performance cores spare, at most 8) and the table calls a parcel.
+	    Switch {"ARCH_WEAVE", &arch_local_weave_mode},
+	    Switch {"ARCH_WEAVE_WORKERS", &arch_local_weave_workers, 0, 8},
+	    Switch {"ARCH_WEAVE_CALLS", &arch_local_weave_calls, 16, 1024},
+	};
+	std::string enabled;
+	// (The weave's default, here and not before: ARCH_WEAVE below replaces it.)
+	arch_local_weave_mode.store(Weave::DefaultMode, std::memory_order_relaxed);
+	for (const auto& setting: switches) {
+		const auto* text = std::getenv(setting.environment);
+		if (text == nullptr || *text == '\0') { // (an empty value keeps the default, as run_ds.sh's ${NAME:-default} did)
+			continue;
+		}
+		char*      end   = nullptr;
+		const auto value = std::strtoul(text, &end, 10);
+		if (*text == '\0' || *end != '\0' || value < setting.minimum || value > setting.maximum) {
+			std::fprintf(stderr, "%s must be a value from %u to %u\n", setting.environment,
+			             setting.minimum, setting.maximum);
+			std::abort();
+		}
+		// (ARCH_SPECULATE: 0 or 4, the modes measured and kept.)
+		if (setting.value == &arch_local_speculate_mode && value != 0 && value != 4) {
+			std::fprintf(stderr, "%s must be 0 or 4\n", setting.environment);
+			std::abort();
+		}
+		setting.value->store(static_cast<uint32_t>(value), std::memory_order_relaxed);
+		enabled += std::string(enabled.empty() ? "" : " ") + setting.environment + "=" + text;
+	}
+	// ARCH_SPECULATE=4 on a PC with less memory than ARCH_SPECULATE_RAM_GB (default 28 GiB; 0: no gate): mode 4 stands
+	// down and the run stays in mode 0 (speculation-ram-gate.h; main.cpp's heap choice agrees).
+	if (arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 && SpeculationRamGate::StandsDown()) {
+		arch_local_speculate_mode.store(0, std::memory_order_relaxed);
+		std::printf("Speculation: ARCH_SPECULATE=4 stands down: %.1f GiB of physical memory, under the %u GiB it needs "
+		            "(ARCH_SPECULATE_RAM_GB; 0 lifts the gate). This run stays in mode 0.\n",
+		            static_cast<double>(LocalPlatform::PhysicalMemory()) / static_cast<double>(1ull << 30u),
+		            SpeculationRamGate::ThresholdGib());
+		enabled += std::string(enabled.empty() ? "" : " ") + "(ARCH_SPECULATE=4 stood down: memory)";
+	}
+	// ARCH_SPECULATE=4 on a CPU whose performance cores can't hold its threads: the GPU, recording and upload threads, the
+	// workers (ARCH_SPECULATE_THREADS) and the async queue's 2. With 3 performance cores (6 logical CPUs) the default
+	// placement put 4 workers on CPUs the render threads used, and mode 4 lost 6 % at Latria; on the efficiency cores it
+	// lost half (Chenxiao, 9 Nov). Mode 4 stands down and the run stays in mode 0. ARCH_SPECULATE_CPUS (the workers' CPUs
+	// named) lifts the check; the efficiency cores are never taken by default. Not known (Linux): no check.
+	if (const char* named = std::getenv("ARCH_SPECULATE_CPUS");
+	    arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 && (named == nullptr || *named == '\0')) {
+		const uint32_t cpus    = LocalPlatform::PerformanceLogicalCpus();
+		const uint32_t workers = arch_local_speculate_threads.load(std::memory_order_relaxed);
+		const uint32_t need    = 3u + workers + 2u;
+		if (cpus != 0 && cpus < need) {
+			arch_local_speculate_mode.store(0, std::memory_order_relaxed);
+			std::printf("Speculation: ARCH_SPECULATE=4 stands down: %u logical CPUs on the performance cores, under the %u its "
+			            "threads need (3 render threads, %u workers, 2 async; ARCH_SPECULATE_CPUS lifts the check). This run "
+			            "stays in mode 0.\n",
+			            cpus, need, workers);
+			enabled += std::string(enabled.empty() ? "" : " ") + "(ARCH_SPECULATE=4 stood down: CPU)";
+		}
+	}
+	// ARCH_WEAVE=1: its stand-downs (ARCH_SPECULATE=4 on, too few performance cores, the scout or the table path off, a
+	// build without the Vulkan recording), each one line; the run then stays in mode 0.
+	Weave::ApplyStartGates();
+	// The weave's base switches made before the gates decided: on with the weave, 0 without (LiveSwitch::BaseValues).
+	LiveSwitch::FollowWeave();
+#if defined(ARCH_LOCAL_VULKAN_RECORDING)
+	// ARCH_TABLE_TARGET_READ, unset or empty: on under ARCH_SPECULATE=4 (every mode-4 measure ran with it; mode 0 measured
+	// neutral, 1 Nov).
+	if (const char* text = std::getenv("ARCH_TABLE_TARGET_READ");
+	    (text == nullptr || *text == '\0') && arch_local_speculate_mode.load(std::memory_order_relaxed) == 4)
+		arch_local_table_target_read.store(ModeToggle::TableTargetRead4, std::memory_order_relaxed);
+#endif
+	// External tools find the render thread by this name (for example to pin it).
+	LocalPlatform::SetThreadName("Arch.Gpu");
+	// ARCH_RENDER_CPUS (e.g. "1,2,3,6,7"): the CPUs this thread may run on; other threads are
+	// not kept off them. On Windows the P-cores without CPU 0 (which takes most interrupts)
+	// measured best; a dedicated core made the whole process slower there.
+	if (const char* cpus = std::getenv("ARCH_RENDER_CPUS"); cpus != nullptr && *cpus != '\0') {
+		LocalPlatform::PinThreadToCpuList(cpus);
+		enabled += std::string(enabled.empty() ? "" : " ") + "ARCH_RENDER_CPUS=" + LocalPlatform::CpuListResolved(cpus);
+	}
+	// While the weave runs an unset ARCH_RENDER_CORE means auto (Weave::RenderCoreFallback).
+	if (const int core = LocalPlatform::KeepRenderCoreAlone(Weave::RenderCoreFallback()); core >= 0)
+		enabled += std::string(enabled.empty() ? "" : " ") + "ARCH_RENDER_CORE=" + std::to_string(core);
+	// Above the game's threads (ARCH_RENDER_PRIORITY=0: normal). Walking into a new area, the game's threads
+	// streaming it in held the render CPUs for whole time slices: frames of 35-50 ms where the render thread
+	// ran 10-14 ms, its samples parked for 20-26 ms at one instruction.
+	if (const char* priority = std::getenv("ARCH_RENDER_PRIORITY"); priority == nullptr || std::strcmp(priority, "0") != 0)
+		LocalPlatform::MakeCriticalThread();
+	else
+		enabled += std::string(enabled.empty() ? "" : " ") + "ARCH_RENDER_PRIORITY=0";
+	if (!enabled.empty()) {
+		std::printf("Performance switches: %s\n", enabled.c_str());
+		std::fflush(stdout);
+	}
+}

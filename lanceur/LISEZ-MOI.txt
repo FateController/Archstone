@@ -1,0 +1,28 @@
+﻿ARCHSTONE
+
+Archstone fait tourner le jeu sur PC à partir de votre propre copie. Il ne fournit aucun fichier du jeu et ne modifie pas votre copie.
+
+JOUER
+Choisissez Performance, Équilibré ou Qualité, puis JOUER.
+
+EN JEU
+F1    ouvre les réglages. Presque tout s'applique tout de suite.
+F2    allume ou coupe la génération d'images.
+F11   passe du plein écran à la fenêtre.
+
+UN PROBLÈME
+Dans le lanceur : Aide, puis Créer un rapport de bug. Le rapport reste sur votre PC.
+Si l'image a un défaut après une mise à jour : Paramètres, puis Purger le cache de shaders.
+
+VOS DONNÉES
+Archstone n'envoie rien sur Internet. Réglages, journaux et sauvegardes restent sur votre PC.
+
+LICENCES
+Archstone est distribué sous licence GNU General Public License, version 2.
+Il reprend des parties de deux projets publiés sous cette même licence :
+  AnyPS5   exécution de binaires PS5 sur PC
+  Kyty     travaux d'émulation PS4 et PS5
+Le texte de la licence accompagne l'archive du projet. Il est aussi publié par la Free Software Foundation. Les sources de ces deux projets restent disponibles auprès de leurs auteurs.
+Aucune garantie n'est fournie, dans la mesure permise par la loi.
+
+Projet indépendant, sans lien avec les titulaires des droits sur le jeu. Les marques et les noms cités appartiennent à leurs titulaires respectifs.

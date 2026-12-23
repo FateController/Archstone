@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Archstone - Lancement</title>
+<style>
+ html,body{margin:0;height:100%;background:#0b0a09}
+ body{display:flex;align-items:center;justify-content:center;font-family:Consolas,monospace;color:#e8e1d3}
+ .bloc{text-align:center}
+ .titre{font-size:44px;letter-spacing:6px;color:#b8975a;text-transform:uppercase}
+ .sous{margin-top:14px;font-size:16px;color:#9c948a;letter-spacing:2px}
+ .barre{margin:28px auto 0;width:260px;height:2px;background:#241f19;overflow:hidden}
+ .barre i{display:block;height:2px;width:40%;background:#b8975a;animation:glisse 1.4s ease-in-out infinite}
+ @keyframes glisse{0%{transform:translateX(-100%)}100%{transform:translateX(320%)}}
+ #retour{margin-top:34px;background:transparent;border:1px solid #3a322a;color:#b8975a;padding:10px 22px;font-family:inherit;letter-spacing:2px;cursor:pointer}
+</style></head>
+<body>
+ <div class="bloc">
+  <div class="titre" id="titre">Le jeu démarre</div>
+  <div class="sous" id="sous">la fenêtre du jeu va prendre la main</div>
+  <div class="barre" id="barre"><i></i></div>
+  <button id="retour" onclick="location.href='app.html'">RETOUR</button>
+ </div>
+ <script>
+  /* [page-lancement] Meme logique que Longshot : pendant le lancement, la page dit
+     "Game launching.", puis "Game is running." — aucun pourcentage, aucune barre de
+     progression chiffree une fois le jeu en cours. */
+  var t0 = Date.now();
+  setTimeout(function(){ document.getElementById('titre').textContent = 'Le jeu tourne'; document.getElementById('sous').textContent = 'tu peux revenir au launcher quand tu veux'; var b=document.getElementById('barre'); if (b) b.style.display='none'; }, 6000);
+ </script>
+</body></html>

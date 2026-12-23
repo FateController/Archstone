@@ -1,0 +1,45 @@
+﻿# Jouer.ps1 - lance la version PC fabriquee par Installer.ps1. Les reglages, sauvegardes et journaux sont dans <Racine>\donnees.
+#   -Preparer  prepare tout et ecrit l'environnement dans donnees\journaux\preparation.txt, sans lancer le jeu
+param([string]$Racine='',[ValidateSet('en','fr')][string]$Langue='en',[switch]$Preparer)
+$ErrorActionPreference='Stop'
+if(!$Racine){$Racine=Split-Path -Parent $PSScriptRoot}
+$Moteur=Join-Path $Racine 'moteur'; $Jeu=Join-Path $Racine 'jeu'; $Don=Join-Path $Racine 'donnees'; $Loc="$Don\Archstone"; $R="$Loc\leviers-astra"
+. "$Moteur\Sortie.ps1"; . "$Moteur\Detecter.ps1"
+if(!(Test-Path -LiteralPath "$Jeu\fabrique.json")){ throw "Le jeu n'est pas encore installe." }
+$fab=[IO.File]::ReadAllText("$Jeu\fabrique.json") | ConvertFrom-Json
+if(!(Test-Path -LiteralPath "$($fab.app0)\sce_sys\param.json")){ throw "Votre copie du jeu est introuvable : $($fab.app0). Rebranchez le disque, ou refaites l'installation." }
+if((Get-FileHash -LiteralPath "$Jeu\DSRemake.exe").Hash -ne $fab.exe){ throw 'Le programme du jeu a change. Refaites l''installation.' }
+if(@(Get-Process DSRemake -ErrorAction SilentlyContinue).Count){ throw 'Le jeu est deja ouvert.' }
+[void](New-Item -ItemType Directory -Force $R,"$Don\journaux")
+$dlssLa=(Test-Path -LiteralPath "$Racine\nvidia\nvngx_dlss.dll") -and (Test-Path -LiteralPath "$Racine\nvidia\sl.interposer.dll")
+if(!(Test-Path -LiteralPath "$R\reconstruction.txt")){   # tout premier lancement : reglages choisis selon le PC
+ $pc=Get-ArchstonePc; $d=Get-ArchstoneDepart $pc $dlssLa
+ foreach($k in $d.fichiers.Keys){ if(!(Test-Path -LiteralPath "$R\$k.txt")){ [IO.File]::WriteAllText("$R\$k.txt",$d.fichiers[$k],[Text.Encoding]::ASCII) } }
+ [IO.File]::WriteAllText("$Loc\pc.json",(@{pc=$pc;niveau=$d.niveau;technique=$d.technique}|ConvertTo-Json),(New-Object Text.UTF8Encoding $false))
+}
+$l={param($n,$motif,$def) $f="$R\$n.txt"; if((Test-Path -LiteralPath $f)){ $v=[IO.File]::ReadAllText($f).Trim(); if($v -match "^(?:$motif)$"){return $v.ToLowerInvariant()} }; $def}
+$E=[ordered]@{}; ([IO.File]::ReadAllText("$Moteur\moteur.json") | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $E[$_.Name]=[string]$_.Value }
+$tech=& $l 'reconstruction' '[0-2]' '1'; if($tech -eq '2' -and !$dlssLa){$tech='1'}   # DLSS demande sans les fichiers NVIDIA : FSR
+$sortie=Get-ArchstoneSortie $R; $sl=[int](& $l 'sl-mode' '[0-6]' '2'); $fs=[int](& $l 'fsr-mode' '[0-6]' '2')
+$h=$sortie; if($tech -ne '0'){ $m=if($tech -eq '2'){$sl}else{$fs}; $h=if($m){ Get-ArchstoneHauteur $sortie $(if($tech -eq '2'){$PartsDlss[$m]}else{$PartsFsr[$m]}) }else{ Get-ArchstoneHauteur $sortie (Get-ArchstonePart $R) } }
+$E.ARCHSTONE_PRO_OUTPUT="$sortie"; $E.ARCH_RENDER_HEIGHT="$h"; $E.APS5_SL_MODE="$sl"; $E.APS5_FSR_MODE="$fs"; $E.APS5_DLSS_PRESET=& $l 'dlss-preset' '[0-3]' '0'; $E.APS5_FSR_SHARP_PERCENT=& $l 'fsr-sharp' '\d{1,2}|100' '80'
+$E.ARCHSTONE_NEXT_UPSCALER=$tech; $E.APS5_UPSCALER_CHOICE=@{'0'='2';'1'='1';'2'='0'}[$tech]; $E.ARCH_PSSR_UPSCALER=if($tech -eq '1'){'fsr'}else{'dlss'}
+$E.ARCHPC_FPS_LIMIT=& $l 'fps-limit' '0|30|60|120|144|165|240' '0'; $E.ARCHPC_FULLSCREEN=& $l 'fullscreen' '[01]' '1'; $E.ARCH_PRESENT_MODE=& $l 'present-mode' 'immediate|mailbox|fifo' 'immediate'
+$E.ARCHSTONE_OMBRES_LAMPES='1'; $E.ARCHSTONE_LANG=$Langue
+foreach($k in 'MASTER','MUSIC','VOICE','SPEAKER','CAM','INV','DZL','DZR','VIB','TRIG','MOUSE','KEY','SIZE','COMPACT','PAGES','ANISO','TEX_QUALITY','TEX_LOD'){ $v=& $l "ARCH_$k" '[0-9]{1,3}' ''; if($v -ne ''){$E["ARCH_$k"]=$v} }
+$E.ARCH_PRESET=& $l 'preset' '[0-4]' '4'
+if(!$dlssLa){ foreach($k in 'APS5_SL_VULKAN','APS5_SL_EVALUATE'){$E[$k]='0'} }
+[IO.File]::WriteAllText("$R\render-height.txt","$h",[Text.Encoding]::ASCII); [IO.File]::WriteAllText("$R\render-base.txt","$sortie",[Text.Encoding]::ASCII)
+$ov="$Loc\overlay.txt"; if(!(Test-Path -LiteralPath $ov)){ [IO.File]::WriteAllText($ov,"1 0 1`r`n",[Text.Encoding]::ASCII) }
+[IO.File]::WriteAllText("$Loc\menu-language.ini","[Menu]`r`nFrench=$([int]($Langue -eq 'fr'))`r`n",[Text.Encoding]::ASCII)
+Copy-Item -LiteralPath "$Moteur\acb-image.txt" "$Loc\acb-image.txt" -Force
+$E.APS5_TIME_DIAG='1'   # [temps-jeu] (Fate, 22/12 17h42 : le jeu commence parfois au ralenti) vitesse du jeu contre le temps reel, toutes les 5 s dans le journal ; mesure seulement
+$E.APS5_LEVER_DIR=$R; $E.APS5_ACB_LIVE="$Loc\acb-image.txt"; $E.ARCH_DLSS_FOLDER="$Jeu\dlss"; $E.LOCALAPPDATA=$Don; $E.TEMP=$Don; $E.TMP=$Don
+$ic="$Moteur\icone.png"; if(Test-Path -LiteralPath $ic){$E.APS5_WINDOW_ICON=$ic}
+# journaux des dix dernieres parties
+Get-ChildItem -LiteralPath "$Don\journaux" -Filter 'jeu-*' -File | Sort-Object LastWriteTime -Descending | Select-Object -Skip 18 | Remove-Item -Force -ErrorAction SilentlyContinue
+if($Preparer){ ($E.GetEnumerator() | ForEach-Object {"$($_.Key)=$($_.Value)"}) | Set-Content -LiteralPath "$Don\journaux\preparation.txt" -Encoding utf8; 'Pret, jeu non lance.'; exit 0 }
+foreach($x in $E.GetEnumerator()){ [Environment]::SetEnvironmentVariable($x.Key,$x.Value,'Process') }
+$j="$Don\journaux\jeu-$(Get-Date -f yyyyMMdd-HHmmss)"
+$p=Start-Process "$Jeu\DSRemake.exe" -WorkingDirectory $Jeu -RedirectStandardError "$j.err" -RedirectStandardOutput "$j.out" -NoNewWindow -PassThru; $hd=$p.Handle
+$p.WaitForExit(); exit $p.ExitCode

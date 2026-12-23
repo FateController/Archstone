@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Archstone — écran retiré</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>body{margin:0}a{color:#d4b678}</style>
+</helmet>
+<!-- Ecran retire de la coquille : il n'affichait que des valeurs simulees
+     (resolution, fps, temps par image, VRAM) qu'aucune mesure ne remplissait.
+     Le fichier reste pour ne rien supprimer ; app.js ne le monte plus et
+     bridge.js ne le route plus (touche F3 retiree). -->
+<div style="width: 1280px; height: 800px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background-color: #17140f; font-family: Inter, system-ui, sans-serif; color: #e8e1d3">
+  <div style="max-width: 620px; border: 1px solid #2f281f; border-radius: 8px; background-color: #13110d; padding: 30px; display: flex; flex-direction: column; gap: 14px">
+    <h1 style="margin: 0; font-family: Cinzel, serif; font-size: 18px; letter-spacing: 4px; color: #b8975a">ÉCRAN RETIRÉ</h1>
+    <p style="margin: 0; font-size: 14px; line-height: 1.7; color: #d5cdbf">Cet écran n'existe plus dans Archstone : il n'affichait que des valeurs simulées, sans mesure derrière. Les mesures réelles du dernier lancement sont dans l'écran Avancé / Diagnostic.</p>
+    <p style="margin: 0; font-size: 14px"><a href="Main.dc.html">Retour à l'accueil</a></p>
+  </div>
+</div>
+</x-dc>
+</body>
+</html>

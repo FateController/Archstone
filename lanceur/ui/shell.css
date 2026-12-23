@@ -1,0 +1,687 @@
+/* ============================================================================
+   Archstone v2.1 - ui/shell.css
+
+   La coquille : un cadre de 1280x800 (taille de la fenetre, comme la maquette)
+   qui empile les sept ecrans et n'en montre qu'un. Les ecrans eux-memes gardent
+   leurs styles en ligne, copies de la maquette : ce fichier ne touche ni aux
+   couleurs ni aux typographies, il ajoute seulement :
+
+     - l'affichage/masquage par CSS (fondu + glissement de 180 ms) ;
+     - les retours visuels sur TOUS les elements actionnables : survol,
+       pression, focus clavier ;
+     - le voile d'ouverture, le temps de monter les sept ecrans.
+
+   Regle : les proprietes ajoutees (opacity, transform, filter, box-shadow,
+   outline) ne sont jamais ecrites en ligne par les ecrans de la maquette, donc
+   aucun !important n'est necessaire pour les animations de survol et de clic.
+   Le focus utilise !important : la maquette pose parfois un box-shadow en
+   ligne, et l'anneau de focus doit rester visible.
+   ========================================================================= */
+
+/* --------------------------------------------------------------- polices
+   Cinzel (titres) et Inter (texte) sont servis depuis ui/fonts/ : plus aucune
+   requete vers fonts.googleapis.com, donc plus d'attente de resolution DNS
+   quand le poste est hors ligne. Les deux familles sont variables (un seul
+   fichier par sous-ensemble couvre les graisses 400 a 900) ; font-display:swap
+   affiche tout de suite la police de repli puis la vraie police des qu'elle
+   est prete, sans bloquer le rendu. Licences : ui/fonts/OFL.txt. */
+@font-face {
+  font-family: 'Cinzel';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('fonts/cinzel-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+                 U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122,
+                 U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Cinzel';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('fonts/cinzel-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+                 U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF,
+                 U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('fonts/inter-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+                 U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122,
+                 U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('fonts/inter-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+                 U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF,
+                 U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  background-color: #07090b;
+}
+
+/* Repris tel quel du <helmet> des sept fichiers de la maquette. */
+a { color: #f0a262; }
+a:hover { color: #f6b27a; }
+
+#archstone-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #07090b;
+  color: #e8e1d3;
+  font-family: Inter, system-ui, sans-serif;
+}
+
+/* Point 13 : la barre de titre est dessinee ici, pas par Windows. Le client
+   gagne ses 36 px (archstone.ps1 : ClientSize 1280x836) : les sept ecrans
+   gardent leurs 800 px de haut au pixel pres. */
+#archstone-winbar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  background-color: #07090b;
+  border-bottom: 1px solid #24282b;
+  z-index: 20;
+  -webkit-app-region: drag;   /* WebView2 (IsNonClientRegionSupportEnabled) */
+  app-region: drag;
+  user-select: none;
+}
+
+#archstone-winbar .ab-winbar-drag {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding-left: 18px;
+  flex: 1;
+}
+
+#archstone-winbar .ab-winbar-mark {
+  font-family: Cinzel, serif;
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 4px;
+  color: #8f9294;
+}
+
+#archstone-winbar .ab-winbar-btns {
+  display: flex;
+  height: 100%;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+#archstone-winbar .ab-wbtn {
+  width: 46px;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #b4b5b4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+  transition: background-color 120ms linear, color 120ms linear;
+}
+
+#archstone-winbar .ab-wbtn:hover { background-color: #1d1610; color: #f6b27a; }
+#archstone-winbar .ab-wclose:hover { background-color: #7a2a20; color: #f3e6d0; }
+
+#archstone-screens {
+  position: absolute;
+  left: 0;
+  top: 36px;
+  width: 100%;
+  height: calc(100% - 36px);
+}
+
+/* ---------------------------------------------------------------- ecrans */
+
+.arch-screen {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(10px, 0, 0);
+  transition:
+    opacity 180ms cubic-bezier(.22,.61,.36,1),
+    transform 180ms cubic-bezier(.22,.61,.36,1),
+    visibility 0ms linear 180ms;
+}
+
+.arch-screen.is-active {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0);
+  z-index: 2;
+  will-change: opacity, transform;
+  transition:
+    opacity 180ms cubic-bezier(.22,.61,.36,1),
+    transform 180ms cubic-bezier(.22,.61,.36,1),
+    visibility 0ms linear 0s;
+}
+
+/* L'ecran qui sort : il s'efface vers la gauche pendant que le suivant entre
+   par la droite. Il reste visible le temps du fondu (visibility differee). */
+.arch-screen.is-leaving {
+  opacity: 0;
+  visibility: visible;
+  pointer-events: none;
+  transform: translate3d(-10px, 0, 0);
+  z-index: 1;
+  will-change: opacity, transform;
+  transition:
+    opacity 180ms cubic-bezier(.22,.61,.36,1),
+    transform 180ms cubic-bezier(.22,.61,.36,1),
+    visibility 0ms linear 180ms;
+}
+
+.archstone-root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* [cadre-21-9] La maquette est dessinee pour 1280x800 : l'ecran garde CE cadre
+   et se met a l'echelle d'un seul bloc, jamais etire. Sur un ecran 21:9 le
+   cadre reste au format 16:10 et des bandes noires comblent les cotes
+   (pillarbox) ; sur un ecran plus haut, des bandes en haut et en bas
+   (letterbox). --archstone-fit vaut min(largeur/1280, hauteur/800), calcule par
+   app.js a chaque redimensionnement : le cadre tient donc toujours entier.
+   Avant, la racine prenait 100 % de la fenetre : sur un 21:9 tout etait etire
+   horizontalement (texte, cartes, boutons) au lieu de rester au format. */
+.archstone-root {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #000;
+}
+/* [sans-bandes] (Claude 14/12, demande de Fate : « avant y'avait pas ces barres noires ») : le cadre
+   garde l'echelle uniforme (rien n'est etire) mais s'elargit (ou s'allonge) pour remplir toute la
+   fenetre : plus de bandes noires, la mise en page occupe la place en plus. Minimum 1280x800. */
+.archstone-root > div {
+  width: var(--archstone-w, 1280px) !important;
+  height: var(--archstone-h, 800px) !important;
+  max-width: none;
+  flex: 0 0 auto;
+  transform: scale(var(--archstone-fit, 1));
+  transform-origin: center center;
+}
+.archstone-root * { min-width: 0; }
+.archstone-root span,
+.archstone-root p,
+.archstone-root label,
+.archstone-root div { overflow-wrap: anywhere; }
+.archstone-root pre {
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+}
+
+/* Colonnes : sous 1180 px de large, les grilles passent l'une sous l'autre au
+   lieu de deborder. Chaque grille de la maquette est en style inline, d'ou le
+   selecteur d'attribut. */
+@media (max-width: 1180px) {
+  .archstone-root div[style*="repeat(2, minmax(0, 1fr))"],
+  .archstone-root div[style*="repeat(3, minmax(0, 1fr))"],
+  .archstone-root div[style*="repeat(4, minmax(0, 1fr))"] {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+/* Pendant l'ouverture, et pour le tout premier affichage, aucune transition :
+   on ne veut pas d'un fondu au demarrage, seulement au changement d'ecran. */
+#archstone-stage.is-booting .arch-screen,
+#archstone-stage.is-booting .arch-screen.is-active,
+#archstone-stage.is-booting .arch-screen.is-leaving {
+  transition: none !important;
+}
+
+/* ------------------------------------------------------------- ouverture */
+
+/* Plus de voile plein ecran : il cachait tout pendant 2 a 3 s. Le message
+   d'ouverture est une pastille discrete, en bas a gauche, qui ne recouvre
+   aucune donnee et ne pousse rien (position absolue, hors flux). Il reste
+   visible tant que la page n'est pas prete, puis s'efface. */
+#archstone-boot {
+  position: absolute;
+  left: 16px;
+  bottom: 14px;
+  z-index: 30;
+  max-width: 60%;
+  padding: 6px 12px;
+  border: 1px solid #24282b;
+  border-radius: 3px;
+  background-color: rgba(18, 16, 13, .92);
+  color: #d9823b;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 11px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  transition: opacity 180ms linear, visibility 0ms linear 180ms;
+}
+
+#archstone-stage.is-ready #archstone-boot {
+  opacity: 0;
+  visibility: hidden;
+}
+
+
+/* ------------------------------------------------------------- squelette
+   Balisage statique de app.html, peint avec la premiere image. Meme
+   geometrie que ui/Main.html : rail 248 px, colonne centree, embleme 156,
+   trois cartes de 240 x 76, bouton 320 x 64. Les blocs sont des rectangles
+   pleins (aucun flou, aucun backdrop-filter : sur ce GPU le flou rend un
+   smudge et coute une image entiere). */
+#archstone-skel {
+  position: absolute;
+  left: 0;
+  top: 36px;
+  width: 100%;
+  height: calc(100% - 36px);
+  /* [cadre-21-9] meme echelle que les vrais ecrans : le squelette et l'accueil
+     se superposent au pixel pres, y compris sur un ecran 21:9. */
+  transform: scale(var(--archstone-fit, 1));
+  transform-origin: center center;
+  z-index: 10;
+  display: flex;
+  background-color: #07090b;
+  pointer-events: none;
+  transition: opacity 170ms linear;
+}
+#archstone-skel.abk-off { opacity: 0; }
+
+#archstone-skel .abk-nav {
+  flex: 0 0 248px;
+  width: 248px;
+  box-sizing: border-box;
+  padding: 32px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  background-color: #0b0d0f;
+  border-right: 1px solid #1e2225;
+}
+#archstone-skel .abk-brand { display: flex; align-items: center; gap: 12px; height: 40px; }
+#archstone-skel .abk-mark {
+  width: 40px; height: 40px; border-radius: 12px;
+  background-color: #1a1510; border: 1px solid #2c2318;
+  flex: 0 0 40px;
+}
+#archstone-skel .abk-name {
+  font-family: Cinzel, serif; font-weight: 700; font-size: 11px;
+  letter-spacing: 4px; color: #8f9294;
+}
+#archstone-skel .abk-links { display: flex; flex-direction: column; gap: 35px; }
+#archstone-skel .abk-links i {
+  display: block; height: 11px; border-radius: 2px; background-color: #1c1712;
+}
+#archstone-skel .abk-links i:nth-child(odd) { width: 168px; }
+#archstone-skel .abk-links i:nth-child(even) { width: 136px; }
+
+#archstone-skel .abk-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 36px;
+  padding: 48px;
+  box-sizing: border-box;
+  background-image: radial-gradient(ellipse 60% 50% at 50% 40%, #171310 0%, #07090b 70%);
+}
+#archstone-skel .abk-head {
+  display: flex; flex-direction: column; align-items: center; gap: 18px;
+}
+#archstone-skel .abk-emblem {
+  width: 156px; height: 156px; border-radius: 50%;
+  background-color: #191410; box-shadow: inset 0 0 0 2px #2e2419;
+  display: flex; align-items: center; justify-content: center;
+}
+#archstone-skel .abk-emblem span {
+  width: 66%; height: 50%; border-radius: 26px;
+  background-color: #2a140d;
+}
+/* h1 : 58 px de police, interligne 79, largeur mesuree 494 */
+#archstone-skel .abk-h1 {
+  width: 494px; max-width: 100%; height: 79px; border-radius: 6px;
+  background-color: #171310;
+}
+/* sous-titre : 14 px, interligne 17, largeur 200 */
+#archstone-skel .abk-sub {
+  width: 200px; height: 17px; border-radius: 2px; background-color: #241d16;
+}
+
+/* grille de trois cartes : 760 px, ecart 16, hauteur 100 */
+#archstone-skel .abk-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  width: 760px;
+  max-width: 100%;
+}
+#archstone-skel .abk-card {
+  height: 100px;
+  box-sizing: border-box;
+  padding: 16px 18px;
+  border: 1px solid #24282b;
+  border-radius: 8px;
+  background-color: #101316;
+  display: flex; flex-direction: column; gap: 6px;
+}
+#archstone-skel .abk-l { width: 74px; height: 12px; background-color: #1d1812; border-radius: 2px; }
+#archstone-skel .abk-v { width: 62%; height: 16px; background-color: #241d16; border-radius: 2px; }
+#archstone-skel .abk-d { width: 84%; height: 13px; background-color: #1b1610; border-radius: 2px; }
+
+#archstone-skel .abk-playwrap {
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+}
+#archstone-skel .abk-play {
+  width: 320px; height: 64px; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 4px;
+  background-color: #8c1c13; border: 1px solid #c2493b;
+  box-shadow: 0 0 32px 4px rgba(194, 73, 59, .35);
+  color: #f4ece0;
+  font-family: Cinzel, serif; font-weight: 700; font-size: 22px; letter-spacing: 8px;
+  text-indent: 8px;
+}
+#archstone-skel .abk-foot { width: 200px; height: 18px; background-color: #1a1611; border-radius: 2px; }
+
+/* note legale : absolue, 18 px du bas, comme la vraie page */
+#archstone-skel .abk-note {
+  position: absolute; left: 50%; bottom: 18px; margin-left: -150px;
+  width: 300px; height: 15px; background-color: #171310; border-radius: 2px;
+}
+#archstone-skel .abk-navfoot {
+  margin-top: auto; display: flex; flex-direction: column; gap: 6px;
+}
+#archstone-skel .abk-navfoot i { display: block; height: 9px; background-color: #17130f; border-radius: 2px; }
+#archstone-skel .abk-navfoot i:first-child { width: 150px; }
+
+/* Ouverture : la page arrive en 160 ms sur l'opacite et un glissement de 6 px.
+   Aucun flou, aucun filtre : deux proprietes composees, une seule image
+   recalculee par frame. */
+@keyframes ab-reveal {
+  from { opacity: .45; transform: translate3d(0, 6px, 0); }
+  to   { opacity: 1;   transform: translate3d(0, 0, 0); }
+}
+#archstone-stage.is-reveal .arch-screen.is-active {
+  animation: ab-reveal 160ms cubic-bezier(.22, .61, .36, 1) both;
+}
+
+/* ================== retours visuels sur les elements actionnables =========
+   Appliques a tous les ecrans (donc a tous les boutons des 7 ecrans) :
+   boutons, onglets, interrupteurs, cases radio, liens de navigation, champs.
+   Les ecrans de la maquette n'ecrivent jamais transform/filter/outline en
+   ligne : ces regles s'appliquent sans avoir a forcer quoi que ce soit.      */
+
+.archstone-root button,
+.archstone-root [role="button"],
+.archstone-root [role="tab"],
+.archstone-root [role="radio"],
+.archstone-root [role="switch"],
+.archstone-root a[href],
+.archstone-root select,
+.archstone-root input {
+  transition:
+    transform 110ms cubic-bezier(.22,.61,.36,1),
+    filter 110ms linear,
+    box-shadow 150ms ease,
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.archstone-root button,
+.archstone-root [role="button"],
+.archstone-root [role="tab"],
+.archstone-root [role="radio"],
+.archstone-root [role="switch"] {
+  transform: translate3d(0, 0, 0);
+}
+
+/* survol : l'element s'eclaircit et se souleve d'un pixel */
+.archstone-root button:hover,
+.archstone-root [role="button"]:hover,
+.archstone-root [role="tab"]:hover,
+.archstone-root [role="radio"]:hover,
+.archstone-root [role="switch"]:hover {
+  filter: brightness(1.14) saturate(1.04);
+  transform: translate3d(0, -1px, 0);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .45);
+}
+
+.archstone-root a[href]:hover {
+  filter: brightness(1.14);
+}
+
+/* pression : l'element s'enfonce et s'assombrit (retour immediat, 45 ms) */
+.archstone-root button:active,
+.archstone-root [role="button"]:active,
+.archstone-root [role="tab"]:active,
+.archstone-root [role="radio"]:active,
+.archstone-root [role="switch"]:active {
+  filter: brightness(.86) saturate(.96);
+  transform: translate3d(0, 1px, 0) scale(.985);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .55);
+  transition-duration: 45ms;
+}
+
+.archstone-root a[href]:active {
+  filter: brightness(.86);
+  transform: translate3d(0, 1px, 0);
+  transition-duration: 45ms;
+}
+
+/* focus clavier : anneau dore, visible sur fond sombre, jamais sur un clic
+   souris (le selecteur :focus-visible ne s'active qu'au clavier) */
+.archstone-root button:focus-visible,
+.archstone-root [role="button"]:focus-visible,
+.archstone-root [role="tab"]:focus-visible,
+.archstone-root [role="radio"]:focus-visible,
+.archstone-root [role="switch"]:focus-visible,
+.archstone-root a[href]:focus-visible,
+.archstone-root select:focus-visible,
+.archstone-root input:focus-visible {
+  outline: 2px solid #f6b27a !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 4px rgba(234, 211, 160, .16) !important;
+}
+
+/* Un element desactive (le cas echeant) ne s'anime pas. */
+.archstone-root [aria-disabled="true"],
+.archstone-root button:disabled {
+  filter: none !important;
+  transform: none !important;
+  cursor: default;
+}
+
+/* Le contenu des ecrans ne doit jamais etre selectionne par un clic-glisse
+   accidentel, comme dans la maquette. Le journal (Debug) reste selectionnable. */
+.archstone-root { user-select: none; }
+.archstone-root pre, .archstone-root input, .archstone-root select, .archstone-root textarea { user-select: text; }
+
+/* Mouvement reduit (Windows "Effets d'animation" desactive, ce que Chromium
+   expose ici via prefers-reduced-motion) : on GARDE le fondu de 150 ms exige
+   par la maquette et on supprime seulement le glissement horizontal, plus
+   susceptible de gener. Les boutons raccourcissent leur animation. Sans cette
+   exception, la bascule d'ecran tombait a 1 ms : plus aucune animation. */
+@media (prefers-reduced-motion: reduce) {
+  .arch-screen,
+  .arch-screen.is-active,
+  .arch-screen.is-leaving {
+    transform: none !important;
+    transition-property: opacity, visibility !important;
+    transition-duration: 150ms, 0ms !important;
+    transition-timing-function: cubic-bezier(.22, .61, .36, 1), linear !important;
+  }
+  .archstone-root button,
+  .archstone-root a[href],
+  .archstone-root [role] {
+    transition-duration: 90ms !important;
+  }
+}
+
+/* Fenetre large (agrandie, 1440p et plus) : la maquette pose 1280x800 et une
+   grille de statut de 760 px ; sans cette regle le bloc reste une colonne
+   etroite au milieu du vide. Il s'etire jusqu'a 1180 px, jamais au-dela (une
+   ligne de texte trop longue se lit mal), et sous 1500 px rien ne change. */
+@media (min-width: 1500px) {
+  .archstone-root div[style*="width: 760px"] {
+    /* [cartes 15/12] borne par la colonne (100%), plus par la fenetre (vw) : avec l'echelle, les cartes
+       debordaient sur le menu et a droite. */
+    width: min(1180px, 100%) !important;
+  }
+}
+
+/* Fenetre basse : sous 800 px de haut (fenetre reduite a 700, ou 1366x768 avec
+   la barre des taches), la colonne de l'accueil ne tient plus dans la hauteur
+   et le bouton JOUER se faisait rogner (mesure : bas du bouton a 748 px pour
+   une fenetre de 736). On laisse alors la page defiler verticalement au lieu
+   de couper : la mise en page ne saute pas, rien ne disparait. */
+@media (max-height: 799px) {
+  /* D'abord on resserre : 48 px de marge et 36 px d'ecart ne servent a rien
+     quand la hauteur manque. Mesure a 736 px : la colonne faisait 875 px, il
+     manquait 185 px ; marges 48->16 (-64), ecarts 36->12 (-72), embleme
+     156->112 (-44), titre 79->64 (-15) : 195 px rendus, la colonne tient. */
+  .archstone-root main {
+    padding-top: 16px !important; padding-bottom: 16px !important;
+    gap: 12px !important;
+  }
+  .archstone-root main > div {
+    gap: 12px !important;
+  }
+  .archstone-root main > div > svg {
+    width: 112px !important;
+    height: 112px !important;
+  }
+  .archstone-root h1 {
+    line-height: 1.05 !important;
+    font-size: 34px !important;
+  }
+}
+
+/* Hauteur vraiment insuffisante (fenetre etiree a la souris sous 640 px) :
+   la page defile au lieu de couper. Rien n'est perdu, rien ne saute. */
+@media (max-height: 639px) {
+  .archstone-root {
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+  }
+  .archstone-root > div {
+    height: auto !important;
+    min-height: 100% !important;
+    overflow: visible !important;
+  }
+}
+
+/* Onglets Parametres : un panneau marque hidden reste cache meme avec un
+   display en ligne (sinon les 5 panneaux s'affichent ensemble). */
+[hidden] { display: none !important; }
+
+/* ------------------------------------------------- barres de defilement
+   Sans cela, Windows affiche des barres claires sur le fond sombre et la
+   molette n'a aucun repere. Thin, couleur du theme, jamais de barre blanche. */
+/* Barres de defilement : rouge sang et or. Le pouce reprend le rouge du
+   bouton RAPPORT DE DIAGNOSTIC (#8c1c13), le liseret et le survol l'or des
+   titres (#d9823b / #f6b27a). La piste reste plus sombre que les panneaux
+   (#0a0c0e) pour que le pouce se detache. Monospace est declare ici pour que
+   les largeurs et les angles restent identiques d'une machine a l'autre ; une
+   barre de defilement n'a pas de texte, la police ne change donc rien. */
+* { scrollbar-width: thin; scrollbar-color: #d9823b #14171a; }
+*::-webkit-scrollbar { width: 11px; height: 11px; font-family: 'JetBrains Mono', ui-monospace, monospace; }
+*::-webkit-scrollbar-track { background: #0a0c0e; box-shadow: inset 0 0 0 1px #241d15; }
+*::-webkit-scrollbar-thumb {
+  background: #d9823b;
+  border-radius: 6px;
+  border: 2px solid #0a0c0e;
+}
+*::-webkit-scrollbar-thumb:hover { background: #f0a05a; }
+*::-webkit-scrollbar-thumb:active { background: #f0a05a; }
+*::-webkit-scrollbar-corner { background: #0a0c0e; }
+
+/* -------------------------------------------------- ecritures non latines
+   Inter et Cinzel ne contiennent que le latin. Pour les 23 autres langues du
+   jeu, on prend les polices systeme de Windows : sans cela WebView2 affiche
+   des carres vides. Aucune requete reseau, aucune police a installer. */
+html.ab-script-cjk body,
+html.ab-script-cjk input, html.ab-script-cjk select, html.ab-script-cjk textarea,
+html.ab-script-cjk button, html.ab-script-cjk h1, html.ab-script-cjk h2 {
+  font-family: 'Yu Gothic UI', 'Meiryo', 'Microsoft YaHei', 'Malgun Gothic', 'Segoe UI', Inter, sans-serif;
+}
+html.ab-script-thai body,
+html.ab-script-thai input, html.ab-script-thai select, html.ab-script-thai textarea,
+html.ab-script-thai button, html.ab-script-thai h1, html.ab-script-thai h2 {
+  font-family: 'Leelawadee UI', 'Tahoma', 'Segoe UI', Inter, sans-serif;
+}
+html.ab-script-arabic body,
+html.ab-script-arabic input, html.ab-script-arabic select, html.ab-script-arabic textarea,
+html.ab-script-arabic button, html.ab-script-arabic h1, html.ab-script-arabic h2 {
+  font-family: 'Segoe UI', 'Tahoma', 'Arial', Inter, sans-serif;
+}
+
+/* --------------------------------------------------------------- RTL (ar-AE)
+   Le sens de lecture vient de html[dir] ; on ne retourne que ce qui doit
+   l'etre : les chemins de fichiers et les variables restent en LTR. */
+html[dir="rtl"] body { text-align: right; }
+html[dir="rtl"] .ab-ltr, html[dir="rtl"] code, html[dir="rtl"] .ab-path { direction: ltr; unicode-bidi: embed; text-align: left; display: inline-block; }
+html[dir="rtl"] input[type="range"] { direction: ltr; }
+
+/* [coherence 14/12] (Claude, demande de Fate : aucune option inutile, fausse ou en double).
+   Masques ici (le pont garde ses #id, rien ne casse) ; voir claude/AUDIT-ARCHSTONE-1412.md :
+   - Prereglage qualite : ecrivait des leviers sans effet (res-patch) et 720p n'existe pas ;
+   - Mise a l'echelle temporelle : deux options « non disponibles », jamais proposees ;
+   - Etirer, HDR, Frequence annoncee : non transmis au jeu et non prouves ;
+   - Generation d'images « x2 (simule) » : fausse option ;
+   - Bloc « Non disponible, et pourquoi » ; 720p et « Derniere image prete » ;
+   - Onglet Avance : leviers de developpement, pas pour le joueur. */
+.archstone-root div:has(> #preset),
+.archstone-root div:has(> #upscaler),
+.archstone-root div:has(> #stretch),
+.archstone-root div:has(> #hdr),
+.archstone-root div:has(> #vblank),
+.archstone-root div:has(> #framegen),
+.archstone-root [data-panel="gfx"] > div:last-child,
+.archstone-root #resint option[value="720p"],
+.archstone-root #resint option[value="1080p"],
+.archstone-root #vsync option[value="fifo_latest_ready"],
+.archstone-root [data-tab="adv"] { display: none !important; }

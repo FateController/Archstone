@@ -1,0 +1,127 @@
+/* ============================================================================
+   Archstone - ui/skin.css (22/12) : habillage noir, acier et braise.
+   Charge apres shell.css. Barre de navigation en haut, epee a droite.
+   Aucun flou ni filtre : seulement des images et des couleurs.
+   ========================================================================= */
+.archstone-root { background-color: transparent !important; }
+.archstone-root > div { flex-direction: column !important; background-color: transparent !important; }
+
+/* ------------------------------------------------------------ fond vivant */
+#ar-fond { position: absolute; left: 0; top: 36px; right: 0; bottom: 0; overflow: hidden; background-color: #07090b; pointer-events: none; }
+#ar-fond .ar-art { position: absolute; width: 112vh; height: 112vh; right: -40px; top: 50%; margin-top: -56vh;
+  background: url('assets/epee.jpg') center/cover; will-change: transform, opacity;
+  transition: transform 1s cubic-bezier(.3,.7,.2,1), opacity .8s; animation: ar-entree 1.3s cubic-bezier(.2,.6,.2,1) both; }
+#ar-fond .ar-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, #07090b 0, rgba(7,9,11,0) 16%), linear-gradient(90deg, #07090b 0, rgba(7,9,11,.5) 26%, rgba(7,9,11,0) 46%, rgba(7,9,11,0) 82%, #07090b 100%); }
+#ar-fond .ar-art i { position: absolute; inset: 0; background: url('assets/lueur.jpg') center/cover; mix-blend-mode: screen; animation: ar-lueur 4.2s ease-in-out infinite; }
+#ar-fond canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+#ar-fond.pause .ar-art, #ar-fond.pause .ar-art i { animation-play-state: paused; }
+@keyframes ar-lueur { 0%, 100% { opacity: .10; } 50% { opacity: .85; } }
+@keyframes ar-entree { from { opacity: 0; } }
+#archstone-stage:not([data-ecran="Main"]) .ar-art { opacity: .16; transform: translate3d(60px,0,0) scale(1.05); }
+/* ouverture du jeu : l'epee vient au centre, le reste s'efface */
+#archstone-stage[data-lance="starting"] .ar-art { opacity: 1; transform: translate3d(calc(-50vw + 56vh - 40px), -7vh, 0) scale(.8); }
+.hm-col, .hm-foot, .archstone-root nav { transition: opacity .5s; }
+[data-lance="starting"] .hm-col, [data-lance="starting"] .hm-foot, [data-lance="starting"] .archstone-root nav { opacity: 0; pointer-events: none; }
+#ar-lance { position: absolute; left: 0; right: 0; bottom: 9vh; z-index: 5; text-align: center; opacity: 0; visibility: hidden; transition: opacity .5s .3s, visibility 0s .8s; pointer-events: none; }
+[data-lance="starting"] #ar-lance { opacity: 1; visibility: visible; transition: opacity .5s .3s, visibility 0s; }
+#ar-lance b { font: 600 27px Cinzel, serif; letter-spacing: .06em; color: #f1ece1; }
+#ar-lance span { display: block; width: min(700px, 60vw); height: 4px; margin: 22px auto 0; background-color: #24211d; overflow: hidden; }
+#ar-lance i { display: block; width: 34%; height: 100%; background: linear-gradient(90deg, rgba(138,74,28,0), #d9823b, #f0a05a); animation: ar-barre 1.7s cubic-bezier(.5,0,.5,1) infinite; }
+@keyframes ar-barre { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+/* [ouverture 22/12] tant que la fenetre n'est pas arrivee : l'epee seule, immobile (l'hote en prend une image), puis archEntrer() */
+#archstone-stage.attente #ar-fond .ar-art, #archstone-stage.entree #ar-fond .ar-art { animation: none; }
+#archstone-stage.attente #ar-fond .ar-art i { animation: none; opacity: .1; }
+#ar-fond canvas { transition: opacity 1s; }
+#archstone-stage.attente #ar-fond canvas { opacity: 0; }
+#archstone-screens { transition: opacity .45s; }
+#archstone-stage.attente #archstone-screens { opacity: 0; transition: none; }
+#archstone-stage.attente .arch-screen * { animation: none !important; }
+/* l'accueil arrive ligne par ligne */
+.is-active .hm-col > *, .is-active .st-list, .is-active .st-tip, .is-active main.ai > * { animation: ar-monte .55s cubic-bezier(.2,.7,.2,1) both; }
+.is-active .hm-col > :nth-child(1) { animation: ar-titre .95s cubic-bezier(.2,.6,.2,1) both; }
+.is-active .hm-col > :nth-child(2) { animation-delay: .07s; } .is-active .hm-col > :nth-child(3) { animation-delay: .14s; }
+.is-active .hm-col > :nth-child(4) { animation-delay: .21s; } .is-active .hm-col > :nth-child(n+5) { animation-delay: .28s; }
+.is-active .st-tip, .is-active main.ai > :nth-child(2) { animation-delay: .08s; } .is-active main.ai > :nth-child(3) { animation-delay: .16s; }
+@keyframes ar-monte { from { opacity: 0; transform: translate3d(0,14px,0); } }
+@keyframes ar-titre { from { opacity: 0; letter-spacing: 18px; } }
+@media (prefers-reduced-motion: reduce) { #ar-fond .ar-art, #ar-fond .ar-art i, .is-active .hm-col > *, .is-active .st-list, .is-active .st-tip, .is-active main.ai > * { animation: none !important; } }
+
+/* ------------------------------------------------------------------ aide */
+.ai { flex: 1; padding: 64px 72px; box-sizing: border-box; }
+.ai h1 { margin: 0 0 30px; font-family: Cinzel, serif; font-weight: 600; font-size: 32px; letter-spacing: 4px; color: #f1ece1; }
+.ai-k { margin: 0 0 34px; width: 620px; }
+.ai-k div { display: flex; align-items: center; gap: 22px; min-height: 58px; border-bottom: 1px solid #24282b; }
+.ai-k dt { width: 52px; text-align: center; padding: 5px 0; border-radius: 4px; background-color: #e9e4da; color: #111; font-weight: 600; font-size: 14px; }
+.ai-k dd { margin: 0; font-size: 17px; color: #eceae4; }
+.ai-b { display: flex; gap: 12px; }
+.ai-b button { height: 46px; padding: 0 22px; border-radius: 5px; border: 1px solid #5a3a20; background-color: #14110e; color: #f0a262; font: 600 15px Inter, sans-serif; cursor: pointer; transition: background-color .2s, color .2s; }
+.ai-b button:hover { background-color: #d9823b; color: #140f0a; }
+
+.archstone-root nav { display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; padding: 26px 72px 0; }
+.archstone-root .nv-links { display: flex; gap: 36px; }
+.archstone-root .nv-links a { color: #b4b5b4; font-size: 16px; text-decoration: none; padding: 6px 0; border-bottom: 2px solid transparent; }
+/* le trait orange se deploie, comme dans la maquette */
+.archstone-root .nv-links a { position: relative; transition: color .2s; }
+.archstone-root .nv-links a::after { content: ''; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; background-color: #d9823b; transform: scaleX(0); transform-origin: 0 50%; transition: transform .3s cubic-bezier(.2,.7,.2,1); }
+.archstone-root .nv-links a:hover::after, .archstone-root .is-active .nv-links a[aria-current="page"]::after { transform: scaleX(1); }
+.archstone-root .nv-links a:hover { color: #f4f1ea; }
+.archstone-root .nv-links a[aria-current="page"] { color: #ffffff; font-weight: 600; border-bottom-color: #d9823b; }
+.archstone-root .nv-ver { font-size: 14px; color: #8f9294; }
+.archstone-root main { min-height: 0; }
+#screen-Dump main, #screen-Debug main, #screen-InGame main { padding-left: 72px !important; padding-right: 72px !important; overflow: auto; }
+
+/* ------------------------------------------------------------- accueil */
+.hm { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 0 72px; position: relative; box-sizing: border-box; }
+.hm-col { width: 480px; display: flex; flex-direction: column; }
+.hm h1 { margin: 0; font-family: Cinzel, serif; font-weight: 600; font-size: 54px; line-height: 1.15; letter-spacing: 10px; color: #f1ece1; white-space: nowrap; }
+.hm-state { margin: 10px 0 36px; font-size: 17px; color: #b4b5b4; }
+.hm-prof { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 26px; }
+.hm-prof button { text-align: left; padding: 15px 16px; border: 1px solid #24282b; border-radius: 5px; background-color: rgba(16,19,22,.92); color: #e8e1d3; font-family: Inter, sans-serif; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
+.hm-prof button { transition: border-color .2s, background-color .2s; }
+.hm-prof b { font-size: 16px; font-weight: 600; }
+.hm-prof span { font-size: 13px; color: #a3a5a5; }
+.hm-prof button:hover { border-color: #5a3a20; }
+.hm-prof button[aria-checked="true"] { border-color: #d9823b; background-color: #1d1610; }
+.hm-prof button[aria-checked="true"] span { color: #f0a262; }
+.hm #btnPlay { display: flex; align-items: center; justify-content: center; height: 66px; border-radius: 5px; background-color: #d9823b; border: 1px solid #e79a58; color: #140f0a; text-decoration: none; font-family: Cinzel, serif; font-weight: 700; font-size: 23px; letter-spacing: 8px; text-indent: 8px; transition: background-color .2s, box-shadow .25s, transform .12s; }
+.hm #btnPlay[aria-disabled="false"]:hover { background-color: #ea954d !important; box-shadow: 0 0 44px rgba(217,130,59,.4); }
+.hm #btnPlay[aria-disabled="false"]:active { transform: scale(.985); }
+.hm #btnSetup { margin-top: 12px; height: 44px; border-radius: 5px; border: 1px solid #d9823b; background-color: #1d1610; color: #f6b27a; font-family: Inter, sans-serif; font-size: 15px; font-weight: 600; cursor: pointer; }
+.hm #launchNote { min-height: 20px; margin-top: 12px; font-size: 14px; color: #f6b27a; }
+.hm-gpu { margin: 6px 0 0; display: flex; align-items: center; gap: 9px; font-size: 15px; color: #b4b5b4; }
+.hm-gpu i { width: 8px; height: 8px; border-radius: 50%; background-color: #5c6063; }
+.hm-gpu i.ok { background-color: #7fae73; }
+.hm-foot { position: absolute; left: 72px; bottom: 34px; font-size: 14px; color: #8f9294; max-width: 560px; }
+.hm-foot p { margin: 6px 0 0; }
+
+/* ---------------------------------------------------------- parametres */
+.st { flex: 1; display: flex; gap: 84px; padding: 26px 72px 30px; box-sizing: border-box; min-height: 0; }
+.st-list { width: 660px; flex: 0 0 660px; overflow-y: auto; padding-right: 14px; box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #d9823b #14171a; }
+.st-h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
+.st h2 { margin: 20px 0 8px; padding-bottom: 7px; border-bottom: 1px solid #2a2e31; font-size: 15px; font-weight: 600; color: #f0a262; }
+.st h2:first-of-type { margin-top: 0; }
+.op { display: grid; grid-template-columns: 1fr 318px; align-items: center; min-height: 44px; margin-bottom: 4px; padding: 3px 3px 3px 17px; box-sizing: border-box; background-color: rgba(17,20,22,.94); border: 1px solid transparent; border-radius: 4px; }
+.op:hover, .op:focus-within { border-color: #d9823b; background-color: #1d1610; }
+.op-l { font-size: 16px; font-weight: 500; color: #eceae4; }
+.op-t { display: none; }
+.op-v { height: 38px; display: flex; align-items: center; justify-content: space-between; background-color: #0a0c0e; border-radius: 3px; position: relative; }
+.op-v > button[data-step] { width: 44px; height: 38px; padding: 0; border: 0; background: transparent; color: #f0a262; font-size: 18px; line-height: 1; cursor: pointer; }
+.op-v > button[data-step]:hover { background-color: #d9823b; color: #140f0a; }
+.op-c { flex: 1; text-align: center; font-size: 16px; color: #eceae4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.op-v select { position: absolute; left: 44px; right: 44px; top: 0; height: 38px; width: calc(100% - 88px); opacity: 0; cursor: pointer; }
+.op-v select option { background-color: #101316; color: #eceae4; }
+.op-v .op-b { width: 100%; height: 38px; border: 0; border-radius: 3px; background: transparent; color: #f0a262; font-family: Inter, sans-serif; font-size: 15px; cursor: pointer; }
+.op-v .op-b:hover { background-color: #d9823b; color: #140f0a; }
+.op.is-off { opacity: .42; }
+.op.is-off button, .op.is-off select { pointer-events: none; }
+.st-tip { width: 390px; align-self: flex-start; margin-top: 24px; padding: 20px 22px; box-sizing: border-box; background-color: rgba(13,15,17,.95); border: 1px solid #2a2e31; border-radius: 5px; }
+.st-tip b { color: #f0a262; font-size: 17px; }
+.st-tip p { margin: 10px 0 0; font-size: 15px; line-height: 1.55; color: #eceae4; }
+.st-tip #saveState { font-size: 14px; color: #8f9294; min-height: 21px; }
+#verifyOut { margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: #b4b5b4; font-family: Consolas, monospace; }
+#verifyOut:empty { display: none; }
+
+/* ----------------------------------------------- squelette d'ouverture */
+#archstone-skel { background-color: transparent !important; }
+#archstone-skel .abk-nav, #archstone-skel .abk-main { display: none; }
+#archstone-boot { color: #f0a262 !important; letter-spacing: .5px !important; text-transform: none !important; font-size: 13px !important; }

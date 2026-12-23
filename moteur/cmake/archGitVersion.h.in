@@ -1,0 +1,16 @@
+#include "cmake_config.h"
+
+#define ARCH_GIT_VERSION "@ARCH_GIT_VERSION@"
+// Short, human-facing commit name used in build labels.
+#define ARCH_GIT_HASH "@ARCH_GIT_HASH@"
+// Full commit identity used for compatibility checks.
+#define ARCH_GIT_REVISION "@ARCH_GIT_REVISION@"
+
+/* Build provenance, shown in the window title and in crash reports. */
+#if defined(ARCH_OFFICIAL_BUILD)
+#define ARCH_BUILD_LABEL "Official build " ARCH_RELEASE_TAG
+#elif defined(ARCH_FORK_BUILD)
+#define ARCH_BUILD_LABEL "Fork build " ARCH_BUILD_REPOSITORY " " ARCH_GIT_HASH
+#else
+#define ARCH_BUILD_LABEL "Source build " ARCH_GIT_HASH
+#endif

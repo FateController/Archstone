@@ -1,0 +1,40 @@
+file(GLOB common_src CONFIGURE_DEPENDS
+	"*.cpp"
+	"logging/*.cpp"
+	"platform/*.cpp"
+)
+
+file(GLOB_RECURSE common_headers CONFIGURE_DEPENDS "*.h")
+
+if(ARCH_CLANG_CL)
+	set_source_files_properties(${common_src} PROPERTIES COMPILE_FLAGS "-Wno-pragma-pack")
+endif()
+
+add_library(common STATIC ${common_src} ${common_headers})
+
+if(LINUX)
+	set_property(SOURCE assert.cpp hostException.cpp APPEND PROPERTY COMPILE_OPTIONS -fexceptions)
+endif()
+
+target_include_directories(common
+	PUBLIC ${ARCH_SOURCE_DIR}
+	PRIVATE
+		${ARCH_THIRD_PARTY_DIR}/cpuinfo/include
+)
+
+target_link_libraries(common
+	PUBLIC
+		fmt::fmt
+		Tracy::TracyClient
+	PRIVATE
+		cpuinfo
+		arch_git_version
+		spdlog::spdlog
+		ZArchive::zarchive
+)
+
+get_property(inc_headers TARGET common PROPERTY INCLUDE_DIRECTORIES)
+set(check_headers ${CMAKE_CURRENT_SOURCE_DIR})
+
+clang_tidy_check(common "" "${check_headers}" "${inc_headers}")
+include_what_you_use(common "${inc_headers}")

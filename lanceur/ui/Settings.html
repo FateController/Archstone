@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Archstone — Paramètres</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#f0a262}a:hover{color:#f6b27a}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; box-sizing: border-box; display: flex; background-color: #07090b; color: #e8e1d3; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+  <nav aria-label="Navigation du launcher">
+    <div class="nv-links">
+      <a href="Main.dc.html">Jouer</a>
+      <a href="Settings.dc.html" aria-current="page">Paramètres</a>
+      <a href="About.dc.html">Aide</a>
+    </div>
+    <div class="nv-ver"><div>Archstone [VERSION]</div></div>
+  </nav>
+
+  <main class="st">
+    <div class="st-list">
+      <h1 class="st-h1">Paramètres</h1>
+      <h2>Image</h2>
+        <div class="op" data-tip-title="Préréglage">
+          <span class="op-l">Préréglage</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qPreset" data-quick="1" aria-label="Préréglage"><option value="0">Bas</option><option value="1">Moyen</option><option value="2">Élevé</option><option value="3">Ultra</option><option value="4">Personnalisé</option></select></div>
+          <span class="op-t">Règle le relief et les ombres d’un coup. Élevé est le jeu d’origine, Ultra correspond à la PS5 Pro. Chaque ligne reste modifiable.</span>
+        </div>
+        <div class="op" data-tip-title="Résolution de sortie">
+          <span class="op-l">Résolution de sortie</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qOut" data-quick="1" aria-label="Résolution de sortie"><option value="auto">Automatique</option><option value="480">480p (854 × 480)</option><option value="540">540p (960 × 540)</option><option value="720">720p (1280 × 720)</option><option value="768">768p (1366 × 768)</option><option value="900">900p (1600 × 900)</option><option value="1080">1080p (1920 × 1080)</option><option value="1440">1440p (2560 × 1440)</option><option value="1800">1800p (3200 × 1800)</option><option value="2160">4K (3840 × 2160)</option></select></div>
+          <span class="op-t">La taille de l’image finale. Automatique suit ton écran. Plus petit aide les petites cartes graphiques.</span>
+        </div>
+        <div class="op" data-tip-title="Mise à l’échelle">
+          <span class="op-l">Mise à l’échelle</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qUp" data-quick="1" aria-label="Mise à l’échelle"><option value="0">Natif (TAA)</option><option value="1">AMD FSR</option><option value="2">NVIDIA DLSS</option></select></div>
+          <span class="op-t">DLSS (cartes RTX) et FSR (toutes les cartes) calculent une image plus petite puis l’agrandissent : plus d’images par seconde. Natif calcule toute l’image.</span>
+        </div>
+        <div class="op si-dlss" data-tip-title="Mode DLSS">
+          <span class="op-l">Mode DLSS</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qDmode" data-quick="1" aria-label="Mode DLSS"><option value="0">Personnalisé</option><option value="5">Ultra performance (33 %)</option><option value="4">Performance (50 %)</option><option value="3">Équilibré (58 %)</option><option value="2">Qualité (67 %)</option><option value="6">Ultra qualité (77 %)</option><option value="1">DLAA (100 %)</option></select></div>
+          <span class="op-t">Performance donne plus d’images par seconde. DLAA donne l’image la plus nette. Le pourcentage compare la taille calculée à celle de l’écran.</span>
+        </div>
+        <div class="op si-dlss" data-tip-title="Modèle DLSS">
+          <span class="op-l">Modèle DLSS</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qModel" data-quick="1" aria-label="Modèle DLSS"><option value="0">Recommandé</option><option value="1">K</option><option value="2">L</option><option value="3">M</option></select></div>
+          <span class="op-t">Recommandé suit NVIDIA. K convient presque partout. L et M sont plus lourds.</span>
+        </div>
+        <div class="op si-fsr" data-tip-title="Mode FSR">
+          <span class="op-l">Mode FSR</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qFmode" data-quick="1" aria-label="Mode FSR"><option value="0">Personnalisé</option><option value="5">Ultra performance (33 %)</option><option value="4">Performance (50 %)</option><option value="3">Équilibré (59 %)</option><option value="2">Qualité (67 %)</option><option value="1">FSR AA natif (100 %)</option></select></div>
+          <span class="op-t">Performance donne plus d’images par seconde. FSR AA natif donne l’image la plus nette. Le pourcentage compare la taille calculée à celle de l’écran.</span>
+        </div>
+        <div class="op si-fsr" data-tip-title="Netteté FSR">
+          <span class="op-l">Netteté FSR</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qSharp" data-quick="1" aria-label="Netteté FSR"><option value="0">0 %</option><option value="10">10 %</option><option value="20">20 %</option><option value="30">30 %</option><option value="40">40 %</option><option value="50">50 %</option><option value="60">60 %</option><option value="70">70 %</option><option value="80">80 %</option><option value="90">90 %</option><option value="100">100 %</option></select></div>
+          <span class="op-t">Renforce les contours avec FSR.</span>
+        </div>
+        <div class="op si-up" data-tip-title="Résolution 3D">
+          <span class="op-l">Résolution 3D</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qRes" data-quick="1" aria-label="Résolution 3D"><option value="33">33 %</option><option value="35">35 %</option><option value="40">40 %</option><option value="45">45 %</option><option value="50">50 %</option><option value="55">55 %</option><option value="58">58 %</option><option value="59">59 %</option><option value="60">60 %</option><option value="65">65 %</option><option value="67">67 %</option><option value="70">70 %</option><option value="75">75 %</option><option value="77">77 %</option><option value="80">80 %</option><option value="85">85 %</option><option value="90">90 %</option><option value="95">95 %</option><option value="100">100 %</option></select></div>
+          <span class="op-t">La taille à laquelle le jeu calcule son image. Plus petit donne plus d’images par seconde.</span>
+        </div>
+      <h2>Génération d’images</h2>
+        <div class="op" data-tip-title="Technologie">
+          <span class="op-l">Technologie</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qFgt" data-quick="1" aria-label="Technologie"><option value="0">Désactivée</option><option value="dlss">DLSS Frame Generation</option><option value="fsr">FSR Frame Generation</option></select></div>
+          <span class="op-t">Ajoute des images calculées entre celles du jeu : plus fluide, un peu moins réactif. En jeu, F2 l’allume ou la coupe.</span>
+        </div>
+        <div class="op si-fg" data-tip-title="Multiplicateur">
+          <span class="op-l">Multiplicateur</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qFgx" data-quick="1" aria-label="Multiplicateur"><option value="a">Adaptatif</option><option value="2">x2</option><option value="3">x3</option><option value="4">x4</option><option value="5">x5</option><option value="6">x6</option></select></div>
+          <span class="op-t">Adaptatif ajoute juste ce qu’il faut pour atteindre la limite d’images, sans trop ralentir le jeu. x2 ajoute une image entre deux vraies, x4 en ajoute trois. FSR s’arrête à x2, DLSS va jusqu’à x6 sur une carte RTX 50.</span>
+        </div>
+      <h2>Fréquence et écran</h2>
+        <div class="op" data-tip-title="Limite d’images">
+          <span class="op-l">Limite d’images</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qFps" data-quick="1" aria-label="Limite d’images"><option value="0">Aucune</option><option value="30">30</option><option value="60">60</option><option value="120">120</option><option value="144">144</option><option value="165">165</option><option value="240">240</option></select></div>
+          <span class="op-t">Une limite rend le rythme plus régulier et fait moins chauffer le PC.</span>
+        </div>
+        <div class="op" data-tip-title="Synchronisation verticale">
+          <span class="op-l">Synchronisation verticale</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qVsync" data-quick="1" aria-label="Synchronisation verticale"><option value="immediate">Désactivée</option><option value="mailbox">Sans déchirure</option><option value="fifo">Activée</option></select></div>
+          <span class="op-t">Sans déchirure donne une image complète et une faible latence. Désactivée donne la latence la plus basse.</span>
+        </div>
+        <div class="op" data-tip-title="Mode d’affichage">
+          <span class="op-l">Mode d’affichage</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qFull" data-quick="1" aria-label="Mode d’affichage"><option value="1">Plein écran sans bordure</option><option value="0">Fenêtré</option></select></div>
+          <span class="op-t">Sans bordure occupe tout l’écran et garde un Alt+Tab rapide. En jeu, F11 passe de l’un à l’autre.</span>
+        </div>
+        <div class="op" data-tip-title="Compteur d’images">
+          <span class="op-l">Compteur d’images</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qCount" data-quick="1" aria-label="Compteur d’images"><option value="0">Désactivé</option><option value="1">FPS</option><option value="2">Temps de trame</option><option value="3">Graphique</option><option value="4">Détail</option></select></div>
+          <span class="op-t">Affiche les images par seconde dans le jeu.</span>
+        </div>
+        <div class="op" data-tip-title="Position du compteur">
+          <span class="op-l">Position du compteur</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qCorner" data-quick="1" aria-label="Position du compteur"><option value="0">En haut à gauche</option><option value="1">En haut à droite</option><option value="2">En bas à gauche</option><option value="3">En bas à droite</option></select></div>
+          <span class="op-t">Le coin de l’écran où le compteur s’affiche.</span>
+        </div>
+      <h2>Textures</h2>
+        <div class="op" data-tip-title="Qualité des textures">
+          <span class="op-l">Qualité des textures</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qTexq" data-quick="1" aria-label="Qualité des textures"><option value="2">Moyenne</option><option value="1">Haute</option><option value="0">Max</option></select></div>
+          <span class="op-t">Max est le détail d’origine. Haute et Moyenne adoucissent les surfaces proches, sans libérer de mémoire pour l’instant.</span>
+        </div>
+        <div class="op" data-tip-title="Finesse des textures">
+          <span class="op-l">Finesse des textures</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qTexl" data-quick="1" aria-label="Finesse des textures"><option value="8">Très douce</option><option value="6">Douce</option><option value="0">Auto</option><option value="3">Nette</option><option value="1">Très nette</option></select></div>
+          <span class="op-t">Auto suit la résolution 3D. Très nette va jusqu’au maximum conseillé par NVIDIA et AMD.</span>
+        </div>
+        <div class="op" data-tip-title="Filtrage anisotrope">
+          <span class="op-l">Filtrage anisotrope</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qAniso" data-quick="1" aria-label="Filtrage anisotrope"><option value="0">Réglage du jeu</option><option value="1">2x</option><option value="2">4x</option><option value="3">8x</option><option value="4">16x</option></select></div>
+          <span class="op-t">Garde les sols et les murs nets au loin.</span>
+        </div>
+      <h2>Lumière et relief</h2>
+        <div class="op" data-tip-title="Relief (tessellation)">
+          <span class="op-l">Relief (tessellation)</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qRelief" data-quick="1" aria-label="Relief (tessellation)"><option value="0">Désactivé</option><option value="1">PS5</option><option value="2">PS5 Pro</option><option value="3">Cinématique</option></select></div>
+          <span class="op-t">Le relief des sols et des murs. PS5 est le réglage d’origine.</span>
+        </div>
+        <div class="op" data-tip-title="Ombres des lumières" style="display:none">
+          <span class="op-l">Ombres des lumières</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qSpot" data-quick="1" aria-label="Ombres des lumières"><option value="1">Moyen</option><option value="2">Complet</option></select></div>
+          <span class="op-t">Les ombres des lampes et des flammes. Moyen les calcule moins souvent et rend le jeu plus fluide.</span>
+        </div>
+        <div class="op" data-tip-title="Ombres de contact">
+          <span class="op-l">Ombres de contact</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qContact" data-quick="1" aria-label="Ombres de contact"><option value="0">Désactivé</option><option value="1">Activé</option></select></div>
+          <span class="op-t">Les petites ombres sous les objets.</span>
+        </div>
+        <div class="op" data-tip-title="Ombrage ambiant">
+          <span class="op-l">Ombrage ambiant</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qAmbient" data-quick="1" aria-label="Ombrage ambiant"><option value="0">Désactivé</option><option value="1">Activé</option></select></div>
+          <span class="op-t">Assombrit doucement les coins.</span>
+        </div>
+        <div class="op" data-tip-title="Flou de mouvement">
+          <span class="op-l">Flou de mouvement</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qBlur" data-quick="1" aria-label="Flou de mouvement"><option value="0">Désactivé</option><option value="1">Activé</option></select></div>
+          <span class="op-t">Le flou quand la caméra bouge.</span>
+        </div>
+      <h2>Sauvegardes</h2>
+        <div class="op" data-tip-title="Copie de sécurité">
+          <span class="op-l">Copie de sécurité</span>
+          <div class="op-v"><button type="button" class="op-b" id="backupnow">Sauvegarder maintenant</button></div>
+          <span class="op-t">Crée une archive datée de vos sauvegardes. Une copie est aussi faite avant chaque lancement.</span>
+        </div>
+        <div class="op" data-tip-title="Dossier des sauvegardes">
+          <span class="op-l">Dossier des sauvegardes</span>
+          <div class="op-v"><button type="button" class="op-b" id="opensaves">Ouvrir</button></div>
+          <span class="op-t">Ouvre le dossier où le jeu garde vos parties.</span>
+        </div>
+      <h2>Lanceur</h2>
+        <div class="op" data-tip-title="Langue">
+          <span class="op-l">Langue</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="uilang">
+              <option value="ar-AE">العربية</option>
+              <option value="da-DK">Dansk</option>
+              <option value="de-DE">Deutsch</option>
+              <option value="en-GB">English (UK)</option>
+              <option value="en-US">English (US)</option>
+              <option value="es-419">Español (Latinoamérica)</option>
+              <option value="es-ES">Español (España)</option>
+              <option value="fi-FI">Suomi</option>
+              <option value="fr-CA">Français (Canada)</option>
+              <option value="fr-FR">Français (France)</option>
+              <option value="it-IT">Italiano</option>
+              <option value="ja-JP">日本語</option>
+              <option value="ko-KR">한국어</option>
+              <option value="nl-NL">Nederlands</option>
+              <option value="no-NO">Norsk</option>
+              <option value="pl-PL">Polski</option>
+              <option value="pt-BR">Português (Brasil)</option>
+              <option value="pt-PT">Português (Portugal)</option>
+              <option value="ru-RU">Русский</option>
+              <option value="sv-SE">Svenska</option>
+              <option value="th-TH">ไทย</option>
+              <option value="tr-TR">Türkçe</option>
+              <option value="zh-Hans">简体中文</option>
+              <option value="zh-Hant">繁體中文</option>
+            </select></div>
+          <span class="op-t">Langue d’Archstone. Appliquée tout de suite.</span>
+        </div>
+        <div class="op" data-tip-title="Manette">
+          <span class="op-l">Manette</span>
+          <div class="op-v"><button type="button" class="op-b" id="padtest">Tester la manette…</button></div>
+          <span class="op-t">Ouvre le test de manette de Windows.</span>
+        </div>
+        <div class="op" data-tip-title="Copie du jeu">
+          <span class="op-l">Copie du jeu</span>
+          <div class="op-v"><button type="button" class="op-b" id="openCopie">Voir ou changer</button></div>
+          <span class="op-t">Le dossier de votre jeu, sa vérification et la fabrication de la version PC.</span>
+        </div>
+        <div class="op" data-tip-title="Fichiers du jeu">
+          <span class="op-l">Fichiers du jeu</span>
+          <div class="op-v"><button type="button" class="op-b" id="verify">Vérifier les fichiers</button></div>
+          <span class="op-t">Compare vos fichiers avec la version attendue. Rien n’est modifié.</span>
+        </div>
+        <div class="op" data-tip-title="Cache de shaders">
+          <span class="op-l">Cache de shaders</span>
+          <div class="op-v"><button type="button" class="op-b" id="purge">Purger le cache de shaders</button></div>
+          <span class="op-t">À utiliser si l’image a un défaut après une mise à jour. Le prochain lancement sera plus long.</span>
+        </div>
+        <div class="op" data-tip-title="Avancé">
+          <span class="op-l">Avancé</span>
+          <div class="op-v"><button type="button" class="op-b" id="openDiag">Ouvrir le diagnostic</button></div>
+          <span class="op-t">Journal et mesures du dernier lancement.</span>
+        </div>
+      <pre id="verifyOut"></pre>
+      <span id="cacheInfo" hidden></span>
+      <button type="button" id="autobak" role="switch" aria-checked="true" hidden>Activée</button>
+      <input id="keepN" type="number" value="5" hidden>
+    </div>
+    <aside class="st-tip"><b id="tipTitle">Paramètres</b><p id="tipText">Ces choix servent au prochain lancement. En jeu, la touche F1 ouvre les mêmes réglages, et bien d’autres.</p><p id="saveState" role="status" aria-live="polite">Aucune modification</p></aside>
+  </main>
+</div>
+</x-dc>
+</body>
+</html>

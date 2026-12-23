@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Archstone - Préparation des shaders</title>
+<style>
+html,body{margin:0;height:100%;background:#080706;overflow:hidden}*{box-sizing:border-box}
+body{display:flex;align-items:center;justify-content:center}
+#stage{transform-origin:center center}
+</style>
+</head>
+<body>
+<div id="stage">
+<div style="width: 1280px; height: 800px; box-sizing: border-box; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 44px; background-color: #080706; background-image: radial-gradient(ellipse 55% 45% at 50% 40%, #1c1813 0%, #080706 72%); color: #e8e1d3; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+  <svg width="132" height="132" viewBox="0 0 128 128" role="img" aria-label="Emblème Archstone">
+  <defs>
+    <clipPath id="e7clip"><rect x="2" y="2" width="124" height="124" rx="26"/></clipPath>
+    <radialGradient id="e7bg" cx="0.5" cy="0.62" r="0.8"><stop offset="0" stop-color="#2b1a12"/><stop offset="0.5" stop-color="#110d0a"/><stop offset="1" stop-color="#050404"/></radialGradient>
+    <radialGradient id="e7em" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#ff8a3d" stop-opacity="0.7"/><stop offset="0.35" stop-color="#b8361c" stop-opacity="0.35"/><stop offset="1" stop-color="#5a0f08" stop-opacity="0"/></radialGradient>
+    <radialGradient id="e7vig" cx="0.5" cy="0.5" r="0.7"><stop offset="0.6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.75"/></radialGradient>
+    <linearGradient id="e7bl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3b3f44"/><stop offset="0.35" stop-color="#9da3a9"/><stop offset="0.5" stop-color="#c9ccc9"/><stop offset="0.55" stop-color="#585d63"/><stop offset="1" stop-color="#1e2124"/></linearGradient>
+    <linearGradient id="e7rim" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff7a35" stop-opacity="0.65"/><stop offset="0.5" stop-color="#ff7a35" stop-opacity="0"/></linearGradient>
+    <linearGradient id="e7gd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a99266"/><stop offset="0.5" stop-color="#6d5a38"/><stop offset="1" stop-color="#2f2617"/></linearGradient>
+    <linearGradient id="e7st" x1="0" y1="0" x2="0.3" y2="1"><stop offset="0" stop-color="#5d574e"/><stop offset="0.45" stop-color="#34302a"/><stop offset="1" stop-color="#121010"/></linearGradient>
+    <filter id="e7rough" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="3" seed="7" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.1 0.75" result="d"/>
+      <feComposite in="d" in2="SourceGraphic" operator="in" result="dk"/>
+      <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="dk"/></feMerge>
+    </filter>
+    <filter id="e7fog" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.035 0.09" numOctaves="3" seed="3"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.62  0 0 0 0 0.6  0 0 0 0 0.58  0 0 0 1.4 -0.7"/>
+    </filter>
+    <filter id="e7blur"><feGaussianBlur stdDeviation="0.6"/></filter>
+  </defs>
+  <g clip-path="url(#e7clip)">
+    <rect x="0" y="0" width="128" height="128" fill="url(#e7bg)"/>
+    <rect x="0" y="0" width="128" height="128" filter="url(#e7fog)" opacity="0.35"/>
+    <ellipse cx="64" cy="88" rx="50" ry="34" fill="url(#e7em)"/>
+    <!-- ash and cinders -->
+    <g fill="#ffa05a"><circle cx="30" cy="72" r="0.8"/><circle cx="97" cy="58" r="0.6"/><circle cx="88" cy="44" r="0.9" opacity="0.7"/><circle cx="40" cy="50" r="0.5"/><circle cx="75" cy="30" r="0.6" opacity="0.6"/><circle cx="52" cy="64" r="0.5"/><circle cx="104" cy="76" r="0.7" opacity="0.8"/></g>
+    <g fill="#8a8580" opacity="0.5"><circle cx="22" cy="40" r="0.6"/><circle cx="110" cy="34" r="0.5"/><circle cx="58" cy="20" r="0.4"/></g>
+    <!-- pommel: heavy faceted -->
+    <path d="M64 9 L68.5 12 L68.5 16.5 L64 19 L59.5 16.5 L59.5 12 Z" fill="url(#e7gd)" stroke="#16110a" stroke-width="0.7"/>
+    <path d="M64 9 L64 19 M59.5 12 L68.5 16.5" stroke="#c9b585" stroke-width="0.4" opacity="0.5"/>
+    <!-- grip: wrapped in worn cloth -->
+    <rect x="61.6" y="19" width="4.8" height="15.5" fill="#1d1712"/>
+    <path d="M61.6 20.5 L66.4 22.3 M61.6 23.3 L66.4 25.1 M61.6 26.1 L66.4 27.9 M61.6 28.9 L66.4 30.7 M61.6 31.7 L66.4 33.5" stroke="#4a3c2e" stroke-width="1.4"/>
+    <path d="M66.4 26 Q71 30 69.5 37 Q68.8 41 70.5 45" stroke="#3b2f24" stroke-width="1.3" fill="none" opacity="0.9"/>
+    <!-- crossguard: thick, plain, chipped -->
+    <path d="M45 34.5 L83 34.5 L84.5 36.2 L83 38.2 L45 38.2 L43.5 36.2 Z" fill="url(#e7gd)" stroke="#16110a" stroke-width="0.7"/>
+    <path d="M58 34.5 L70 34.5 L68 40.5 L60 40.5 Z" fill="url(#e7gd)" stroke="#16110a" stroke-width="0.7"/>
+    <path d="M50 35.6 L52 35.6 M75 37 L78 37" stroke="#16110a" stroke-width="0.6"/>
+    <!-- blade: broad, nicked edges, sinking into rock -->
+    <path d="M59.6 40.5 L68.4 40.5 L68.3 52 L67.4 52.8 L68.2 53.6 L68 66 L67.2 66.6 L67.9 67.5 L67.8 84 L60.2 84 L60.1 72 L60.9 71.2 L60.1 70.4 L59.9 58 L60.7 57.3 L59.8 56.4 Z" fill="url(#e7bl)" stroke="#121315" stroke-width="0.5"/>
+    <path d="M64 42 L64 83" stroke="#14161a" stroke-width="1.1" opacity="0.7"/>
+    <path d="M62.5 43 L62.5 82" stroke="#e7e9e6" stroke-width="0.35" opacity="0.5"/>
+    <path d="M59.6 40.5 L68.4 40.5 L67.8 84 L60.2 84 Z" fill="url(#e7rim)"/>
+    <g fill="#5b2d16" opacity="0.55"><ellipse cx="61.5" cy="48" rx="1.2" ry="3"/><ellipse cx="66.5" cy="61" rx="1.3" ry="3.5"/><ellipse cx="62" cy="77" rx="1.5" ry="2.5"/></g>
+    <!-- rock: jagged weathered boulder -->
+    <g filter="url(#e7rough)">
+      <path d="M18 128 L20 108 L27 96 L36 89 L45 86 L52 81 L60 79.5 L69 80 L77 82 L86 84.5 L94 90 L101 97 L107 108 L110 128 Z" fill="url(#e7st)"/>
+    </g>
+    <path d="M52 81 L60 79.5 L69 80 L77 82 L86 84.5" stroke="#ff8a45" stroke-width="0.9" fill="none" opacity="0.55" filter="url(#e7blur)"/>
+    <path d="M45 86 L86 84.5" stroke="#7d7466" stroke-width="0.6" opacity="0.45"/>
+    <path d="M64 84 L94 128 L110 128 L101 97 L86 84.5 Z" fill="#000" opacity="0.35"/>
+    <g stroke="#0b0908" stroke-width="0.9" fill="none" stroke-linecap="round">
+      <path d="M64 84 L61 90 L63 95 L58 103"/><path d="M63 95 L69 99"/>
+      <path d="M36 89 L39 98 L34 106 L37 116"/><path d="M86 84.5 L84 92 L89 99"/>
+      <path d="M27 96 L31 101"/><path d="M96 104 L92 112 L95 120"/>
+    </g>
+    <g stroke="#8a8172" stroke-width="0.4" fill="none" opacity="0.5">
+      <path d="M61.6 90.5 L63.6 95"/><path d="M39.5 98 L34.6 106"/><path d="M84.5 92 L89.4 99"/>
+    </g>
+    <ellipse cx="64" cy="84" rx="4.6" ry="0.9" fill="#070606" opacity="0.8"/>
+    <!-- low fog over the rock -->
+    <rect x="0" y="100" width="128" height="28" filter="url(#e7fog)" opacity="0.5"/>
+    <rect x="0" y="0" width="128" height="128" fill="url(#e7vig)"/>
+  </g>
+  <rect x="2" y="2" width="124" height="124" rx="26" fill="none" stroke="#6e5631" stroke-width="2"/>
+  <rect x="5.5" y="5.5" width="117" height="117" rx="23" fill="none" stroke="#000" stroke-opacity="0.6" stroke-width="1"/>
+</svg>
+  <div style="display: flex; flex-direction: column; align-items: center; gap: 22px; width: 620px">
+    <h1 id="loadingTitle" style="margin: 0; font-family: Cinzel, serif; font-weight: 500; font-size: 22px; letter-spacing: 8px">PRÉPARATION DES SHADERS</h1>
+    <p id="loadingElapsed" style="margin: 0; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #7d7568; letter-spacing: 1px">0 s</p>
+    <div style="width: 100%; display: flex; flex-direction: column; gap: 12px">
+      <div role="progressbar" aria-label="Préparation des shaders" aria-valuemin="0" aria-valuemax="100" style="height: 4px; width: 100%; background-color: #241f18">
+        <div id="pctFill" style="height: 4px; width: 0%; background-color: #b8975a; box-shadow: 0 0 12px 2px rgba(184, 151, 90, 0.55); transition: width .25s linear"></div>
+      </div>
+      <div style="display: flex; justify-content: space-between; font-size: 14px; color: #b3aa9b">
+        <span id="loadPipes">—</span>
+        <span id="pctLabel" style="color: #ead3a0; font-weight: 600">0 %</span>
+      </div>
+      <div style="display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #7d7568">
+        <span id="loadModules">pipelines —</span>
+        <span id="loadCache">cache —</span>
+      </div>
+    </div>
+    <p id="loadingExplain" style="margin: 0; font-size: 14px; color: #9a9184; text-align: center">Le jeu prépare ses shaders avant d'ouvrir sa fenêtre.</p>
+  </div>
+  <div style="position: absolute; bottom: 32px; display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 760px">
+    <p id="loadingHint" style="margin: 0; text-align: center; font-size: 13px; line-height: 1.6; color: #8f8678">Le jeu démarre dans sa propre fenêtre. Cet écran ne fait que lire son journal ; vous pouvez revenir à l'accueil, le lancement continue.</p>
+    
+  </div>
+</div>
+
+<script>
+  /* [maquette-respectee] On garde la mise en page de Fate telle quelle (1280x800, embleme 132,
+     Cinzel 22px letter-spacing 8px, barre 4px #b8975a) et on remplit uniquement les nombres,
+     lus dans le bloc partage du moteur. Aucun element de la maquette n'est deplace. */
+  var dernierPct = -1;
+  window.archstoneLoad = function (pct, sd, st, pd, pt, secs, done) {
+    /* [pourcentage-juste] Aucun chiffre invente : tant que le moteur n'a rien
+       publie (aucun compteur, aucun total), la barre reste a 0 et le libelle
+       affiche "—". Avant, "0 %" s'affichait comme si le travail etait nul, et
+       les deux compteurs montraient "0 / 0" alors qu'ils etaient inconnus. */
+    var total = (st || 0) + (pt || 0);
+    var known = total > 0;
+    var shown = known ? Math.max(0, Math.min(100, Math.round(pct))) : 0;
+    if (shown !== dernierPct) {
+      var f = document.getElementById('pctFill');
+      if (f) { f.style.width = shown + '%'; }
+      var l = document.getElementById('pctLabel');
+      if (l) { l.textContent = known ? shown + ' %' : '—'; }
+      dernierPct = shown;
+    }
+    var e = document.getElementById('loadingElapsed');
+    if (e) { e.textContent = (secs || 0) + ' s'; }
+    var p = document.getElementById('loadPipes');
+    if (p) { p.textContent = (st || 0) > 0 ? 'shaders ' + sd + ' / ' + st : 'shaders —'; }
+    var m = document.getElementById('loadModules');
+    if (m) { m.textContent = (pt || 0) > 0 ? 'pipelines ' + pd + ' / ' + pt : 'pipelines —'; }
+    var c = document.getElementById('loadCache');
+    if (c) { c.textContent = done ? 'cache pret' : (known ? 'compilation en cours' : 'en attente du moteur'); }
+  };
+  function ajuster() {
+    var st = document.getElementById('stage');
+    if (!st) { return; }
+    var k = Math.min(window.innerWidth / 1280, window.innerHeight / 800);
+    st.style.transform = 'scale(' + k + ')';
+  }
+  window.addEventListener('resize', ajuster);
+  document.addEventListener('DOMContentLoaded', ajuster);
+  ajuster();
+</script>
+</div>
+</body>
+</html>

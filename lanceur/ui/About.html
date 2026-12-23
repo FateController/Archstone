@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Archstone — Aide</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+  body { margin: 0; }
+  a { color: #f0a262; text-decoration: none; }
+  a:hover { color: #f0dcae; }
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; box-sizing: border-box; display: flex; flex-direction: column; background-color: #07090b; color: #e8e1d3; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+
+  <nav aria-label="Navigation du launcher">
+    <div class="nv-links">
+      <a href="Main.dc.html">Jouer</a>
+      <a href="Settings.dc.html">Paramètres</a>
+      <a href="About.dc.html" aria-current="page">Aide</a>
+    </div>
+    <div class="nv-ver"><div>Archstone [VERSION]</div></div>
+  </nav>
+
+  <main class="ai">
+    <h1>Aide</h1>
+    <dl class="ai-k">
+      <div><dt>F1</dt><dd>Ouvre les réglages pendant le jeu</dd></div>
+      <div><dt>F2</dt><dd>Allume ou coupe la génération d’images</dd></div>
+      <div><dt>F11</dt><dd>Passe du plein écran à la fenêtre</dd></div>
+    </dl>
+    <div class="ai-b">
+      <button type="button" id="aideLire">Ouvrir le Lisez-moi</button>
+      <button type="button" id="aideRapport">Créer un rapport de bug</button>
+    </div>
+  </main>
+</div>
+</x-dc>
+</body>
+</html>

@@ -1,0 +1,2 @@
+Moteur graphique de KytyPS5-DSW v20261221 (DevList1454), derive de KytyPS5 (chenxiao07) et de Kyty (InoriRus). GPL-2.0.
+Repris tel quel de src/graphics, src/common, src/local. contrat/ : en-tetes de src/kernel, src/libs, src/loader seulement.

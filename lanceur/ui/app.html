@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Archstone</title>
+<!-- Helmet de la maquette (identique dans les sept fichiers ui\*.html) : les
+     polices sont demandees UNE fois, au premier chargement, et ne sont plus
+     rechargees quand on change d'ecran. -->
+<!-- Mesure de demarrage. Ce bloc doit rester AVANT les feuilles et les
+     scripts : il note l'instant ou le document commence a s'executer, puis
+     chaque jalon part vers l'hote (methode 'perf' du pont) qui l'ecrit dans
+     state\ui-perf.log. Sans hote (page ouverte seule) les jalons restent dans
+     window.__archPerf.marks, lisibles en console. -->
+<script>
+window.__archPerf = (function () {
+  var marks = [];
+  function send(name, extra) {
+    var rec = { name: name, t: Math.round(performance.now() * 10) / 10, epoch: Date.now() };
+    for (var k in (extra || {})) { if (Object.prototype.hasOwnProperty.call(extra, k)) rec[k] = String(extra[k]); }
+    marks.push(rec);
+    try {
+      if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
+        window.chrome.webview.postMessage({ id: 0, method: 'perf', args: rec });
+      }
+    } catch (e) { }
+    return rec;
+  }
+  send('html');
+  /* Premiere peinture reelle du document : la premiere image demandee par le
+     compositeur. C'est ce chiffre que Fate appelle "l'ecran s'allume". */
+  if (window.requestAnimationFrame) {
+    requestAnimationFrame(function () {
+      var fcp = 0, fp = 0;
+      try {
+        var paints = performance.getEntriesByType('paint') || [];
+        for (var i = 0; i < paints.length; i++) {
+          if (paints[i].name === 'first-contentful-paint') fcp = Math.round(paints[i].startTime);
+          if (paints[i].name === 'first-paint') fp = Math.round(paints[i].startTime);
+        }
+      } catch (e) { }
+      send('premiere-peinture', { fp: fp, fcp: fcp });
+    });
+  }
+  return { mark: send, marks: marks };
+})();
+</script>
+<link rel="stylesheet" href="shell.css?v=252">
+<link rel="stylesheet" href="skin.css?v=252">
+<script src="support.js"></script>
+<script src="i18n.js?v=252"></script>
+<script src="fond.js?v=252"></script>
+<script src="app.js?v=252"></script>
+</head>
+<body>
+<!-- Une seule page, sept ecrans. Les sept fichiers de la maquette sont lus au
+     demarrage (fetch) et montes ici ; le changement d'ecran ne fait ensuite que
+     basculer des classes : aucune navigation, aucune nouvelle fenetre, aucun
+     rechargement de page ni de police. -->
+<div id="archstone-stage" class="is-booting">
+  <script>
+  /* [ouverture 22/12] l'hote appelle archEntrer() quand la fenetre est en place ; sans lui, la page s'ouvre seule. */
+  (function () {
+    var st = document.getElementById('archstone-stage');
+    if (window.chrome && window.chrome.webview) st.classList.add('attente');
+    window.archEntrer = function () {
+      if (!st.classList.contains('attente')) return;
+      st.classList.add('entree'); st.classList.remove('attente');
+      if (window.__archPerf) window.__archPerf.mark('entree');
+    };
+    setTimeout(window.archEntrer, 9000);
+  })();
+  </script>
+  <!-- Point 13 : barre de titre dessinee par la page. La zone marquee
+       app-region: drag est traduite par WebView2 en zone de legende native
+       (deplacement, double-clic = agrandir, menu systeme au clic droit) et le
+       cadre Windows reste present dessous (ombre, Snap, redimensionnement).
+       Les trois boutons n'agissent que par le pont ('win') : une page ne peut
+       pas deplacer une fenetre elle-meme. -->
+  <div id="archstone-winbar" role="presentation">
+    <div class="ab-winbar-drag" aria-hidden="true"><span class="ab-winbar-mark">ARCHSTONE</span></div>
+    <div class="ab-winbar-btns">
+      <button type="button" class="ab-wbtn" data-win="min" aria-label="Réduire" title="Réduire">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 5h8" stroke="currentColor" stroke-width="1.2"/></svg>
+      </button>
+      <button type="button" class="ab-wbtn" data-win="max" aria-label="Agrandir" title="Agrandir">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+      </button>
+      <button type="button" class="ab-wbtn ab-wclose" data-win="close" aria-label="Fermer" title="Fermer">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 1l8 8M9 1l-8 8" stroke="currentColor" stroke-width="1.2"/></svg>
+      </button>
+    </div>
+  </div>
+  <!-- [vivant 22/12] fond commun : l'epee glisse d'un ecran a l'autre, sa lueur respire, les braises montent (fond.js) -->
+  <div id="ar-fond" aria-hidden="true"><div class="ar-art"><i></i></div><canvas width="1280" height="800"></canvas></div>
+  <div id="archstone-screens"></div>
+  <div id="ar-lance" aria-live="polite"><b>Ouverture du jeu</b><span><i></i></span></div>
+  <!-- Squelette statique : du balisage, aucun script. Il est peint avec la
+       PREMIERE image du document, avant que la page n'ait lu un seul fichier
+       d'ecran ni appele le pont. Sa geometrie est celle de ui/Main.html
+       (rail 248 px, embleme 156, cartes de 240, bouton 320x64) : quand le vrai
+       accueil le remplace, rien ne se deplace. Les libelles sont traduits par
+       i18n.js comme le reste de la page. -->
+  <div id="archstone-skel" aria-hidden="true">
+    <div class="abk-nav">
+      <div class="abk-brand"><span class="abk-mark"></span><span class="abk-name">ARCHSTONE</span></div>
+      <div class="abk-links"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="abk-navfoot"><i></i><i></i></div>
+    </div>
+    <!-- Meme structure et memes cotes que <main> de ui/Main.html : tete
+         (embleme 156, titre 58 px, sous-titre 14 px, ecart 18), grille de trois
+         cartes de 760 px (ecart 16, hauteur 100), bloc JOUER 320x64 + pied,
+         note en bas. Colonne totale 554 px, centree : l'embleme tombe a 159 px
+         et le bouton a 614 px, exactement la ou la vraie page les met. -->
+    <div class="abk-main">
+      <div class="abk-head">
+        <div class="abk-emblem"><span></span></div>
+        <div class="abk-h1"></div>
+        <div class="abk-sub"></div>
+      </div>
+      <div class="abk-cards">
+        <div class="abk-card"><span class="abk-l"></span><span class="abk-v"></span><span class="abk-d"></span></div>
+        <div class="abk-card"><span class="abk-l"></span><span class="abk-v"></span><span class="abk-d"></span></div>
+        <div class="abk-card"><span class="abk-l"></span><span class="abk-v"></span><span class="abk-d"></span></div>
+      </div>
+      <div class="abk-playwrap">
+        <div class="abk-play">JOUER</div>
+        <div class="abk-foot"></div>
+      </div>
+      <div class="abk-note"></div>
+    </div>
+  </div>
+  <div id="archstone-boot" role="status" aria-live="polite">Ouverture d'Archstone…</div>
+</div>
+<noscript><p style="color:#e8e1d3;font-family:Inter,sans-serif;padding:24px">Archstone a besoin de JavaScript (WebView2).</p></noscript>
+</body>
+</html>
+

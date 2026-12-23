@@ -1,0 +1,357 @@
+#include "graphics/shader/recompiler/backend/spirv/SpirvEmitter.h"
+
+#include "common/assert.h"
+#include "graphics/shader/recompiler/backend/spirv/spirvEmitterInternal.h"
+#include "graphics/shader/recompiler/ir/ShaderIR.h"
+
+#include "graphics/shader/recompiler/ir/passes/FunctionLdsLayout.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdlib>
+
+namespace Libs::Graphics::ShaderRecompiler::Spirv {
+
+namespace {
+
+[[noreturn]] void Fail(const IR::Program& program, const char* reason) {
+	EXIT("SPIR-V validation failed: hash=0x%016" PRIx64 " stage=%u reason=%s\n",
+	     program.shader_hash, static_cast<unsigned>(program.stage), reason);
+	std::abort();
+}
+
+void ValidateNativeProgram(const IR::Program& program) {
+	using Kind                                             = IR::DescriptorBindingKind;
+	constexpr auto                               KindCount = static_cast<size_t>(Kind::Count);
+	std::array<std::vector<uint32_t>, KindCount> expected;
+	std::array<bool, KindCount>                  present {};
+	const auto                                   Dense = [](size_t size) {
+		std::vector<uint32_t> values(size);
+		for (uint32_t i = 0; i < values.size(); i++) {
+			values[i] = i;
+		}
+		return values;
+	};
+	auto Expect = [&](Kind kind, std::vector<uint32_t> resources = {}) {
+		const auto index = static_cast<size_t>(kind);
+		present[index]   = true;
+		expected[index]  = std::move(resources);
+	};
+	if (!program.info.buffers.empty() && !program.table_mode) {
+		Expect(Kind::Buffers, Dense(program.info.buffers.size()));
+	}
+	for (uint32_t i = 0; i < program.info.images.size(); i++) {
+		const auto kind = IR::DescriptorBindingForImage(program.info.images[i]);
+		if (!kind.has_value()) {
+			Fail(program, "native shader plan has an invalid image class");
+		}
+		present[static_cast<size_t>(*kind)] = true;
+		const auto dynamic = program.info.images[i].mip_mode == IR::ImageMipMode::DynamicStorage;
+		const auto count   = dynamic ? program.info.images[i].mip_count : 1u;
+		if (count == 0u || (!dynamic && program.info.images[i].mip_count != 1u)) {
+			Fail(program, "native shader plan has an invalid image mip descriptor count");
+		}
+		expected[static_cast<size_t>(*kind)].insert(expected[static_cast<size_t>(*kind)].end(),
+		                                            count, i);
+	}
+	if (!program.info.samplers.empty()) {
+		Expect(Kind::Samplers, Dense(program.info.samplers.size()));
+	}
+	bool uses_gds = false;
+	for (const auto* block: program.blocks) {
+		for (const auto& inst: *block) {
+			if (IR::SharedAccessOf(inst.GetOpcode()) == IR::SharedAccess::None) {
+				continue;
+			}
+			const auto index = inst.Flags<IR::MemoryFlags>().index;
+			if (index >= program.memory_info.size()) {
+				Fail(program, "shared operation has invalid memory metadata");
+			}
+			const auto kind = program.memory_info[index].kind;
+			if (kind != IR::ResourceKind::Lds && kind != IR::ResourceKind::Gds) {
+				Fail(program, "shared operation has invalid resource kind");
+			}
+			uses_gds |= kind == IR::ResourceKind::Gds;
+		}
+	}
+	if (uses_gds) {
+		Expect(Kind::Gds);
+	}
+	if (program.bindings.lod_stats_count != 0) {
+		if (program.stage != ShaderType::Pixel || program.bindings.lod_stats_count != program.info.images.size()) {
+			Fail(program, "LOD feedback metadata does not match pixel images");
+		}
+		Expect(Kind::LodStats);
+	}
+	if (program.info.uses_dma) {
+		Expect(Kind::BdaPagetable);
+		Expect(Kind::FaultBuffer);
+	}
+	const bool uses_flattened_runtime =
+	    !program.srt_reads.empty() ||
+	     std::ranges::any_of(program.info.images, [](const IR::ImageResource& image) {
+		     return image.indirect_search_iterations != 0u;
+	     });
+	if (uses_flattened_runtime && !program.table_mode) {
+		Expect(Kind::FlattenedSrt);
+	}
+	if (program.bindings.ShaderDataDwords() != 0 && !program.bindings.UsesPushData()) {
+		Expect(Kind::ShaderData);
+	}
+
+	std::array<bool, KindCount> seen {};
+	for (const auto& binding: program.bindings.descriptors) {
+		const auto kind = static_cast<size_t>(binding.kind);
+		if (kind >= KindCount || seen[kind] || !present[kind] ||
+		    binding.resources != expected[kind]) {
+			Fail(program, "native descriptor groups do not match shader topology");
+		}
+		seen[kind] = true;
+	}
+	for (size_t i = 0; i < KindCount; i++) {
+		if (present[i] != seen[i]) {
+			Fail(program, "native shader plan is missing a required descriptor group");
+		}
+	}
+	const auto has_shader_data_storage = present[static_cast<size_t>(Kind::ShaderData)];
+	const auto shader_data_dwords = program.bindings.ShaderDataDwords();
+	if ((program.bindings.UsesPushData() &&
+	     !IR::PushData::CanFit(program.bindings.push_data_start_dword, shader_data_dwords)) ||
+	    program.bindings.memory_offset_dword != program.bindings.user_data_registers.size() ||
+	    program.bindings.memory_offset_count != (program.table_mode ? 0 : program.info.buffers.size()) ||
+	    has_shader_data_storage != (shader_data_dwords != 0 && !program.bindings.UsesPushData()) ||
+	    !std::is_sorted(program.bindings.user_data_registers.begin(),
+	                    program.bindings.user_data_registers.end()) ||
+	    std::adjacent_find(program.bindings.user_data_registers.begin(),
+	                       program.bindings.user_data_registers.end()) !=
+	        program.bindings.user_data_registers.end()) {
+		Fail(program, "native shader-data layout is inconsistent");
+	}
+
+	// (IR::PlanningOnlyHandle: AllocateBindings's table-mode user data rule asks the same.)
+	const auto planning_only_handle = [&](const IR::Inst& handle) { return IR::PlanningOnlyHandle(program, handle); };
+	for (const auto* block: program.blocks) {
+		for (const auto& inst: *block) {
+			const auto dense = inst.Flags<uint32_t>();
+			switch (inst.GetOpcode()) {
+				case IR::ValueOpcode::GetBufferResource:
+					if (planning_only_handle(inst)) {
+						break;
+					}
+					if (dense >= program.info.buffers.size()) {
+						Fail(program, "typed buffer handle has an invalid dense resource");
+					}
+					break;
+				case IR::ValueOpcode::GetAddressResource:
+					if (planning_only_handle(inst)) {
+						break;
+					}
+					if (inst.NumArgs() != 2 || !program.info.uses_dma) {
+						Fail(program, "typed address handle has invalid DMA metadata");
+					}
+					break;
+				case IR::ValueOpcode::GetScratchResource:
+					if (inst.NumArgs() != 0 || program.scratch_dwords == 0) {
+						Fail(program, "typed scratch handle has invalid shader metadata");
+					}
+					break;
+				case IR::ValueOpcode::GetImageResource:
+					if (dense >= program.info.images.size()) {
+						Fail(program, "typed image handle has an invalid dense resource");
+					}
+					break;
+				case IR::ValueOpcode::GetSamplerResource:
+					if (dense >= program.info.samplers.size()) {
+						Fail(program, "typed sampler handle has an invalid dense resource");
+					}
+					break;
+				case IR::ValueOpcode::ReadConst: {
+					const auto slot = inst.Arg(1).Resolve();
+					if (!slot.IsImmediate() || slot.GetType() != IR::Type::U32 ||
+					    slot.U32() >= program.srt_reads.size()) {
+						Fail(program, "flattened SRT read has an invalid dense slot");
+					}
+					break;
+				}
+				default: break;
+			}
+		}
+	}
+}
+
+} // namespace
+
+void AnalyzeProgramRequirements(IR::Program& program) {
+	program.spirv_requirements.reset();
+	IR::SpirvRequirements requirements {};
+	const auto MarkBallot = [&] { requirements.subgroup_ballot = true; };
+	for (const auto* block: program.blocks) {
+		for (const auto& inst: *block) {
+			if (IR::BufferAccessOf(inst.GetOpcode()) == IR::BufferAccess::Atomic &&
+			    inst.GetType() == IR::Type::U64) {
+				requirements.buffer_int64_atomics = true;
+			}
+			const auto address_access = IR::AddressOpcodeInfoOf(inst.GetOpcode()).access;
+			if (address_access != IR::AddressAccess::None) {
+				const auto memory_index = inst.Flags<IR::MemoryFlags>().index;
+				if (memory_index >= program.memory_info.size()) {
+					Fail(program, "address operation has invalid memory metadata");
+				}
+				if (program.memory_info[memory_index].kind == IR::ResourceKind::Scratch) {
+					if (program.scratch_dwords == 0) {
+						Fail(program, "scratch operation has no per-thread storage");
+					}
+					requirements.function_scratch = true;
+				} else if (address_access == IR::AddressAccess::Write) {
+					Fail(program, "writable FLAT/GLOBAL addresses require GPU ownership tracking");
+				}
+			}
+			if (IR::BufferAccessOf(inst.GetOpcode()) != IR::BufferAccess::None) {
+				const auto memory_index = inst.Flags<IR::MemoryFlags>().index;
+				if (memory_index >= program.memory_info.size()) {
+					Fail(program, "buffer operation has invalid memory metadata");
+				}
+				const auto& memory = program.memory_info[memory_index];
+				if (memory.kind == IR::ResourceKind::Buffer) {
+					if (memory.resource >= program.info.buffers.size()) {
+						Fail(program, "buffer operation has invalid resource metadata");
+					}
+					if ((program.info.buffers[memory.resource].packed_stride & (1u << 20u)) != 0u) {
+						// ADD_TID (the index plus the lane) in any stage, as the GPU takes it: a pixel shader's V# had
+						// it at Boletaria 1-1 (10-17), where this exited the emulator.
+						requirements.subgroup_local_invocation_id = true;
+					}
+				}
+			}
+			const auto shared_access = IR::SharedAccessOf(inst.GetOpcode());
+			if (shared_access != IR::SharedAccess::None) {
+				const auto index = inst.Flags<IR::MemoryFlags>().index;
+				if (index >= program.memory_info.size()) {
+					Fail(program, "shared operation has invalid memory metadata");
+				}
+				const auto kind = program.memory_info[index].kind;
+				if (kind != IR::ResourceKind::Lds && kind != IR::ResourceKind::Gds) {
+					Fail(program, "shared operation has invalid resource kind");
+				}
+				if (program.stage != ShaderType::Compute && program.stage != ShaderType::Mesh &&
+				    kind == IR::ResourceKind::Lds) {
+					requirements.function_lds = true;
+				}
+				if (shared_access == IR::SharedAccess::Append ||
+				    shared_access == IR::SharedAccess::Consume) {
+					MarkBallot();
+					requirements.subgroup_shuffle             = true;
+					requirements.subgroup_local_invocation_id = true;
+				}
+			}
+			switch (inst.GetOpcode()) {
+				case IR::ValueOpcode::Ballot:
+				case IR::ValueOpcode::AnyLane: MarkBallot(); break;
+				case IR::ValueOpcode::DppMoveU32:
+				case IR::ValueOpcode::ReadFirstLane:
+				case IR::ValueOpcode::ReadLane: {
+					MarkBallot();
+					requirements.subgroup_shuffle = true;
+					if (inst.GetOpcode() == IR::ValueOpcode::DppMoveU32) {
+						requirements.subgroup_local_invocation_id = true;
+					}
+					break;
+				}
+				case IR::ValueOpcode::DppUpdateU32:
+				case IR::ValueOpcode::WriteLane: {
+					MarkBallot();
+					requirements.subgroup_local_invocation_id = true;
+					break;
+				}
+				case IR::ValueOpcode::Permlane16U32: {
+					MarkBallot();
+					requirements.subgroup_shuffle             = true;
+					requirements.subgroup_local_invocation_id = true;
+					break;
+				}
+				case IR::ValueOpcode::SwizzleU32:
+				case IR::ValueOpcode::BpermuteU32: {
+					MarkBallot();
+					requirements.subgroup_shuffle             = true;
+					requirements.subgroup_local_invocation_id = true;
+					break;
+				}
+				case IR::ValueOpcode::LaneId:
+				case IR::ValueOpcode::WaveLaneId:
+					requirements.subgroup_local_invocation_id = true;
+					break;
+				case IR::ValueOpcode::ImageQueryLod: requirements.compute_derivatives = true; break;
+				case IR::ValueOpcode::ImageGatherRaw:
+					requirements.image_gather_extended = true;
+					break;
+				case IR::ValueOpcode::SetAttribute: {
+					const auto index = inst.Flags<IR::ExportFlags>().index;
+					if (index >= program.export_info.size()) {
+						Fail(program, "attribute export has invalid metadata");
+					}
+					if (program.stage == ShaderType::Pixel &&
+					    program.export_info[index].vm) {
+						requirements.pixel_valid_mask = true;
+					}
+					break;
+				}
+				default: break;
+			}
+		}
+	}
+	program.spirv_requirements.emplace(requirements);
+}
+
+std::vector<uint32_t> EmitProgram(const IR::Program& program,
+                                  ShaderStageInputInfo input_info) {
+	using namespace Emitter;
+
+	if (program.stage != ShaderType::Compute && program.stage != ShaderType::Vertex &&
+	    program.stage != ShaderType::Pixel && program.stage != ShaderType::Mesh) {
+		Fail(program, "binary SPIR-V emitter supports compute, vertex, and pixel shaders");
+	}
+	if (!program.srt_plan_complete || !program.resource_tracking_complete ||
+	    !program.shader_info_complete || !program.binding_layout_complete ||
+	    !program.spirv_requirements.has_value()) {
+		Fail(program, "SPIR-V emitter requires a fully planned native shader program");
+	}
+	ValidateNativeProgram(program);
+	if (IR::ValidationEnabled()) IR::ValidateProgram(program, true);
+	EmitterState state(program, input_info);
+	state.stage     = program.stage;
+	state.lod_stats_subgroup = program.bindings.lod_stats_count != 0 &&
+	    input_info.pixel != nullptr && input_info.pixel->lod_stats_subgroup;
+
+	const auto* workgroup = ShaderWorkgroupInput(program.stage, input_info);
+	// (A lane-local wave64 program: one GCN lane per invocation, each 32-wide subgroup a half wave.)
+	state.lane_count = workgroup != nullptr && program.wave_size == 64u && workgroup->host_subgroup_size == 32u &&
+	                           !program.lane_local
+	                       ? 2u
+	                       : 1u;
+	const auto function_lds = IR::PlanFunctionLdsLayout(program);
+	state.function_lds_slots = function_lds.slots;
+	state.compact_lds_dwords = function_lds.dwords;
+	state.inputs.reserve(program.info.inputs.size());
+	state.outputs.reserve(program.info.outputs.size());
+	state.interface_variables.reserve(program.info.inputs.size() + program.info.outputs.size());
+	CopyProgramInputsAndOutputs(state, program);
+	// (The AMD barycentrics only where no input is per-vertex: those shaders also interpolate the vertices' values by the
+	// KHR weights, which AMD's older compiler takes; issue #305's refused ones read the barycentrics alone.)
+	state.amd_barycentrics =
+	    program.amd_barycentrics && state.stage == ShaderType::Pixel &&
+	    std::none_of(state.inputs.begin(), state.inputs.end(), [](const InputBinding& input) { return input.per_vertex; });
+	AllocateInputVariables(state);
+	AllocateOutputVariables(state);
+	DefineModule(state);
+	EmitProgram(state);
+	state.builder.AddEntryPoint(ExecutionModelForStage(state.stage), state.main_func, "main",
+	                            state.interface_variables);
+
+	auto binary = state.builder.Build();
+	if (binary.empty()) {
+		Fail(program, "SPIR-V builder returned an empty module");
+	}
+	return binary;
+}
+
+} // namespace Libs::Graphics::ShaderRecompiler::Spirv

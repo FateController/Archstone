@@ -1,0 +1,14 @@
+#include "cmake_config.h"
+
+#define ARCH_GIT_VERSION "@ARCH_GIT_VERSION@"
+#define ARCH_GIT_HASH "@ARCH_GIT_HASH@"
+#define ARCH_UPSTREAM_SHORT "@ARCH_UPSTREAM_SHORT@"
+#define ARCH_GIT_REVISION "@ARCH_GIT_REVISION@"
+
+#if defined(ARCH_OFFICIAL_BUILD)
+#define ARCH_BUILD_LABEL "Official build " ARCH_RELEASE_TAG
+#elif defined(ARCH_FORK_BUILD)
+#define ARCH_BUILD_LABEL "Fork build " ARCH_BUILD_REPOSITORY " " ARCH_GIT_HASH
+#else
+#define ARCH_BUILD_LABEL "Source build " ARCH_GIT_HASH " (arch " ARCH_UPSTREAM_SHORT ")"
+#endif

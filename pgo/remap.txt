@@ -1,0 +1,2 @@
+type m y
+type l x
