@@ -8,7 +8,9 @@ Archstone converts *your own copy* of the game into a Windows program, on your P
 
 ## Download
 
-**[Go to the downloads page](https://github.com/FateController/Archstone/releases)**. The first beta is not there yet: it is being finished.
+**[Download Archstone 0.1 beta](https://github.com/FateController/Archstone/blob/telechargement/Archstone-0.1-beta.zip?raw=true)** (84 MB)
+
+This is a first test version. Known problem: the game can freeze in Boletaria. If it does, wait 15 seconds, close it and send the report from Help.
 
 ## What you need
 
@@ -18,7 +20,7 @@ Archstone converts *your own copy* of the game into a Windows program, on your P
 
 ## Install
 
-1. [Download Archstone](https://github.com/FateController/Archstone/releases) and unzip it anywhere on an NTFS drive.
+1. [Download Archstone](https://github.com/FateController/Archstone/blob/telechargement/Archstone-0.1-beta.zip?raw=true) and unzip it anywhere on an NTFS drive.
 2. Open `Archstone.exe`. It looks for the game on all your drives, or you can choose it yourself.
 3. Archstone checks the copy, then builds the Windows version. Your copy is only read, never changed.
 
