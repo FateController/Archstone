@@ -23,7 +23,11 @@ try{
  Dire (L 'sh_read') 0
  if(Test-Path -LiteralPath $Trav){ Remove-Item -LiteralPath $Trav -Recurse -Force }
  [void](New-Item -ItemType Directory -Force "$Trav\libs","$Trav\j","$Trav\nv","$Trav\data","$Trav\app0\sce_sys","$Trav\_PipelineCache\claims","$Trav\_PipelineCache\static")
- Copy-Item "$Moteur\libs\*.prx" "$Trav\libs"; Copy-Item "$Outil\libSceAgcDriver.prx" "$Trav\libs" -Force; Copy-Item "$Moteur\dll\*.dll" $Trav; Copy-Item "$Outil\archcharge.exe" $Trav
+ Get-ChildItem -LiteralPath "$Moteur\libs" -Filter *.prx -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination "$Trav\libs" }
+ Copy-Item -LiteralPath "$Outil\libSceAgcDriver.prx" -Destination "$Trav\libs" -Force
+ Get-ChildItem -LiteralPath "$Moteur\dll" -Filter *.dll -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $Trav }
+ Get-ChildItem -LiteralPath "$Outil" -Filter *.dll -File | Where-Object { !(Test-Path -LiteralPath (Join-Path $Trav $_.Name)) } | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $Trav }
+ Copy-Item -LiteralPath "$Outil\archcharge.exe" -Destination $Trav
  $fab=[IO.File]::ReadAllText("$Jeu\fabrique.json") | ConvertFrom-Json; Copy-Item -LiteralPath "$($fab.app0)\sce_sys\param.json" "$Trav\app0\sce_sys"
  $pj=[IO.File]::ReadAllText("$($fab.app0)\sce_sys\param.json"); $tid=[regex]::Match($pj,'"titleId"\s*:\s*"([^"]+)"').Groups[1].Value; if(!$tid){$tid='PPSA01341'}; $ver=[regex]::Match($pj,'"contentVersion"\s*:\s*"([^"]+)"').Groups[1].Value; if(!$ver){$ver='01.007.000'}; $id="${tid}_${ver}"
  # 1) la liste complete depuis la copie du joueur, 2) reduite par nos empreintes
@@ -34,7 +38,7 @@ try{
  # memes reglages que le jeu, sinon les programmes ne seraient pas reconnus
  foreach($ligne in [IO.File]::ReadAllLines("$Racine\donnees\journaux\preparation.txt")){ $cle,$val=$ligne.TrimStart([char]0xfeff) -split '=',2; if($cle -match '^(KYTY|APS5|ARCHSTONE|ANYPS5)_' -and $cle -notmatch 'DLSS|UPSCALER|HITCH|WARMUP|LOG|ESSAI|GEL'){ [Environment]::SetEnvironmentVariable($cle,$val,'Process') } }
  $env:KYTY_PRECOMPILE_CLAIMS="$Trav\_PipelineCache\claims"; $env:KYTY_PRECOMPILE_STUCK="$Trav\bloques.txt"; $env:KYTY_PRECOMPILE_SHARD_CAP='210'; $env:ARCHSTONE_GEL='0'
- $ord=([IO.File]::ReadAllText("$Outil\ordinaux.txt")).Trim().Split(' '); $coeurs=[Environment]::ProcessorCount; $fils=2; $fois=[math]::Max(1,[int][math]::Floor($coeurs/2)); $ram=(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1MB; $fois=[math]::Min($fois,[math]::Max(1,[int][math]::Floor($ram/1.5))); if($fois -gt 12){$fois=12}
+ $ord=([IO.File]::ReadAllText("$Outil\ordinaux.txt")).Trim().Split(' '); $coeurs=[Environment]::ProcessorCount; $fils=2; $fois=[math]::Max(1,[int][math]::Floor($coeurs/2)); $ram=8; try{ $ram=(Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory/1MB }catch{}; $fois=[math]::Min($fois,[math]::Max(1,[int][math]::Floor($ram/1.5))); if($fois -gt 12){$fois=12}
  function Fabrique([string]$demande,[string]$nom){ $env:ARCHSTONE_PREPARE=$demande; $env:__GL_SHADER_DISK_CACHE_PATH="$Trav\nv\$nom"; [void](New-Item -ItemType Directory -Force "$Trav\nv\$nom"); Lancer "$Trav\archcharge.exe" (@('libs')+$ord+@('0','0','600000')) "$Trav\j\$nom" }
  $n=if($Tout){144}else{36}; $etages=6; $total=$n; $faits=0; $mauvais=0; $file=New-Object Collections.Queue; for($i=0;$i -lt $n;$i++){ $file.Enqueue(@($i,$n)) }; $actifs=@(); $w=[Diagnostics.Stopwatch]::StartNew()
  while($file.Count -or $actifs.Count){
@@ -44,7 +48,11 @@ try{
    if($mauvais -gt 8 -and $mauvais -gt $faits/2){ $file.Clear() }
    $reste=if($faits -gt 5){ [int][math]::Ceiling($w.Elapsed.TotalMinutes/$faits*($total-$faits)) }else{0}; Dire (L 'sh_prep' @("$(if($reste){" ($reste min)"})")) (.05+.93*$faits/$total) | Out-Null }
   $actifs=@($actifs | Where-Object {!$_.p.HasExited}) }
- if($mauvais -gt $faits/2){ throw (L 'sh_batch_fail' @($mauvais,$faits)) }
+ if($mauvais -gt $faits/2){
+  $det=''; $ef=Get-ChildItem -LiteralPath "$Trav\j" -Filter 'm*.err' -File -ErrorAction SilentlyContinue | Where-Object {$_.Length -gt 0} | Select-Object -First 1
+  if($ef){ $det=' | '+((Get-Content -LiteralPath $ef.FullName -Tail 3 -ErrorAction SilentlyContinue) -join ' / ') }
+  throw ((L 'sh_batch_fail' @($mauvais,$faits))+$det)
+ }
  $fu=Fabrique 'merge' 'reunion'; $fu.WaitForExit(); $mag="$Trav\_PipelineCache\static\$id.binaries"; if($fu.ExitCode -or !(Test-Path -LiteralPath $mag)){ throw (L 'sh_merge_fail' @($fu.ExitCode)) }
  $cible="$Racine\donnees\shaders\static"; [void](New-Item -ItemType Directory -Force $cible); foreach($e in 'binaries','features'){ Move-Item -LiteralPath "$Trav\_PipelineCache\static\$id.$e" "$cible\$id.$e" -Force }
  [IO.File]::WriteAllText("$cible\fabrique.txt","$(if($Tout){'tout'}else{'essentiel'}) $(Get-Date -f s) $([int]$w.Elapsed.TotalSeconds) s, $faits lots, $mauvais echecs, $((Get-Item "$cible\$id.binaries").Length) octets")

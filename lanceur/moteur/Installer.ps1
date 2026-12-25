@@ -66,6 +66,7 @@ function PatchDynamic([byte[]]$b,$x){
  # Applique les 14 patchs de code/donnees (ajustes de $delta pour les 2 sauts vers .3dmode)
  foreach($m in $x.changements){
   $pos=[int]$m.ou; if($pos -lt 2000){ continue }
+  $len=$m.octets.Length/2; if(($pos+$len) -gt $out.Length){ return $null }
   for($i=0;$i -lt $m.octets.Length;$i+=2){ $out[$pos+($i/2)]=[Convert]::ToByte($m.octets.Substring($i,2),16) }
  }
  if($delta -ne 0){

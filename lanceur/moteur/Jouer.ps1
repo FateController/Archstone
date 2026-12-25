@@ -1,15 +1,25 @@
 ﻿# Jouer.ps1 - lance la version PC fabriquee par Installer.ps1. Les reglages, sauvegardes et journaux sont dans <Racine>\donnees.
 #   -Preparer  prepare tout et ecrit l'environnement dans donnees\journaux\preparation.txt, sans lancer le jeu
-param([string]$Racine='',[ValidateSet('en','fr')][string]$Langue='en',[switch]$Preparer)
+param([string]$Racine='',[string]$Langue='en-US',[switch]$Preparer)
 $ErrorActionPreference='Stop'
 if(!$Racine){$Racine=Split-Path -Parent $PSScriptRoot}
 $Moteur=Join-Path $Racine 'moteur'; $Jeu=Join-Path $Racine 'jeu'; $Don=Join-Path $Racine 'donnees'; $Loc="$Don\Archstone"; $R="$Loc\leviers-astra"
+$script:Tr=$null
+if(Test-Path -LiteralPath "$Moteur\lang-erreurs.json"){
+ $all=[IO.File]::ReadAllText("$Moteur\lang-erreurs.json",[Text.Encoding]::UTF8) | ConvertFrom-Json
+ $k=$Langue; if(!$all.PSObject.Properties[$k]){ $k=($Langue -split '-')[0] }; if(!$all.PSObject.Properties[$k]){ $k='en' }
+ $script:Tr=$all.$k
+}
+function LJ([string]$cle,[object[]]$a=@()){
+ $s=if($script:Tr -and $script:Tr.PSObject.Properties[$cle]){ $script:Tr.$cle }else{ $cle }
+ if($a.Count){ [string]::Format($s,$a) }else{ $s }
+}
 . "$Moteur\Sortie.ps1"; . "$Moteur\Detecter.ps1"
-if(!(Test-Path -LiteralPath "$Jeu\fabrique.json")){ throw "Le jeu n'est pas encore installe." }
+if(!(Test-Path -LiteralPath "$Jeu\fabrique.json")){ throw (LJ 'not_installed') }
 $fab=[IO.File]::ReadAllText("$Jeu\fabrique.json") | ConvertFrom-Json
-if(!(Test-Path -LiteralPath "$($fab.app0)\sce_sys\param.json")){ throw "Votre copie du jeu est introuvable : $($fab.app0). Rebranchez le disque, ou refaites l'installation." }
-if((Get-FileHash -LiteralPath "$Jeu\DSRemake.exe").Hash -ne $fab.exe){ throw 'Le programme du jeu a change. Refaites l''installation.' }
-if(@(Get-Process DSRemake -ErrorAction SilentlyContinue).Count){ throw 'Le jeu est deja ouvert.' }
+if(!(Test-Path -LiteralPath "$($fab.app0)\sce_sys\param.json")){ throw (LJ 'copy_missing_drive' @($fab.app0)) }
+if((Get-FileHash -LiteralPath "$Jeu\DSRemake.exe").Hash -ne $fab.exe){ throw (LJ 'exe_changed') }
+if(@(Get-Process DSRemake -ErrorAction SilentlyContinue).Count){ throw (LJ 'game_running') }
 [void](New-Item -ItemType Directory -Force $R,"$Don\journaux")
 $dlssLa=(Test-Path -LiteralPath "$Racine\nvidia\nvngx_dlss.dll") -and (Test-Path -LiteralPath "$Racine\nvidia\sl.interposer.dll")
 if(!(Test-Path -LiteralPath "$R\reconstruction.txt")){   # tout premier lancement : reglages choisis selon le PC
@@ -25,7 +35,7 @@ $h=$sortie; if($tech -ne '0'){ $m=if($tech -eq '2'){$sl}else{$fs}; $h=if($m){ Ge
 $E.ARCHSTONE_PRO_OUTPUT="$sortie"; $E.KYTY_RENDER_HEIGHT="$h"; $E.APS5_SL_MODE="$sl"; $E.APS5_FSR_MODE="$fs"; $E.APS5_DLSS_PRESET=& $l 'dlss-preset' '[0-3]' '0'; $E.APS5_FSR_SHARP_PERCENT=& $l 'fsr-sharp' '\d{1,2}|100' '80'
 $E.ARCHSTONE_NEXT_UPSCALER=$tech; $E.APS5_UPSCALER_CHOICE=@{'0'='2';'1'='1';'2'='0'}[$tech]; $E.KYTY_PSSR_UPSCALER=if($tech -eq '1'){'fsr'}else{'dlss'}
 $E.ANYPS5_FPS_LIMIT=& $l 'fps-limit' '0|30|60|120|144|165|240' '0'; $E.ANYPS5_FULLSCREEN=& $l 'fullscreen' '[01]' '1'; $E.KYTY_PRESENT_MODE=& $l 'present-mode' 'immediate|mailbox|fifo' 'immediate'
-$E.ARCHSTONE_OMBRES_LAMPES='1'; $E.ARCHSTONE_LANG=$Langue; $E.ARCHSTONE_SKIP_INTRO=& $l 'skip-intro' '[01]' '0'
+$E.ARCHSTONE_OMBRES_LAMPES='1'; $E.ARCHSTONE_LANG=if($Langue -like 'fr*'){'fr'}else{'en'}; $E.ARCHSTONE_SKIP_INTRO=& $l 'skip-intro' '[01]' '0'
 foreach($k in 'MASTER','MUSIC','VOICE','SPEAKER','CAM','INV','DZL','DZR','VIB','TRIG','MOUSE','KEY','SIZE','COMPACT','PAGES','ANISO','TEX_QUALITY','TEX_LOD'){ $v=& $l "ARCH_$k" '[0-9]{1,3}' ''; if($v -ne ''){$E["ARCH_$k"]=$v} }
 # [vram-reduce] (24/12) Qualite des textures -> vrai saut de mips Vulkan prouve (0=Max PS5, 1=Haute 8Go prefix, 2=Moyenne 6Go -3.8Go, 3=Basse 4Go -4.0Go)
 $tq = if($E.Contains('ARCH_TEX_QUALITY')){ [int]$E['ARCH_TEX_QUALITY'] } else { 0 }
@@ -34,10 +44,10 @@ elseif($tq -eq 2){ $E.KYTY_TEXTURE_REDUCE='1'; $E.KYTY_TEXTURE_PREFIX='1' }
 elseif($tq -eq 1){ $E.KYTY_TEXTURE_REDUCE='0'; $E.KYTY_TEXTURE_PREFIX='0' }
 else { $E.KYTY_TEXTURE_REDUCE='0'; $E.KYTY_TEXTURE_PREFIX='0' }
 $E.ARCH_PRESET=& $l 'preset' '[0-4]' '4'
-if(!$dlssLa){ foreach($k in 'APS5_SL_VULKAN','APS5_SL_EVALUATE'){$E[$k]='0'} }
+if(!$dlssLa -or $tech -ne '2'){ foreach($k in 'APS5_SL_VULKAN','APS5_SL_EVALUATE'){$E[$k]='0'} }
 [IO.File]::WriteAllText("$R\render-height.txt","$h",[Text.Encoding]::ASCII); [IO.File]::WriteAllText("$R\render-base.txt","$sortie",[Text.Encoding]::ASCII)
 $ov="$Loc\overlay.txt"; if(!(Test-Path -LiteralPath $ov)){ [IO.File]::WriteAllText($ov,"1 0 1`r`n",[Text.Encoding]::ASCII) }
-[IO.File]::WriteAllText("$Loc\menu-language.ini","[Menu]`r`nFrench=$([int]($Langue -eq 'fr'))`r`n",[Text.Encoding]::ASCII)
+[IO.File]::WriteAllText("$Loc\menu-language.ini","[Menu]`r`nFrench=$([int]($Langue -like 'fr*'))`r`n",[Text.Encoding]::ASCII)
 Copy-Item -LiteralPath "$Moteur\acb-image.txt" "$Loc\acb-image.txt" -Force
 $E.APS5_TIME_DIAG='1'   # [temps-jeu] (Fate, 22/12 17h42 : le jeu commence parfois au ralenti) vitesse du jeu contre le temps reel, toutes les 5 s dans le journal ; mesure seulement
 $E.APS5_LEVER_DIR=$R; $E.APS5_ACB_LIVE="$Loc\acb-image.txt"; $E.KYTY_DLSS_FOLDER="$Jeu\dlss"; $E.LOCALAPPDATA=$Don; $E.TEMP=$Don; $E.TMP=$Don
@@ -49,7 +59,7 @@ if(Test-Path -LiteralPath $mn){ $x=[IO.File]::ReadAllText($mn) | ConvertFrom-Jso
   $x.PSObject.Properties | Where-Object Name -ne '_pour' | ForEach-Object { $E[$_.Name]=[string]$_.Value }
   # le pilote NVIDIA ne laisse garder les programmes faits en jeu que si son propre dossier est vide : un dossier neuf a chaque lancement (rien d'autre n'y va)
   $nv="$Moteur\..\jeu\_PipelineCache\nv"; Remove-Item -LiteralPath $nv -Recurse -Force -ErrorAction SilentlyContinue; [void](New-Item -ItemType Directory -Force $nv); $E['__GL_SHADER_DISK_CACHE_PATH']=(Get-Item $nv).FullName
-  $E.KYTY_UPSCALER=if($dlssLa){'dlss'}else{'fsr'} } }   # les deux restent prets : F1 et le lanceur choisissent par APS5_UPSCALER_CHOICE
+  $E.KYTY_UPSCALER=if($dlssLa -and $tech -eq '2'){'dlss'}else{'fsr'} } }   # DLSS/NGX seulement si choisi au lanceur (evite le crash NGX/Streamline 4060 Ti / 621.40 en FSR/TAA)
 # journaux des dix dernieres parties
 Get-ChildItem -LiteralPath "$Don\journaux" -Filter 'jeu-*' -File | Sort-Object LastWriteTime -Descending | Select-Object -Skip 18 | Remove-Item -Force -ErrorAction SilentlyContinue
 if($Preparer){ ($E.GetEnumerator() | ForEach-Object {"$($_.Key)=$($_.Value)"}) | Set-Content -LiteralPath "$Don\journaux\preparation.txt" -Encoding utf8; 'Pret, jeu non lance.'; exit 0 }

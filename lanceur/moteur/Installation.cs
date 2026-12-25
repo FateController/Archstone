@@ -4,7 +4,7 @@
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.IO; using System.IO.Compression; using System.Net; using System.Reflection; using System.Runtime.InteropServices; using System.Security.Cryptography; using System.Text; using System.Threading; using System.Threading.Tasks; using System.Web.Script.Serialization; using System.Windows.Forms;
 using System.Globalization; using System.Management.Automation; using System.Management.Automation.Runspaces;
 using Microsoft.Web.WebView2.Core; using Microsoft.Web.WebView2.WinForms;
-[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.1.0")] [assembly: AssemblyFileVersion("0.1.1.0")]
+[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.4.0")] [assembly: AssemblyFileVersion("0.1.4.0")]
 static class Depart {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string p);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -64,7 +64,7 @@ static class Dlss {
   }
 }
 static class Maj {
-  public const string CurrentTag = "v0.1.3-beta";
+  public const string CurrentTag = "v0.1.4-beta";
   const string ReleasesApi = "https://api.github.com/repos/FateController/Archstone/releases?per_page=5";
   const string RepoPrefix = "https://github.com/FateController/Archstone";
   static int[] ParseVer(string tag, out bool pre) {
@@ -169,14 +169,18 @@ static class Maj {
       "  if($_.PSIsContainer){\r\n" +
       "    if($_.Name -in @('donnees','jeu','nvidia')){ return }\r\n" +
       "    $t=Join-Path $dst $_.Name; New-Item -ItemType Directory -Force $t | Out-Null\r\n" +
-      "    Copy-Item -Path (Join-Path $_.FullName '*') -Destination $t -Recurse -Force\r\n" +
+      "    Get-ChildItem -LiteralPath $_.FullName -Recurse -File | ForEach-Object {\r\n" +
+      "      $rel=$_.FullName.Substring($src.Length+1); $out=Join-Path $dst $rel; $pd=Split-Path -Parent $out\r\n" +
+      "      if(!(Test-Path -LiteralPath $pd)){ New-Item -ItemType Directory -Force $pd | Out-Null }\r\n" +
+      "      Copy-Item -LiteralPath $_.FullName -Destination $out -Force\r\n" +
+      "    }\r\n" +
       "  } else {\r\n" +
       "    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dst $_.Name) -Force\r\n" +
       "  }\r\n" +
       "}\r\n" +
       "Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue\r\n" +
       (relaunch ? "Start-Process -FilePath (Join-Path $dst 'Archstone.exe') -WorkingDirectory $dst\r\n" : "");
-    File.WriteAllText(psPath, ps, new UTF8Encoding(false));
+    File.WriteAllText(psPath, ps, new UTF8Encoding(true));
     ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + psPath + "\"");
     psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.WorkingDirectory = racine;
     Process p = Process.Start(psi);
@@ -206,6 +210,48 @@ sealed class Fenetre : Form {
   static string M(string n) { return Path.Combine(Depart.Moteur, n); }
   static string Don(string n) { return Path.Combine(Depart.Racine, "donnees", n); }
   static bool Installe { get { return File.Exists(Path.Combine(Depart.Racine, @"jeu\fabrique.json")); } }
+  static Dictionary<string, Dictionary<string, string>> langCache;
+  static string ErrLang(string key, string lg, params object[] args) {
+    try {
+      if (langCache == null) {
+        langCache = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        string p = M("lang-erreurs.json");
+        if (File.Exists(p)) {
+          Dictionary<string, object> raw = new JavaScriptSerializer { MaxJsonLength = 1 << 22 }.Deserialize<Dictionary<string, object>>(File.ReadAllText(p, Encoding.UTF8));
+          if (raw != null) foreach (KeyValuePair<string, object> kv in raw) {
+            Dictionary<string, object> inner = kv.Value as Dictionary<string, object>; if (inner == null) continue;
+            Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, object> ikv in inner) if (ikv.Value != null) map[ikv.Key] = ikv.Value.ToString();
+            langCache[kv.Key] = map;
+          }
+        }
+      }
+      Dictionary<string, string> dict = null;
+      string k = lg ?? "en-US";
+      if (!langCache.TryGetValue(k, out dict)) { int d = k.IndexOf('-'); if (d > 0) langCache.TryGetValue(k.Substring(0, d), out dict); }
+      if (dict == null) langCache.TryGetValue("en", out dict);
+      string tpl = null;
+      if (dict != null && dict.TryGetValue(key, out tpl) && !string.IsNullOrEmpty(tpl)) return args != null && args.Length > 0 ? string.Format(tpl, args) : tpl;
+    } catch (Exception) { }
+    return args != null && args.Length > 0 ? string.Format(key + " ({0})", args) : key;
+  }
+  static string LastCrashHint() {
+    try {
+      string dir = Don("journaux"); if (!Directory.Exists(dir)) return "";
+      string[] files = Directory.GetFiles(dir, "jeu-*.err"); if (files.Length == 0) return "";
+      Array.Sort(files, delegate(string a, string b) { return File.GetLastWriteTimeUtc(b).CompareTo(File.GetLastWriteTimeUtc(a)); });
+      string[] lines = File.ReadAllLines(files[0]);
+      for (int i = lines.Length - 1; i >= 0 && i >= lines.Length - 40; i--) {
+        string ln = (lines[i] ?? "").Trim();
+        if (ln.Length == 0) continue;
+        if (ln.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 || ln.IndexOf("abort", StringComparison.OrdinalIgnoreCase) >= 0 || ln.IndexOf("assert", StringComparison.OrdinalIgnoreCase) >= 0 || ln.IndexOf("fatal", StringComparison.OrdinalIgnoreCase) >= 0 || ln.IndexOf("exception", StringComparison.OrdinalIgnoreCase) >= 0 || ln.IndexOf("vk", StringComparison.OrdinalIgnoreCase) >= 0 || ln.IndexOf("device lost", StringComparison.OrdinalIgnoreCase) >= 0 || ln.IndexOf("not found", StringComparison.OrdinalIgnoreCase) >= 0 || ln.IndexOf("failed", StringComparison.OrdinalIgnoreCase) >= 0) {
+          return ln.Length > 180 ? ln.Substring(0, 180) + "..." : ln;
+        }
+      }
+      for (int i = lines.Length - 1; i >= 0; i--) { string ln = (lines[i] ?? "").Trim(); if (ln.Length > 0) return ln.Length > 180 ? ln.Substring(0, 180) + "..." : ln; }
+    } catch (Exception) { }
+    return "";
+  }
   bool Fr { get { return langue.StartsWith("fr"); } }
   static string LangueWindows() {
     string c = CultureInfo.CurrentUICulture.Name; foreach (string l in Langues) if (l.Equals(c, StringComparison.OrdinalIgnoreCase)) return l; string d = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
@@ -319,7 +365,7 @@ sealed class Fenetre : Form {
       case "lanceur": if (Installe && !occupe) Aller("app.html"); break;
       case "licence": Process.Start(Dlss.Licence); break;
       case "langue": if (Array.IndexOf(Langues, p[1]) >= 0) { langue = p[1]; Memoriser("lang", langue); } break;
-      case "maj": if (!occupe && p.Length >= 2) { Dictionary<string, object> ur = await AppliquerMaj(p[1]); if (!true.Equals(V(ur, "ok"))) Dire(D("type", "majErr", "texte", V(ur, "error") ?? "Update failed")); } break;
+      case "maj": if (!occupe && p.Length >= 2) { Dictionary<string, object> ur = await AppliquerMaj(p[1]); if (!true.Equals(V(ur, "ok"))) Dire(D("type", "majErr", "texte", V(ur, "error") ?? ErrLang("update_failed", langue))); } break;
       case "reduire": WindowState = FormWindowState.Minimized; break;
       case "fermer": Close(); break; } }
     catch (Exception x) { occupe = false; Dire(D("type", "fini", "ok", false, "texte", x.Message)); }
@@ -366,9 +412,9 @@ sealed class Fenetre : Form {
     if (c.StartsWith(Depart.Racine, StringComparison.OrdinalIgnoreCase) == false) return D("ok", false); if (q != "log" && q != "lisezmoi") Directory.CreateDirectory(c); if (File.Exists(c)) Process.Start("notepad.exe", Q(c)); else Process.Start("explorer.exe", Q(c)); return D("ok", true, "path", c);
   }
   async Task<Dictionary<string, object>> AppliquerMaj(string dlUrl) {
-    if (occupe || partie || Jeu() != null) return D("ok", false, "error", Fr ? "Ferme le jeu avant de mettre à jour." : "Close the game before updating.");
+    if (occupe || partie || Jeu() != null) return D("ok", false, "error", ErrLang("close_game_update", langue));
     if (string.IsNullOrEmpty(dlUrl) && majCache != null) dlUrl = V(majCache, "downloadUrl") as string;
-    if (!Maj.EstUrlValide(dlUrl)) return D("ok", false, "error", Fr ? "Lien de mise à jour introuvable." : "Update download link not found.");
+    if (!Maj.EstUrlValide(dlUrl)) return D("ok", false, "error", ErrLang("no_update_link", langue));
     occupe = true;
     try {
       int pid = Process.GetCurrentProcess().Id;
@@ -390,7 +436,8 @@ sealed class Fenetre : Form {
     Dictionary<string, object> i = Interface(), f = Lire(Path.Combine(Depart.Racine, @"jeu\fabrique.json")); string app = (string)V(f, "app0"), refus = null, code = null;
     if (f == null) { code = "build-absent"; refus = "install"; } else if (app == null || !File.Exists(Path.Combine(app, @"sce_sys\param.json"))) { code = "contenu-absent"; refus = "copy"; }
     long[] s = Poids(Don("sauvegardes")), sh = Poids(Don("shaders")); string[] j = Directory.Exists(Don("journaux")) ? Directory.GetFiles(Don("journaux"), "jeu-*.err") : new string[0]; Array.Sort(j); string date = j.Length > 0 ? File.GetLastWriteTime(j[j.Length - 1]).ToString("g") : null;
-    return D("ok", true, "app", D("name", "ARCHSTONE", "version", "0.1.1", "root", Depart.Racine, "distribue", true), "pre", D("ok", refus == null, "reasons", refus == null ? new object[0] : new object[] { refus }, "codes", refus == null ? new object[0] : new object[] { D("code", code, "text", refus) }), "dump", D("folder", app, "status", code == "contenu-absent" ? "Incomplet" : "Compatible", "version", "01.007.000"), "last", D("date", date), "settings", D("ui", D("lang", langue, "autobak", V(i, "autobak") ?? 1, "keepN", V(i, "keepN") ?? 5), "selects", D()), "levers", D(), "shader", D("files", sh[0], "bytes", sh[1]), "saves", D("status", s[0] > 0 ? "ok" : "vide", "files", s[0]), "ref", D("items", new object[0]), "port", D("present", f != null), "gameFiles", D("present", app != null), "drives", new object[0], "screen", D("list", new object[0]), "paths", D("backups", Don("copies-sauvegardes")), "wizard", D("step", 4, "done", true, "built", f != null), "debugText", "");
+    string verStr = Maj.CurrentTag.TrimStart('v', 'V').Split('-')[0];
+    return D("ok", true, "app", D("name", "ARCHSTONE", "version", verStr, "root", Depart.Racine, "distribue", true), "pre", D("ok", refus == null, "reasons", refus == null ? new object[0] : new object[] { refus }, "codes", refus == null ? new object[0] : new object[] { D("code", code, "text", refus) }), "dump", D("folder", app, "status", code == "contenu-absent" ? "Incomplet" : "Compatible", "version", "01.007.000"), "last", D("date", date), "settings", D("ui", D("lang", langue, "autobak", V(i, "autobak") ?? 1, "keepN", V(i, "keepN") ?? 5), "selects", D()), "levers", D(), "shader", D("files", sh[0], "bytes", sh[1]), "saves", D("status", s[0] > 0 ? "ok" : "vide", "files", s[0]), "ref", D("items", new object[0]), "port", D("present", f != null), "gameFiles", D("present", app != null), "drives", new object[0], "screen", D("list", new object[0]), "paths", D("backups", Don("copies-sauvegardes")), "wizard", D("step", 4, "done", true, "built", f != null), "debugText", "");
   }
   // les reglages d'image passent par le meme script que le lanceur de developpement, dans un PowerShell garde ouvert
   Dictionary<string, object> Regler(string json) {
@@ -470,7 +517,7 @@ sealed class Fenetre : Form {
     try { if (Convert.ToInt32(V(Interface(), "autobak") ?? 1) == 1) await Task.Run((Func<Dictionary<string, object>>)Sauver); } catch (Exception x) { Noter("sauvegardes.txt", x); }
     if (pret == null) { pret = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\ArchstoneJeuPret"); parti = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\ArchstoneLanceurParti"); } pret.Reset(); parti.Reset();
     try { AllowSetForegroundWindow(ASFW_ANY); } catch (Exception) { }
-    Process q = Script(Q(M("Jouer.ps1")) + " -Langue " + (Fr ? "fr" : "en") + (aBlanc ? " -Preparer" : "")); StringBuilder b = new StringBuilder(); q.ErrorDataReceived += delegate(object s, DataReceivedEventArgs a) { if (a.Data != null && b.Length < 4000) lock (b) b.AppendLine(a.Data); }; q.BeginErrorReadLine(); q.OutputDataReceived += delegate { }; q.BeginOutputReadLine();
+    Process q = Script(Q(M("Jouer.ps1")) + " -Langue " + langue + (aBlanc ? " -Preparer" : "")); StringBuilder b = new StringBuilder(); q.ErrorDataReceived += delegate(object s, DataReceivedEventArgs a) { if (a.Data != null && b.Length < 4000) lock (b) b.AppendLine(a.Data); }; q.BeginErrorReadLine(); q.OutputDataReceived += delegate { }; q.BeginOutputReadLine();
     Process g = null; for (int i = 0; i < 100 && !q.HasExited && (g = Jeu()) == null; i++) await Task.Delay(200);
     if (g == null) { string x; await Task.Delay(100); lock (b) x = b.ToString().Trim(); bool bien = q.HasExited && q.ExitCode == 0; q.Dispose(); partie = false; int k = x.IndexOf('\n'); if (k > 0) x = x.Substring(0, k).Trim(); return aBlanc && bien ? D("ok", true, "dryRun", true, "launched", false) : D("ok", true, "refused", true, "launched", false, "reasons", new object[] { x == "" ? "Jouer.ps1" : x }, "codes", new object[0]); }
     Suite(q, g); return D("ok", true, "launched", true, "refused", false, "pid", g.Id, "windowOk", true, "reasons", new object[0], "codes", new object[0]);
@@ -492,7 +539,7 @@ sealed class Fenetre : Form {
       await Task.Delay(900); r.Close(); r.Dispose();
     } }
     int code = q.ExitCode; q.Dispose(); g.Dispose(); partie = false; if (IsDisposed) return; if (cache) { Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; PremierPlan(); ReveillerVue(); }
-    if (code != 0) { derniere = "0x" + code.ToString("x8"); Js("ArchstoneBridge.errorDialog('echec',{r:" + js.Serialize((Fr ? "le jeu s'est arrêté avec une erreur (" : "the game stopped with an error (") + derniere + ")") + "})"); }
+    if (code != 0) { derniere = "0x" + code.ToString("x8"); string msg = ErrLang("game_stopped", langue, derniere); string hint = LastCrashHint(); if (hint.Length > 0) msg += "\n" + hint; Js("ArchstoneBridge.errorDialog('echec',{r:" + js.Serialize(msg) + "})"); }
   }
   void Fermer(object s, FormClosingEventArgs e) {
     if (partie && essai == null) { e.Cancel = true; WindowState = FormWindowState.Minimized; return; }

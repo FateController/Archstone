@@ -40,7 +40,14 @@
     "sh_merge_fail": "Shader merge failed (code {0})",
     "sh_ready": "Visual effects ready",
     "encrypted_prx": "Module {0} in sce_module is still encrypted (SELF). Decrypt all sce_module/*.prx files as well.",
-    "junction_fail": "Cannot create links in {0}. Move Archstone to a regular local NTFS folder (outside OneDrive or Program Files)."
+    "junction_fail": "Cannot create links in {0}. Move Archstone to a regular local NTFS folder (outside OneDrive or Program Files).",
+    "game_stopped": "The game stopped with an error ({0}).",
+    "close_game_update": "Close the game before updating.",
+    "no_update_link": "Update download link not found.",
+    "update_failed": "Update failed",
+    "not_installed": "The game is not installed yet.",
+    "copy_missing_drive": "Your game copy was not found: {0}. Reconnect the drive or run setup again.",
+    "exe_changed": "The game executable has changed. Please run setup again."
   },
   "fr": {
     "incomplete_file": "Archstone est incomplet : {0} manque. Téléchargez-le à nouveau.",
@@ -83,7 +90,14 @@
     "sh_merge_fail": "Réunion des shaders échouée (code {0})",
     "sh_ready": "Effets visuels prêts",
     "encrypted_prx": "Le module {0} dans sce_module est encore chiffré (SELF). Déchiffrez aussi les fichiers sce_module/*.prx.",
-    "junction_fail": "Impossible de créer les liens dans {0}. Déplacez Archstone dans un dossier NTFS local (hors OneDrive ou Program Files)."
+    "junction_fail": "Impossible de créer les liens dans {0}. Déplacez Archstone dans un dossier NTFS local (hors OneDrive ou Program Files).",
+    "game_stopped": "Le jeu s’est arrêté avec une erreur ({0}).",
+    "close_game_update": "Ferme le jeu avant de mettre à jour.",
+    "no_update_link": "Lien de mise à jour introuvable.",
+    "update_failed": "La mise à jour a échoué",
+    "not_installed": "Le jeu n’est pas encore installé.",
+    "copy_missing_drive": "Votre copie du jeu est introuvable : {0}. Rebranchez le disque ou refaites l’installation.",
+    "exe_changed": "Le programme du jeu a changé. Refaites l’installation."
   },
   "es": {
     "incomplete_file": "Archstone está incompleto: falta {0}. Vuelve a descargarlo.",
@@ -126,7 +140,14 @@
     "sh_merge_fail": "Error al combinar shaders (código {0})",
     "sh_ready": "Efectos visuales listos",
     "encrypted_prx": "El módulo {0} en sce_module sigue cifrado (SELF). Descifra también sce_module/*.prx.",
-    "junction_fail": "No se pueden crear enlaces en {0}. Mueve Archstone a una carpeta NTFS local (fuera de OneDrive o Program Files)."
+    "junction_fail": "No se pueden crear enlaces en {0}. Mueve Archstone a una carpeta NTFS local (fuera de OneDrive o Program Files).",
+    "game_stopped": "El juego se detuvo con un error ({0}).",
+    "close_game_update": "Cierra el juego antes de actualizar.",
+    "no_update_link": "No se encontró el enlace de actualización.",
+    "update_failed": "Error al actualizar",
+    "not_installed": "El juego aún no está instalado.",
+    "copy_missing_drive": "No se encontró tu copia del juego: {0}. Vuelve a conectar la unidad o reinstala.",
+    "exe_changed": "El ejecutable del juego cambió. Vuelve a instalar."
   },
   "de": {
     "incomplete_file": "Archstone ist unvollständig: {0} fehlt. Bitte erneut herunterladen.",
@@ -169,7 +190,14 @@
     "sh_merge_fail": "Shader-Zusammenführung fehlgeschlagen (Code {0})",
     "sh_ready": "Visuelle Effekte bereit",
     "encrypted_prx": "Modul {0} in sce_module ist noch verschlüsselt (SELF). Bitte auch sce_module/*.prx entschlüsseln.",
-    "junction_fail": "Links konnten in {0} nicht erstellt werden. Verschiebe Archstone in einen lokalen NTFS-Ordner (nicht OneDrive/Program Files)."
+    "junction_fail": "Links konnten in {0} nicht erstellt werden. Verschiebe Archstone in einen lokalen NTFS-Ordner (nicht OneDrive/Program Files).",
+    "game_stopped": "Das Spiel wurde mit einem Fehler beendet ({0}).",
+    "close_game_update": "Schließe das Spiel vor dem Aktualisieren.",
+    "no_update_link": "Update-Downloadlink nicht gefunden.",
+    "update_failed": "Update fehlgeschlagen",
+    "not_installed": "Das Spiel ist noch nicht installiert.",
+    "copy_missing_drive": "Spielkopie nicht gefunden: {0}. Laufwerk erneut verbinden oder neu installieren.",
+    "exe_changed": "Die Spieldatei wurde geändert. Bitte neu installieren."
   },
   "it": {
     "incomplete_file": "Archstone è incompleto: manca {0}. Scaricalo di nuovo.",
@@ -212,7 +240,14 @@
     "sh_merge_fail": "Unione shader fallita (codice {0})",
     "sh_ready": "Effetti visivi pronti",
     "encrypted_prx": "Il modulo {0} in sce_module è ancora cifrato (SELF). Decifra anche sce_module/*.prx.",
-    "junction_fail": "Impossibile creare collegamenti in {0}. Sposta Archstone in una cartella NTFS locale (fuori da OneDrive/Program Files)."
+    "junction_fail": "Impossibile creare collegamenti in {0}. Sposta Archstone in una cartella NTFS locale (fuori da OneDrive/Program Files).",
+    "game_stopped": "Il gioco si è arrestato con un errore ({0}).",
+    "close_game_update": "Chiudi il gioco prima di aggiornare.",
+    "no_update_link": "Link di aggiornamento non trovato.",
+    "update_failed": "Aggiornamento non riuscito",
+    "not_installed": "Il gioco non è ancora installato.",
+    "copy_missing_drive": "Copia del gioco non trovata: {0}. Ricollega il disco o reinstalla.",
+    "exe_changed": "L’eseguibile del gioco è cambiato. Reinstalla."
   },
   "pt": {
     "incomplete_file": "Archstone está incompleto: falta {0}. Baixe novamente.",
@@ -255,7 +290,14 @@
     "sh_merge_fail": "Falha ao unir shaders (código {0})",
     "sh_ready": "Efeitos visuais prontos",
     "encrypted_prx": "O módulo {0} em sce_module ainda está criptografado (SELF). Descriptografe também sce_module/*.prx.",
-    "junction_fail": "Não foi possível criar links em {0}. Mova o Archstone para uma pasta NTFS local (fora do OneDrive/Arquivos de Programas)."
+    "junction_fail": "Não foi possível criar links em {0}. Mova o Archstone para uma pasta NTFS local (fora do OneDrive/Arquivos de Programas).",
+    "game_stopped": "O jogo parou com um erro ({0}).",
+    "close_game_update": "Feche o jogo antes de atualizar.",
+    "no_update_link": "Link de atualização não encontrado.",
+    "update_failed": "Falha na atualização",
+    "not_installed": "O jogo ainda não está instalado.",
+    "copy_missing_drive": "Cópia do jogo não encontrada: {0}. Reconecte a unidade ou reinstale.",
+    "exe_changed": "O executável do jogo mudou. Reinstale."
   },
   "ru": {
     "incomplete_file": "Archstone неполный: отсутствует {0}. Скачайте заново.",
@@ -298,7 +340,14 @@
     "sh_merge_fail": "Ошибка объединения шейдеров (код {0})",
     "sh_ready": "Визуальные эффекты готовы",
     "encrypted_prx": "Модуль {0} в sce_module всё ещё зашифрован (SELF). Расшифруйте также sce_module/*.prx.",
-    "junction_fail": "Не удалось создать ссылки в {0}. Переместите Archstone в обычную папку NTFS (не OneDrive/Program Files)."
+    "junction_fail": "Не удалось создать ссылки в {0}. Переместите Archstone в обычную папку NTFS (не OneDrive/Program Files).",
+    "game_stopped": "Игра остановилась с ошибкой ({0}).",
+    "close_game_update": "Закройте игру перед обновлением.",
+    "no_update_link": "Ссылка для обновления не найдена.",
+    "update_failed": "Ошибка обновления",
+    "not_installed": "Игра ещё не установлена.",
+    "copy_missing_drive": "Копия игры не найдена: {0}. Подключите диск или повторите установку.",
+    "exe_changed": "Исполняемый файл игры изменился. Повторите установку."
   },
   "ja": {
     "incomplete_file": "Archstoneが不完全です: {0} が見つかりません。再ダウンロードしてください。",
@@ -341,7 +390,14 @@
     "sh_merge_fail": "シェーダー結合エラー (コード {0})",
     "sh_ready": "視覚効果の準備完了",
     "encrypted_prx": "sce_module の {0} が暗号化されたまま (SELF) です。sce_module/*.prx も復号してください。",
-    "junction_fail": "{0} にリンクを作成できません。OneDrive や Program Files 以外のローカル NTFS フォルダに移動してください。"
+    "junction_fail": "{0} にリンクを作成できません。OneDrive や Program Files 以外のローカル NTFS フォルダに移動してください。",
+    "game_stopped": "ゲームがエラーで終了しました ({0})。",
+    "close_game_update": "更新する前にゲームを終了してください。",
+    "no_update_link": "更新用ダウンロードリンクが見つかりません。",
+    "update_failed": "更新に失敗しました",
+    "not_installed": "ゲームはまだインストールされていません。",
+    "copy_missing_drive": "ゲームのコピーが見つかりません: {0}。ドライブを接続するか再インストールしてください。",
+    "exe_changed": "ゲーム実行ファイルが変更されました。再インストールしてください。"
   },
   "ko": {
     "incomplete_file": "Archstone이 불완전합니다: {0}이(가) 없습니다. 다시 다운로드하세요.",
@@ -384,7 +440,14 @@
     "sh_merge_fail": "셰이더 병합 오류 (코드 {0})",
     "sh_ready": "시각 효과 준비 완료",
     "encrypted_prx": "sce_module의 {0}이(가) 아직 암호화(SELF)되어 있습니다. sce_module/*.prx도 복호화하세요.",
-    "junction_fail": "{0}에 링크를 만들 수 없습니다. OneDrive나 Program Files 밖의 일반 NTFS 폴더로 이동하세요."
+    "junction_fail": "{0}에 링크를 만들 수 없습니다. OneDrive나 Program Files 밖의 일반 NTFS 폴더로 이동하세요.",
+    "game_stopped": "게임이 오류로 종료되었습니다 ({0}).",
+    "close_game_update": "업데이트하기 전에 게임을 종료하세요.",
+    "no_update_link": "업데이트 다운로드 링크를 찾을 수 없습니다.",
+    "update_failed": "업데이트 실패",
+    "not_installed": "게임이 아직 설치되지 않았습니다.",
+    "copy_missing_drive": "게임 사본을 찾을 수 없습니다: {0}. 드라이브를 연결하거나 다시 설치하세요.",
+    "exe_changed": "게임 실행 파일이 변경되었습니다. 다시 설치하세요."
   },
   "zh-Hans": {
     "incomplete_file": "Archstone 不完整：缺少 {0}。请重新下载。",
@@ -427,7 +490,14 @@
     "sh_merge_fail": "着色器合并失败（代码 {0}）",
     "sh_ready": "视觉效果已就绪",
     "encrypted_prx": "sce_module 中的 {0} 仍处于加密状态 (SELF)。请同时解密 sce_module/*.prx。",
-    "junction_fail": "无法在 {0} 中创建链接。请将 Archstone 移至本地普通 NTFS 文件夹（避开 OneDrive 或 Program Files）。"
+    "junction_fail": "无法在 {0} 中创建链接。请将 Archstone 移至本地普通 NTFS 文件夹（避开 OneDrive 或 Program Files）。",
+    "game_stopped": "游戏因错误而停止 ({0})。",
+    "close_game_update": "更新前请先关闭游戏。",
+    "no_update_link": "未找到更新下载链接。",
+    "update_failed": "更新失败",
+    "not_installed": "游戏尚未安装。",
+    "copy_missing_drive": "未找到游戏副本：{0}。请重新连接驱动器或重新安装。",
+    "exe_changed": "游戏可执行文件已更改。请重新安装。"
   },
   "zh-Hant": {
     "incomplete_file": "Archstone 不完整：缺少 {0}。請重新下載。",
@@ -470,7 +540,14 @@
     "sh_merge_fail": "著色器合併失敗（代碼 {0}）",
     "sh_ready": "視覺效果已就緒",
     "encrypted_prx": "sce_module 中的 {0} 仍處於加密狀態 (SELF)。請同時解密 sce_module/*.prx。",
-    "junction_fail": "無法在 {0} 中建立連結。請將 Archstone 移至本機一般 NTFS 資料夾（避開 OneDrive 或 Program Files）。"
+    "junction_fail": "無法在 {0} 中建立連結。請將 Archstone 移至本機一般 NTFS 資料夾（避開 OneDrive 或 Program Files）。",
+    "game_stopped": "遊戲因錯誤而停止 ({0})。",
+    "close_game_update": "更新前請先關閉遊戲。",
+    "no_update_link": "找不到更新下載連結。",
+    "update_failed": "更新失敗",
+    "not_installed": "遊戲尚未安裝。",
+    "copy_missing_drive": "找不到遊戲副本：{0}。請重新連接磁碟機或重新安裝。",
+    "exe_changed": "遊戲執行檔已變更。請重新安裝。"
   },
   "ar": {
     "incomplete_file": "تثبيت Archstone غير مكتمل: الملف {0} مفقود. يرجى إعادة التنزيل.",
@@ -513,7 +590,14 @@
     "sh_merge_fail": "فشل دمج المظللات (الرمز {0})",
     "sh_ready": "المؤثرات البصرية جاهزة",
     "encrypted_prx": "الوحدة {0} في sce_module لا تزال مشفرة (SELF). فك تشفير ملفات sce_module/*.prx أيضاً.",
-    "junction_fail": "تعذر إنشاء الروابط في {0}. انقل Archstone إلى مجلد NTFS محلي عادي (خارج OneDrive وProgram Files)."
+    "junction_fail": "تعذر إنشاء الروابط في {0}. انقل Archstone إلى مجلد NTFS محلي عادي (خارج OneDrive وProgram Files).",
+    "game_stopped": "توقفت اللعبة بسبب خطأ ({0}).",
+    "close_game_update": "أغلق اللعبة قبل التحديث.",
+    "no_update_link": "لم يتم العثور على رابط التحديث.",
+    "update_failed": "فشل التحديث",
+    "not_installed": "اللعبة غير مثبتة بعد.",
+    "copy_missing_drive": "لم يتم العثور على نسخة اللعبة: {0}. أعد توصيل القرص أو أعد التثبيت.",
+    "exe_changed": "تغير ملف اللعبة التنفيذي. يرجى إعادة التثبيت."
   },
   "pl": {
     "incomplete_file": "Archstone jest niekompletny: brakuje {0}. Pobierz ponownie.",
@@ -556,7 +640,14 @@
     "sh_merge_fail": "Błąd łączenia shaderów (kod {0})",
     "sh_ready": "Efekty wizualne gotowe",
     "encrypted_prx": "Moduł {0} w sce_module jest zaszyfrowany (SELF). Odszyfruj też sce_module/*.prx.",
-    "junction_fail": "Nie można utworzyć linków w {0}. Przenieś Archstone do zwykłego lokalnego folderu NTFS (poza OneDrive/Program Files)."
+    "junction_fail": "Nie można utworzyć linków w {0}. Przenieś Archstone do zwykłego lokalnego folderu NTFS (poza OneDrive/Program Files).",
+    "game_stopped": "Gra zatrzymała się z błędem ({0}).",
+    "close_game_update": "Zamknij grę przed aktualizacją.",
+    "no_update_link": "Nie znaleziono linku do aktualizacji.",
+    "update_failed": "Aktualizacja nie powiodła się",
+    "not_installed": "Gra nie jest jeszcze zainstalowana.",
+    "copy_missing_drive": "Nie znaleziono kopii gry: {0}. Podłącz dysk lub zainstaluj ponownie.",
+    "exe_changed": "Plik wykonywalny gry się zmienił. Zainstaluj ponownie."
   },
   "tr": {
     "incomplete_file": "Archstone eksik: {0} bulunamadı. Lütfen yeniden indirin.",
@@ -599,7 +690,14 @@
     "sh_merge_fail": "Birleştirme başarısız (kod {0})",
     "sh_ready": "Görsel efektler hazır",
     "encrypted_prx": "sce_module içindeki {0} hâlâ şifreli (SELF). sce_module/*.prx dosyalarını da çözün.",
-    "junction_fail": "{0} içinde bağlantı oluşturulamadı. Archstone klasörünü normal bir yerel NTFS klasörüne taşıyın (OneDrive/Program Files dışı)."
+    "junction_fail": "{0} içinde bağlantı oluşturulamadı. Archstone klasörünü normal bir yerel NTFS klasörüne taşıyın (OneDrive/Program Files dışı).",
+    "game_stopped": "Oyun bir hatayla durdu ({0}).",
+    "close_game_update": "Güncellemeden önce oyunu kapatın.",
+    "no_update_link": "Güncelleme indirme bağlantısı bulunamadı.",
+    "update_failed": "Güncelleme başarısız",
+    "not_installed": "Oyun henüz kurulmadı.",
+    "copy_missing_drive": "Oyun kopyası bulunamadı: {0}. Sürücüyü bağlayın veya yeniden kurun.",
+    "exe_changed": "Oyun dosyası değişti. Lütfen yeniden kurun."
   },
   "nl": {
     "incomplete_file": "Archstone is onvolledig: {0} ontbreekt. Download opnieuw.",
@@ -642,7 +740,14 @@
     "sh_merge_fail": "Samenvoegen mislukt (code {0})",
     "sh_ready": "Visuele effecten klaar",
     "encrypted_prx": "Module {0} in sce_module is nog versleuteld (SELF). Ontsleutel ook sce_module/*.prx.",
-    "junction_fail": "Kan geen links maken in {0}. Verplaats Archstone naar een gewone lokale NTFS-map (buiten OneDrive/Program Files)."
+    "junction_fail": "Kan geen links maken in {0}. Verplaats Archstone naar een gewone lokale NTFS-map (buiten OneDrive/Program Files).",
+    "game_stopped": "Het spel is gestopt met een fout ({0}).",
+    "close_game_update": "Sluit het spel af voordat je bijwerkt.",
+    "no_update_link": "Update-downloadlink niet gevonden.",
+    "update_failed": "Bijwerken mislukt",
+    "not_installed": "Het spel is nog niet geïnstalleerd.",
+    "copy_missing_drive": "Spelkopie niet gevonden: {0}. Sluit de schijf opnieuw aan of installeer opnieuw.",
+    "exe_changed": "Het spelbestand is gewijzigd. Installeer opnieuw."
   },
   "da": {
     "incomplete_file": "Archstone er ufuldstændig: {0} mangler. Download igen.",
@@ -685,7 +790,14 @@
     "sh_merge_fail": "Fletning mislykkedes (kode {0})",
     "sh_ready": "Visuelle effekter klar",
     "encrypted_prx": "Modulet {0} i sce_module er stadig krypteret (SELF). Dekrypter også sce_module/*.prx.",
-    "junction_fail": "Kan ikke oprette links i {0}. Flyt Archstone til en lokal NTFS-mappe (uden for OneDrive/Program Files)."
+    "junction_fail": "Kan ikke oprette links i {0}. Flyt Archstone til en lokal NTFS-mappe (uden for OneDrive/Program Files).",
+    "game_stopped": "Spillet stoppede med en fejl ({0}).",
+    "close_game_update": "Luk spillet før opdatering.",
+    "no_update_link": "Opdateringslink ikke fundet.",
+    "update_failed": "Opdatering mislykkedes",
+    "not_installed": "Spillet er ikke installeret endnu.",
+    "copy_missing_drive": "Spilkopi ikke fundet: {0}. Tilslut drevet igen eller installer igen.",
+    "exe_changed": "Spilfilen er ændret. Installer igen."
   },
   "fi": {
     "incomplete_file": "Archstone on puutteellinen: {0} puuttuu. Lataa uudelleen.",
@@ -728,7 +840,14 @@
     "sh_merge_fail": "Yhdistäminen epäonnistui (koodi {0})",
     "sh_ready": "Visuaaliset tehosteet valmiina",
     "encrypted_prx": "Moduuli {0} kansiossa sce_module on yhä salattu (SELF). Pura myös sce_module/*.prx.",
-    "junction_fail": "Linkkien luonti kohteessa {0} epäonnistui. Siirrä Archstone tavalliseen paikalliseen NTFS-kansioon."
+    "junction_fail": "Linkkien luonti kohteessa {0} epäonnistui. Siirrä Archstone tavalliseen paikalliseen NTFS-kansioon.",
+    "game_stopped": "Peli pysähtyi virheeseen ({0}).",
+    "close_game_update": "Sulje peli ennen päivittämistä.",
+    "no_update_link": "Päivityslinkkiä ei löytynyt.",
+    "update_failed": "Päivitys epäonnistui",
+    "not_installed": "Peliä ei ole vielä asennettu.",
+    "copy_missing_drive": "Pelikopiota ei löytynyt: {0}. Yhdistä asema uudelleen tai asenna uudelleen.",
+    "exe_changed": "Pelitiedosto on muuttunut. Asenna uudelleen."
   },
   "no": {
     "incomplete_file": "Archstone er ufullstendig: {0} mangler. Last ned på nytt.",
@@ -771,7 +890,14 @@
     "sh_merge_fail": "Sammenslåing mislyktes (kode {0})",
     "sh_ready": "Visuelle effekter klare",
     "encrypted_prx": "Modulen {0} i sce_module er fortsatt kryptert (SELF). Dekrypter også sce_module/*.prx.",
-    "junction_fail": "Kan ikke opprette lenker i {0}. Flytt Archstone til en vanlig lokal NTFS-mappe (utenfor OneDrive/Program Files)."
+    "junction_fail": "Kan ikke opprette lenker i {0}. Flytt Archstone til en vanlig lokal NTFS-mappe (utenfor OneDrive/Program Files).",
+    "game_stopped": "Spillet stoppet med en feil ({0}).",
+    "close_game_update": "Lukk spillet før oppdatering.",
+    "no_update_link": "Oppdateringslenke ikke funnet.",
+    "update_failed": "Oppdatering mislyktes",
+    "not_installed": "Spillet er ikke installert ennå.",
+    "copy_missing_drive": "Spillkopi ikke funnet: {0}. Koble til stasjonen eller installer på nytt.",
+    "exe_changed": "Spillfilen er endret. Installer på nytt."
   },
   "sv": {
     "incomplete_file": "Archstone är ofullständig: {0} saknas. Ladda ner igen.",
@@ -814,7 +940,14 @@
     "sh_merge_fail": "Sammanslagning misslyckades (kod {0})",
     "sh_ready": "Visuella effekter klara",
     "encrypted_prx": "Modulen {0} i sce_module är fortfarande krypterad (SELF). Dekryptera även sce_module/*.prx.",
-    "junction_fail": "Kan inte skapa länkar i {0}. Flytta Archstone till en vanlig lokal NTFS-mapp (utanför OneDrive/Program Files)."
+    "junction_fail": "Kan inte skapa länkar i {0}. Flytta Archstone till en vanlig lokal NTFS-mapp (utanför OneDrive/Program Files).",
+    "game_stopped": "Spelet stoppades med ett fel ({0}).",
+    "close_game_update": "Stäng spelet innan du uppdaterar.",
+    "no_update_link": "Uppdateringslänk hittades inte.",
+    "update_failed": "Uppdatering misslyckades",
+    "not_installed": "Spelet är inte installerat än.",
+    "copy_missing_drive": "Spelkopia hittades inte: {0}. Anslut enheten igen eller installera om.",
+    "exe_changed": "Spelfilen har ändrats. Installera om."
   },
   "th": {
     "incomplete_file": "Archstone ไม่สมบูรณ์: ไม่พบ {0} กรุณาดาวน์โหลดใหม่",
@@ -857,6 +990,13 @@
     "sh_merge_fail": "การรวมเชดเดอร์ล้มเหลว (รหัส {0})",
     "sh_ready": "เอฟเฟกต์ภาพพร้อมแล้ว",
     "encrypted_prx": "โมดูล {0} ใน sce_module ยังถูกเข้ารหัส (SELF) กรุณาถอดรหัส sce_module/*.prx ด้วย",
-    "junction_fail": "ไม่สามารถสร้างลิงก์ใน {0} ได้ กรุณาย้าย Archstone ไปยังโฟลเดอร์ NTFS ปกติ (นอก OneDrive/Program Files)"
+    "junction_fail": "ไม่สามารถสร้างลิงก์ใน {0} ได้ กรุณาย้าย Archstone ไปยังโฟลเดอร์ NTFS ปกติ (นอก OneDrive/Program Files)",
+    "game_stopped": "เกมหยุดทำงานเนื่องจากข้อผิดพลาด ({0})",
+    "close_game_update": "ปิดเกมก่อนอัปเดต",
+    "no_update_link": "ไม่พบลิงก์ดาวน์โหลดอัปเดต",
+    "update_failed": "อัปเดตล้มเหลว",
+    "not_installed": "ยังไม่ได้ติดตั้งเกม",
+    "copy_missing_drive": "ไม่พบสำเนาเกม: {0} กรุณาเชื่อมต่อไดรฟ์หรือติดตั้งใหม่",
+    "exe_changed": "ไฟล์เกมเปลี่ยนแปลง กรุณาติดตั้งใหม่"
   }
 }

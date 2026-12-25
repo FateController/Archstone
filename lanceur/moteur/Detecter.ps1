@@ -8,7 +8,7 @@ function Get-ArchstonePc {
  # toutes les cartes : sur un portable, l'ecran est souvent branche sur la petite carte integree. On garde celle qui a le plus de memoire.
  $L=@(); $k='HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
  foreach($s in Get-ChildItem $k -ErrorAction SilentlyContinue | Where-Object {$_.PSChildName -match '^\d{4}$'}){ $p=Get-ItemProperty $s.PSPath -ErrorAction SilentlyContinue; if($p.DriverDesc -and $p.MatchingDeviceId -match 'ven_(10de|1002|8086)'){ $m=$Matches[1].ToLower(); $v=0; if($p.'HardwareInformation.qwMemorySize'){$v=[long]$p.'HardwareInformation.qwMemorySize'}elseif($p.'HardwareInformation.MemorySize' -is [int]){$v=[uint32]$p.'HardwareInformation.MemorySize'}; $L+=[pscustomobject]@{nom=[string]$p.DriverDesc;marque=@{'10de'='NVIDIA';'1002'='AMD';'8086'='Intel'}[$m];video=[math]::Round($v/1GB)} } }
- $vues=@(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object {[string]$_.Name}); $L=@($L | Where-Object {$vues -contains $_.nom})   # le registre garde aussi les cartes retirees
+ try{ $vues=@(Get-CimInstance Win32_VideoController -ErrorAction Stop | ForEach-Object {[string]$_.Name}); if($vues.Count){ $L=@($L | Where-Object {$vues -contains $_.nom}) } }catch{}   # le registre garde aussi les cartes retirees
  $g=$L | Sort-Object video -Descending | Select-Object -First 1; if($g){ $o.carte=$g.nom; $o.marque=$g.marque; $o.video=[int]$g.video }
  try{ $e=[ArchstoneEcran]::Taille(0); $o.ecran="$($e[0]) x $($e[1])" }catch{}
  try{ $o.hz=[int](Get-CimInstance Win32_VideoController | Measure-Object CurrentRefreshRate -Maximum).Maximum }catch{}
@@ -20,7 +20,8 @@ function Get-ArchstoneDepart {
  $n=if($Pc.video -ge 12){2}elseif($Pc.video -ge 8){1}else{0}
  if($Pc.coeurs -and $Pc.coeurs -lt 6 -and $n -gt 0){$n--}
  $mode=@('4','3','2')[$n]; $rtx=$Dlss -and $Pc.marque -eq 'NVIDIA' -and $Pc.carte -match 'RTX'
- $r=[ordered]@{'reconstruction'=$(if($rtx){'2'}else{'1'});'sl-mode'=$mode;'fsr-mode'=$mode;'preset'="$n";'sortie'='auto';'fps-limit'='0';'fullscreen'='1';'present-mode'='immediate';'fsr-sharp'='80';'dlss-preset'='0';'ombres-lampes'=$(if($n -eq 2){'2'}else{'1'});'ARCH_ANISO'='4';'ARCH_TEX_QUALITY'='0';'ARCH_TEX_LOD'='0'}
+ $tq=if($Pc.video -ge 12){'0'}elseif($Pc.video -ge 8){'2'}else{'3'}
+ $r=[ordered]@{'reconstruction'=$(if($rtx){'2'}else{'1'});'sl-mode'=$mode;'fsr-mode'=$mode;'preset'="$n";'sortie'='auto';'fps-limit'='0';'fullscreen'='1';'present-mode'='immediate';'fsr-sharp'='80';'dlss-preset'='0';'ombres-lampes'=$(if($n -eq 2){'2'}else{'1'});'ARCH_ANISO'='4';'ARCH_TEX_QUALITY'=$tq;'ARCH_TEX_LOD'='0'}
  $q=@(@('0','1','0','0'),@('1','1','0','0'),@('1','2','1','1'))[$n]; $b={param($x) if($x -ne '0'){'true'}else{'false'}}
  $r['options-jeu']=@('TargetFramesPerSecond=Unlocked','gameMinDeltaTime=0','r_iblResolution=Full','Gtao_Falloff=4.0',"r_tessellationEnable=$(& $b $q[0])",'r_tessellationDensity=8.0','r_tessellationFadeOutStart=12.0','r_tessellationSmallestEdgeLength=0.04',"r_enableSpotShadows=$(& $b $q[1])","r_contactShadowsEnabled=$(& $b $q[2])","r_enableAmbientShadowing=$(& $b $q[3])",'r_motionBlurEnable=false') -join "`r`n"
  [pscustomobject]@{niveau=@('Performance','Equilibre','Qualite')[$n];technique=$(if($rtx){'DLSS'}else{'FSR'});fichiers=$r}
