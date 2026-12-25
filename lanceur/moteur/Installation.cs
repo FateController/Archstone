@@ -353,7 +353,7 @@ sealed class Fenetre : Form {
       case "padTest": Process.Start("control.exe", "joy.cpl"); return D("ok", true);
       case "showGame": { Process p = Jeu(); if (p != null && p.MainWindowHandle != IntPtr.Zero) { AllowSetForegroundWindow(ASFW_ANY); SetForegroundWindow(p.MainWindowHandle); } return D("ok", p != null); }
       case "open": return Ouvrir((string)V(a, "what"), V(a, "path") as string);
-      case "checkUpdate": return await Task.Run(delegate { if (majCache == null) majCache = Maj.Verifier(); return majCache; });
+      case "checkUpdate": return await Task.Run(delegate { bool force = a != null && true.Equals(V(a, "force")); if (force || majCache == null) majCache = Maj.Verifier(); return majCache; });
       case "openUrl": { string u = V(a, "url") as string; if (!Maj.EstUrlValide(u)) return D("ok", false, "error", "URL refusée"); Process.Start(u); return D("ok", true); }
       case "applyUpdate": return await AppliquerMaj(V(a, "downloadUrl") as string);
       default: return D("ok", true);

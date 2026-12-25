@@ -117,13 +117,19 @@
     return String(l).toLowerCase().indexOf('fr') === 0;
   }
   function paintUpdateProgress(p) {
-    var el = document.querySelector('#updateProg');
-    if (!el || !p) return;
-    el.style.display = '';
+    if (!p) return;
     var fr = isFrLang();
-    if (p.stage === 'download') el.textContent = (fr ? 'Téléchargement : ' : 'Downloading: ') + (p.pct || 0) + '%…';
-    else if (p.stage === 'extract') el.textContent = fr ? 'Extraction de la mise à jour…' : 'Extracting update…';
-    else if (p.stage === 'apply') el.textContent = fr ? 'Application et redémarrage…' : 'Applying update & restarting…';
+    var txt = '';
+    if (p.stage === 'download') txt = (fr ? 'Téléchargement : ' : 'Downloading: ') + (p.pct || 0) + '%…';
+    else if (p.stage === 'extract') txt = fr ? 'Extraction de la mise à jour…' : 'Extracting update…';
+    else if (p.stage === 'apply') txt = fr ? 'Application et redémarrage…' : 'Applying update & restarting…';
+    var els = document.querySelectorAll('#updateProg, #aideMajEtat');
+    for (var i = 0; i < els.length; i++) {
+      if (els[i].id === 'aideMajEtat' && !UPDATE_BUSY) continue;
+      els[i].style.display = '';
+      els[i].style.color = '#c9bfa9';
+      els[i].textContent = txt;
+    }
   }
   function paintUpdate(root) {
     var box = (root || document).querySelector('#updateBox');
@@ -600,6 +606,62 @@
       var d = (rootOf('Dump') || document).querySelector('#dumpDiag');
       if (d) d.click();   /* le meme rapport, le meme message de fin */
     });
+    var btnMaj = root.querySelector('#aideMaj');
+    var etat = root.querySelector('#aideMajEtat');
+    var acts = root.querySelector('#aideMajActions');
+    var btnGo = root.querySelector('#aideMajGo');
+    var btnUrl = root.querySelector('#aideMajUrl');
+    var fr = isFrLang();
+    if (btnMaj) {
+      btnMaj.textContent = fr ? 'Vérifier les mises à jour' : 'Check for updates';
+      on(btnMaj, 'click', function (e) {
+        e.preventDefault();
+        if (UPDATE_BUSY) return;
+        fr = isFrLang();
+        if (etat) { etat.style.display = ''; etat.style.color = '#c9bfa9'; etat.textContent = fr ? 'Vérification en cours…' : 'Checking for updates…'; }
+        if (acts) acts.style.display = 'none';
+        call('checkUpdate', { force: true }).then(function (r) {
+          fr = isFrLang();
+          if (r && r.ok && r.available) {
+            UPDATE_INFO = r;
+            paintUpdate(rootOf('Main'));
+            if (etat) { etat.style.display = ''; etat.style.color = '#f6c08a'; etat.textContent = (fr ? 'Nouvelle mise à jour disponible : ' : 'New update available: ') + (r.tag || ''); }
+            if (acts) acts.style.display = 'inline-flex';
+            if (btnGo) { btnGo.textContent = fr ? 'Mettre à jour' : 'Update now'; btnGo.style.display = r.downloadUrl ? '' : 'none'; btnGo.disabled = false; }
+          } else {
+            var cur = (r && r.current) || 'v0.1-beta';
+            if (etat) { etat.style.display = ''; etat.style.color = '#8fd19e'; etat.textContent = (fr ? 'À jour (' : 'Up to date (') + cur + ')'; }
+            if (acts) acts.style.display = 'none';
+          }
+        });
+      });
+    }
+    if (btnGo) {
+      btnGo.textContent = fr ? 'Mettre à jour' : 'Update now';
+      on(btnGo, 'click', function (e) {
+        e.preventDefault();
+        if (UPDATE_BUSY || !UPDATE_INFO || !UPDATE_INFO.downloadUrl) return;
+        fr = isFrLang();
+        UPDATE_BUSY = true;
+        btnGo.disabled = true;
+        btnGo.textContent = fr ? 'Mise à jour…' : 'Updating…';
+        if (etat) { etat.style.display = ''; etat.style.color = '#c9bfa9'; etat.textContent = fr ? 'Connexion à GitHub…' : 'Connecting to GitHub…'; }
+        call('applyUpdate', { downloadUrl: UPDATE_INFO.downloadUrl }).then(function (r) {
+          if (!r || !r.ok) {
+            UPDATE_BUSY = false;
+            btnGo.disabled = false;
+            btnGo.textContent = fr ? 'Mettre à jour' : 'Update now';
+            if (etat) { etat.style.display = ''; etat.style.color = '#e08a5c'; etat.textContent = (r && r.error) || (fr ? 'Échec de la mise à jour.' : 'Update failed.'); }
+          }
+        });
+      });
+    }
+    if (btnUrl) {
+      on(btnUrl, 'click', function (e) {
+        e.preventDefault();
+        if (UPDATE_INFO && UPDATE_INFO.url) call('openUrl', { url: UPDATE_INFO.url });
+      });
+    }
   }
 
   function bindMain(root) {
