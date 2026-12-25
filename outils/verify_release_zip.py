@@ -1,17 +1,56 @@
 """Controle obligatoire avant toute publication d'un zip Archstone.
-Verifie que le zip contient la vraie installation.html (ETA + % global + % par etape + banniere MAJ),
-aucun chemin de dev en dur (D:\\Games\\Archstone essai), et la presence de lang-erreurs.json.
+Verifie :
+1. Presence de tous les fichiers obligatoires.
+2. Vraie installation.html (>= 38 Ko, fmtEta, poids.shad=900, banniere MAJ 24 langues).
+3. Aucun chemin de dev en dur dans moteur-neuf.json, et _pour == SHA256(libSceAgcDriver.prx).
+4. Aucune DLL manquante (ex. libunwind.dll) dans les imports de libSceAgcDriver.prx et libSceAjm*.prx.
+5. Integrite zip (testzip) + validite JSON de lang-erreurs.json.
 """
 import hashlib
 import json
+import os
+import re
+import subprocess
 import sys
+import tempfile
 import zipfile
+
+OBJDUMP = r"D:\Games\DS-Remake-Recomp\Archstone-Compilateurs\msys64\ucrt64\bin\objdump.exe"
+WIN_SYSTEM_DLLS = {
+    "kernel32.dll", "user32.dll", "gdi32.dll", "advapi32.dll", "shell32.dll",
+    "ole32.dll", "oleaut32.dll", "ws2_32.dll", "winmm.dll", "version.dll",
+    "bcrypt.dll", "crypt32.dll", "wintrust.dll", "avrt.dll", "powrprof.dll",
+    "setupapi.dll", "imm32.dll", "cfgmgr32.dll", "dxgi.dll", "d3d11.dll",
+    "d3d12.dll", "vulkan-1.dll", "ntdll.dll", "msvcrt.dll", "ucrtbase.dll",
+    "shlwapi.dll", "psapi.dll", "dbghelp.dll", "iphlpapi.dll", "secur32.dll",
+    "dwmapi.dll", "uxtheme.dll", "comdlg32.dll", "comctl32.dll", "hid.dll",
+    "xinput1_4.dll", "xinput9_1_0.dll", "opengl32.dll", "rpcrt4.dll",
+    "winhttp.dll", "netapi32.dll", "userenv.dll", "oleacc.dll",
+}
+
+
+def is_windows_dll(name: str) -> bool:
+    low = name.lower()
+    if low in WIN_SYSTEM_DLLS:
+        return True
+    if low.startswith("api-ms-win-") or low.startswith("ext-ms-win-"):
+        return True
+    return False
 
 
 def check_zip(zip_path: str) -> int:
     errors = []
     with zipfile.ZipFile(zip_path, "r") as z:
+        bad = z.testzip()
+        if bad is not None:
+            errors.append(f"ZIP CORROMPU: {bad}")
+
         names = set(z.namelist())
+        bundled_dlls = {
+            os.path.basename(n).lower()
+            for n in names
+            if n.lower().endswith(".dll") or n.lower().endswith(".prx")
+        }
 
         # 1. Fichiers obligatoires
         required = [
@@ -23,27 +62,45 @@ def check_zip(zip_path: str) -> int:
             "Archstone/moteur/Detecter.ps1",
             "Archstone/moteur/lang-erreurs.json",
             "Archstone/moteur/moteur-neuf.json",
+            "Archstone/moteur/libs/libSceAgcDriver.prx",
+            "Archstone/moteur/libs/libSceAjm.prx",
+            "Archstone/moteur/libs/libSceAjm.native.prx",
         ]
         for r in required:
             if r not in names:
                 errors.append(f"MANQUANT: {r}")
 
-        # 2. installation.html doit avoir ETA + % global + % par etape + banniere MAJ 24 langues
+        # 2. installation.html
         if "Archstone/moteur/ui/installation.html" in names:
             html = z.read("Archstone/moteur/ui/installation.html").decode("utf-8", "replace")
-            for marker in ["fmtEta", "poids={dlss:20,ext:200,prep:6,conv:62,shad:900}", "MAJ_T", "peindreMaj", "updateProgress"]:
+            for marker in [
+                "fmtEta",
+                "poids={dlss:20,ext:200,prep:6,conv:62,shad:900}",
+                "MAJ_T",
+                "peindreMaj",
+                "updateProgress",
+            ]:
                 if marker not in html:
                     errors.append(f"REGRESSION installation.html: marqueur absent -> {marker}")
             if len(html.encode("utf-8")) < 38000:
                 errors.append(f"REGRESSION installation.html: trop petit ({len(html.encode('utf-8'))} o < 38000 o)")
 
-        # 3. Aucun chemin de dev en dur dans moteur-neuf.json
+        # 3. moteur-neuf.json + _pour match
+        agc_sha = None
+        if "Archstone/moteur/libs/libSceAgcDriver.prx" in names:
+            agc_sha = hashlib.sha256(z.read("Archstone/moteur/libs/libSceAgcDriver.prx")).hexdigest()[:8].upper()
         if "Archstone/moteur/moteur-neuf.json" in names:
-            mn = z.read("Archstone/moteur/moteur-neuf.json").decode("utf-8", "replace")
-            if "Archstone essai" in mn or "DS-Remake-Recomp" in mn:
+            mn_raw = z.read("Archstone/moteur/moteur-neuf.json").decode("utf-8-sig", "replace")
+            if "Archstone essai" in mn_raw or "DS-Remake-Recomp" in mn_raw:
                 errors.append("CHEMIN DEV EN DUR dans moteur-neuf.json")
+            try:
+                mn = json.loads(mn_raw)
+                if agc_sha and mn.get("_pour") != agc_sha:
+                    errors.append(f"MISMATCH moteur-neuf.json _pour={mn.get('_pour')} != AgcDriver={agc_sha}")
+            except Exception as exc:
+                errors.append(f"moteur-neuf.json JSON invalide: {exc}")
 
-        # 4. lang-erreurs.json valide JSON
+        # 4. lang-erreurs.json
         if "Archstone/moteur/lang-erreurs.json" in names:
             try:
                 data = json.loads(z.read("Archstone/moteur/lang-erreurs.json").decode("utf-8"))
@@ -52,7 +109,25 @@ def check_zip(zip_path: str) -> int:
             except Exception as exc:
                 errors.append(f"lang-erreurs.json invalide: {exc}")
 
-        # 5. Resume SHA256
+        # 5. Imports DLL de libSceAgcDriver.prx et libSceAjm*.prx
+        if os.path.isfile(OBJDUMP):
+            with tempfile.TemporaryDirectory() as td:
+                for prx in [
+                    "Archstone/moteur/libs/libSceAgcDriver.prx",
+                    "Archstone/moteur/libs/libSceAjm.prx",
+                    "Archstone/moteur/libs/libSceAjm.native.prx",
+                ]:
+                    if prx not in names:
+                        continue
+                    lp = os.path.join(td, os.path.basename(prx))
+                    with open(lp, "wb") as f:
+                        f.write(z.read(prx))
+                    out = subprocess.check_output([OBJDUMP, "-p", lp], text=True, errors="replace")
+                    for dll in sorted(set(re.findall(r"DLL Name:\s+(\S+)", out))):
+                        if not is_windows_dll(dll) and dll.lower() not in bundled_dlls:
+                            errors.append(f"DLL MANQUANTE POUR {os.path.basename(prx)}: {dll}")
+
+        # 6. SHA256
         h = hashlib.sha256()
         with open(zip_path, "rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):
