@@ -108,7 +108,72 @@
     var obj = null;
     try { obj = typeof payload === 'string' ? JSON.parse(payload) : payload; } catch (e) { obj = null; }
     if (name === 'status' && obj) { DATA = obj; rerender(); }
+    if (name === 'updateProgress' && obj) { paintUpdateProgress(obj); }
   };
+
+  var UPDATE_ASKED = false, UPDATE_INFO = null, UPDATE_BUSY = false;
+  function isFrLang() {
+    var l = (DATA && DATA.settings && DATA.settings.ui && DATA.settings.ui.lang) || '';
+    return String(l).toLowerCase().indexOf('fr') === 0;
+  }
+  function paintUpdateProgress(p) {
+    var el = document.querySelector('#updateProg');
+    if (!el || !p) return;
+    el.style.display = '';
+    var fr = isFrLang();
+    if (p.stage === 'download') el.textContent = (fr ? 'Téléchargement : ' : 'Downloading: ') + (p.pct || 0) + '%…';
+    else if (p.stage === 'extract') el.textContent = fr ? 'Extraction de la mise à jour…' : 'Extracting update…';
+    else if (p.stage === 'apply') el.textContent = fr ? 'Application et redémarrage…' : 'Applying update & restarting…';
+  }
+  function paintUpdate(root) {
+    var box = (root || document).querySelector('#updateBox');
+    if (!box) return;
+    if (!UPDATE_INFO || !UPDATE_INFO.available) { box.style.display = 'none'; return; }
+    box.style.display = '';
+    var fr = isFrLang();
+    var msg = box.querySelector('#updateMsg');
+    if (msg) msg.textContent = (fr ? 'Nouvelle mise à jour disponible : ' : 'New update available: ') + (UPDATE_INFO.tag || '');
+    var btn = box.querySelector('#btnUpdateNow');
+    if (btn) {
+      btn.textContent = UPDATE_BUSY ? (fr ? 'Mise à jour…' : 'Updating…') : (fr ? 'Mettre à jour' : 'Update now');
+      btn.disabled = UPDATE_BUSY || !UPDATE_INFO.downloadUrl;
+      btn.style.display = UPDATE_INFO.downloadUrl ? '' : 'none';
+      on(btn, 'click', function (e) {
+        e.preventDefault();
+        if (UPDATE_BUSY || !UPDATE_INFO || !UPDATE_INFO.downloadUrl) return;
+        UPDATE_BUSY = true;
+        btn.disabled = true;
+        btn.textContent = fr ? 'Mise à jour…' : 'Updating…';
+        var prog = box.querySelector('#updateProg');
+        if (prog) { prog.style.display = ''; prog.style.color = '#c9bfa9'; prog.textContent = fr ? 'Connexion à GitHub…' : 'Connecting to GitHub…'; }
+        call('applyUpdate', { downloadUrl: UPDATE_INFO.downloadUrl }).then(function (r) {
+          if (!r || !r.ok) {
+            UPDATE_BUSY = false;
+            btn.disabled = false;
+            btn.textContent = fr ? 'Mettre à jour' : 'Update now';
+            if (prog) { prog.style.display = ''; prog.style.color = '#e08a5c'; prog.textContent = (r && r.error) || (fr ? 'Échec de la mise à jour.' : 'Update failed.'); }
+          }
+        });
+      });
+    }
+    var lnk = box.querySelector('#btnUpdateLink');
+    if (lnk) {
+      on(lnk, 'click', function (e) {
+        e.preventDefault();
+        if (UPDATE_INFO && UPDATE_INFO.url) call('openUrl', { url: UPDATE_INFO.url });
+      });
+    }
+  }
+  function checkUpdateOnce() {
+    if (UPDATE_ASKED) return;
+    UPDATE_ASKED = true;
+    call('checkUpdate', {}).then(function (r) {
+      if (r && r.ok && r.available) {
+        UPDATE_INFO = r;
+        paintUpdate(rootOf('Main'));
+      }
+    });
+  }
 
   function rerender() { if (window.Archstone) window.Archstone.rerender(); }
 
@@ -465,13 +530,15 @@
       var g = m.querySelector('#hmGpu'), dot = m.querySelector('#hmDot');
       if (g) g.textContent = QUICK.gpu ? T(QUICK.nvidia ? '{g} reconnue, DLSS disponible' : '{g} reconnue, FSR disponible', { g: QUICK.gpu }) : T('Carte graphique non reconnue');
       if (dot) dot.className = QUICK.gpu ? 'ok' : '';
+      var sk = m.querySelector('#qSkipIntro');
+      if (sk) sk.checked = QUICK.skipintro === '1';
     }
     if (s) {
       var put = function (id, v) { var e = s.querySelector('#' + id); if (e && v !== undefined && v !== null) e.value = String(v); };
       for (i = 0; i < QKEYS.length; i++) put(QKEYS[i][0], QUICK[QKEYS[i][1]]);
       /* generation : technologie puis multiplicateur (un seul nombre dans le fichier : 1 = FSR x2, 2 a 6 = DLSS) */
       var fg = Number(QUICK.fg) || 0;
-      put('qFgt', fg === 0 ? '0' : (fg === 1 || fg === 8 ? 'fsr' : 'dlss')); put('qFgx', fg >= 7 ? 'a' : (fg < 2 ? '2' : String(fg)));   /* 7 et 8 = adaptatif DLSS et FSR */
+      put('qFgt', fg === 0 ? '0' : (fg === 1 ? 'fsr' : 'dlss')); put('qFgx', fg < 2 ? '2' : String(fg));
       /* seulement ce que la carte sait faire */
       var lim = function (id, ok) { var e = s.querySelector('#' + id); if (!e) return; for (var k = 0; k < e.options.length; k++) e.options[k].disabled = !ok(e.options[k].value); };
       var sh = s.querySelector('#qSharp'); if (sh && sh.selectedIndex < 0) sh.value = String(Math.round(Number(QUICK.sharp) / 10) * 10);
@@ -490,9 +557,8 @@
       });
       var oa = s.querySelector('#qOut option[value="auto"]'); if (oa) oa.textContent = T('Automatique') + ' (' + (QUICK.out === 'auto' ? so + 'p' : T('écran')) + ')';
       lim('qPreset', function (v) { return v !== '4'; });
-      lim('qOut', function (v) { return v === 'auto' || !Number(QUICK.maxi) || Number(v) <= Number(QUICK.maxi); });   /* jamais plus grand que l'ecran */
       lim('qFgt', function (v) { return v !== 'dlss' || Number(QUICK.dlssFg) >= 2; });
-      lim('qFgx', function (v) { return v === 'a' || (fg === 1 || fg === 8 ? v === '2' : Number(v) <= Number(QUICK.dlssFg)); });
+      lim('qFgx', function (v) { return fg === 1 ? v === '2' : Number(v) <= Number(QUICK.dlssFg); });
       var vue = function (c, oui) { var l = s.querySelectorAll('.' + c); for (var k = 0; k < l.length; k++) l[k].style.display = oui ? '' : 'none'; };
       vue('si-dlss', QUICK.up === '2'); vue('si-fsr', QUICK.up === '1'); vue('si-up', QUICK.up !== '0' && md === '0'); vue('si-fg', fg > 0);
       paintOps(s);
@@ -540,6 +606,8 @@
     commonTokens(root);
     if (!QUICK_ASKED) { QUICK_ASKED = true; quick(); }
     paintQuick();
+    checkUpdateOnce();
+    paintUpdate(root);
     var prof = root.querySelectorAll('[data-profile]');
     for (var pi = 0; pi < prof.length; pi++) {
       on(prof[pi], 'click', function (e) {
@@ -551,6 +619,8 @@
         quick(o);
       });
     }
+    var sk = root.querySelector('#qSkipIntro');
+    on(sk, 'change', function () { quick({ skipintro: sk.checked ? '1' : '0' }); });
     var last = (DATA && DATA.last) || {};
     var s = (DATA && DATA.settings) || {};
     var shader = (DATA && DATA.shader) || {};
@@ -1163,7 +1233,7 @@
       if (!t || !t.id) return;
       if (t.getAttribute('data-quick')) {   /* fichiers du menu F1, pas les anciens leviers */
         var o = {}, tech = root.querySelector('#qFgt').value, mult = root.querySelector('#qFgx').value;
-        if (t.id === 'qFgt' || t.id === 'qFgx') o.fg = tech === '0' ? '0' : (tech === 'fsr' ? (mult === 'a' ? '8' : '1') : (mult === 'a' ? '7' : mult));   /* technologie + multiplicateur = un nombre */
+        if (t.id === 'qFgt' || t.id === 'qFgx') o.fg = tech === '0' ? '0' : (tech === 'fsr' ? '1' : mult);   /* technologie + multiplicateur = un nombre */
         else for (var qi = 0; qi < QKEYS.length; qi++) if (QKEYS[qi][0] === t.id) o[QKEYS[qi][1]] = t.value;
         if (o.dmode === '0' || o.fmode === '0') {   /* Personnalisé : part libre la plus proche de la taille actuelle */
           var was = (o.dmode ? RES_DLSS : RES_FSR), cle = o.dmode ? 'dmode' : 'fmode', p0 = 67, bon = 65, e;

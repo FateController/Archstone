@@ -34,9 +34,20 @@ a{color:#f0a262}a:hover{color:#f6b27a}
       </div>
       <p id="hmProf" class="hm-gpu" style="margin:-12px 0 20px">—</p>
       <a id="btnPlay" href="#">JOUER</a>
+      <label class="hm-skip" style="display:inline-flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:#c9bfa9;cursor:pointer;user-select:none"><input type="checkbox" id="qSkipIntro" style="accent-color:#f0a262;width:15px;height:15px;cursor:pointer"><span>Passer les logos et la cinématique d’intro</span></label>
       <button type="button" id="btnSetup" style="display: none">Préparer le jeu</button>
       <span id="launchNote" data-launch-state="idle"></span>
       <p class="hm-gpu"><i id="hmDot"></i><span id="hmGpu">—</span></p>
+      <div id="updateBox" style="display:none;margin-top:14px;padding:10px 14px;border:1px solid rgba(240,162,98,.42);border-radius:8px;background:rgba(240,162,98,.08);max-width:440px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <span id="updateMsg" style="font-size:13px;font-weight:600;color:#f6c08a">Update available</span>
+          <div style="display:inline-flex;gap:8px">
+            <button type="button" id="btnUpdateNow" style="padding:5px 12px;border-radius:6px;border:1px solid #f0a262;background:#f0a262;color:#0b0d10;font-size:12px;font-weight:700;cursor:pointer">Update now</button>
+            <button type="button" id="btnUpdateLink" style="padding:5px 10px;border-radius:6px;border:1px solid rgba(232,225,211,.28);background:transparent;color:#e8e1d3;font-size:12px;cursor:pointer">GitHub</button>
+          </div>
+        </div>
+        <div id="updateProg" style="display:none;margin-top:6px;font-size:12px;color:#c9bfa9"></div>
+      </div>
     </div>
     <div class="hm-foot">
       <span id="kFooter">—</span>

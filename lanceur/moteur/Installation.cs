@@ -18,6 +18,7 @@ static class Depart {
   public static string Racine = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), Moteur = Path.Combine(Racine, "moteur");
   [STAThread] static int Main(string[] a) {
     string w = Path.Combine(Moteur, "webview2");
+    if (a.Length == 3 && a[0] == "--test-maj") { return Maj.AutoTest(a[1], a[2]); }
     AppDomain.CurrentDomain.AssemblyResolve += delegate(object s, ResolveEventArgs e) { string f = Path.Combine(w, new AssemblyName(e.Name).Name + ".dll"); return File.Exists(f) ? Assembly.LoadFrom(f) : null; };
     SetProcessDPIAware(); Application.EnableVisualStyles(); bool fr = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fr";
     if (!File.Exists(Path.Combine(w, "Microsoft.Web.WebView2.Core.dll")) || !File.Exists(Path.Combine(Moteur, @"ui\installation.html"))) { MessageBox.Show(fr ? "Archstone est incomplet. Extrais tout le dossier du fichier téléchargé, puis réessaie." : "Archstone is incomplete. Extract the whole downloaded folder, then try again.", "Archstone"); return 2; }
@@ -62,6 +63,136 @@ static class Dlss {
     foreach (string f in Directory.GetFiles(t)) File.Copy(f, Path.Combine(d, Path.GetFileName(f)), true); Directory.Delete(t, true);
   }
 }
+static class Maj {
+  public const string CurrentTag = "v0.1-beta";
+  const string ReleasesApi = "https://api.github.com/repos/FateController/Archstone/releases?per_page=5";
+  const string RepoPrefix = "https://github.com/FateController/Archstone";
+  static int[] ParseVer(string tag, out bool pre) {
+    pre = false; if (string.IsNullOrEmpty(tag)) return new[] { 0, 0, 0 };
+    string s = tag.Trim(); if (s.StartsWith("v", StringComparison.OrdinalIgnoreCase)) s = s.Substring(1);
+    int dash = s.IndexOf('-'); if (dash >= 0) { pre = true; s = s.Substring(0, dash); }
+    string[] parts = s.Split('.'); int[] v = new int[3];
+    for (int i = 0; i < 3 && i < parts.Length; i++) { int n; if (int.TryParse(parts[i], out n)) v[i] = n; }
+    return v;
+  }
+  public static bool EstPlusRecente(string remoteTag, string localTag) {
+    if (string.IsNullOrWhiteSpace(remoteTag)) return false;
+    if (string.Equals(remoteTag.Trim(), localTag.Trim(), StringComparison.OrdinalIgnoreCase)) return false;
+    bool rp, lp; int[] rv = ParseVer(remoteTag, out rp), lv = ParseVer(localTag, out lp);
+    for (int i = 0; i < 3; i++) { if (rv[i] != lv[i]) return rv[i] > lv[i]; }
+    if (lp && !rp) return true;   // v0.1 > v0.1-beta
+    if (!lp && rp) return false;
+    return string.Compare(remoteTag.Trim(), localTag.Trim(), StringComparison.OrdinalIgnoreCase) > 0;
+  }
+  public static Dictionary<string, object> Verifier(string apiOverride = null) {
+    Dictionary<string, object> none = new Dictionary<string, object> { { "ok", true }, { "available", false }, { "current", CurrentTag } };
+    try {
+      string raw;
+      if (!string.IsNullOrEmpty(apiOverride) && File.Exists(apiOverride)) {
+        raw = File.ReadAllText(apiOverride, Encoding.UTF8);
+      } else {
+        ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+        HttpWebRequest r = (HttpWebRequest)WebRequest.Create(apiOverride ?? ReleasesApi);
+        r.UserAgent = "Archstone/0.1"; r.Accept = "application/vnd.github+json"; r.Timeout = 4000; r.ReadWriteTimeout = 4000;
+        using (HttpWebResponse p = (HttpWebResponse)r.GetResponse()) using (StreamReader sr = new StreamReader(p.GetResponseStream(), Encoding.UTF8)) raw = sr.ReadToEnd();
+      }
+      JavaScriptSerializer j = new JavaScriptSerializer { MaxJsonLength = 1 << 22 };
+      object[] list = j.Deserialize<object[]>(raw); if (list == null) return none;
+      foreach (object item in list) {
+        Dictionary<string, object> rel = item as Dictionary<string, object>; if (rel == null) continue;
+        if (rel.ContainsKey("draft") && true.Equals(rel["draft"])) continue;
+        string tag = rel.ContainsKey("tag_name") ? (rel["tag_name"] as string ?? "") : "";
+        if (!EstPlusRecente(tag, CurrentTag)) return none;
+        string htmlUrl = rel.ContainsKey("html_url") ? (rel["html_url"] as string ?? RepoPrefix + "/releases") : RepoPrefix + "/releases";
+        string title = rel.ContainsKey("name") ? (rel["name"] as string ?? tag) : tag;
+        string dlUrl = null; long dlSize = 0;
+        object[] assets = rel.ContainsKey("assets") ? rel["assets"] as object[] : null;
+        if (assets != null) foreach (object ao in assets) {
+          Dictionary<string, object> a = ao as Dictionary<string, object>; if (a == null) continue;
+          string aname = a.ContainsKey("name") ? (a["name"] as string ?? "") : "";
+          string aurl = a.ContainsKey("browser_download_url") ? (a["browser_download_url"] as string ?? "") : "";
+          if (aname.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(aurl)) {
+            dlUrl = aurl; dlSize = a.ContainsKey("size") && a["size"] != null ? Convert.ToInt64(a["size"]) : 0;
+            if (aname.StartsWith("Archstone", StringComparison.OrdinalIgnoreCase)) break;
+          }
+        }
+        return new Dictionary<string, object> { { "ok", true }, { "available", true }, { "current", CurrentTag }, { "tag", tag }, { "title", title }, { "url", htmlUrl }, { "downloadUrl", dlUrl ?? "" }, { "size", dlSize } };
+      }
+    } catch (Exception) { }
+    return none;
+  }
+  public static bool EstUrlValide(string u) {
+    return !string.IsNullOrEmpty(u) && (u.StartsWith(RepoPrefix, StringComparison.OrdinalIgnoreCase) || u.StartsWith("https://objects.githubusercontent.com/", StringComparison.OrdinalIgnoreCase));
+  }
+  public static string PreparerEtLancer(string downloadUrl, string racine, Action<int, string> onProgress, int parentPid, bool relaunch, bool allowLocalFile = false) {
+    if (!allowLocalFile && !EstUrlValide(downloadUrl)) throw new InvalidOperationException("Invalid update URL.");
+    string work = Path.Combine(racine, @"donnees\maj-en-cours");
+    string zipPath = Path.Combine(work, "update.zip");
+    string extDir = Path.Combine(work, "ext");
+    if (Directory.Exists(work)) Directory.Delete(work, true);
+    Directory.CreateDirectory(work);
+    onProgress(2, "download");
+    if (allowLocalFile && File.Exists(downloadUrl)) {
+      File.Copy(downloadUrl, zipPath, true);
+      onProgress(70, "download");
+    } else {
+      ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+      HttpWebRequest req = (HttpWebRequest)WebRequest.Create(downloadUrl);
+      req.UserAgent = "Archstone/0.1"; req.Timeout = 30000; req.ReadWriteTimeout = 30000;
+      using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+      using (Stream src = resp.GetResponseStream())
+      using (FileStream dst = File.Create(zipPath)) {
+        long tot = resp.ContentLength; long done = 0; byte[] buf = new byte[131072]; int n; int lastPct = 2;
+        while ((n = src.Read(buf, 0, buf.Length)) > 0) {
+          dst.Write(buf, 0, n); done += n;
+          if (tot > 0) { int pct = 2 + (int)(done * 68 / tot); if (pct != lastPct) { lastPct = pct; onProgress(pct, "download"); } }
+        }
+      }
+    }
+    onProgress(75, "extract");
+    ZipFile.ExtractToDirectory(zipPath, extDir);
+    string srcRoot = extDir;
+    if (!File.Exists(Path.Combine(srcRoot, "Archstone.exe"))) {
+      foreach (string sub in Directory.GetDirectories(extDir)) if (File.Exists(Path.Combine(sub, "Archstone.exe"))) { srcRoot = sub; break; }
+    }
+    if (!File.Exists(Path.Combine(srcRoot, "Archstone.exe"))) throw new IOException("Archstone.exe not found in update archive.");
+    onProgress(90, "apply");
+    string psPath = Path.Combine(work, "appliquer-maj.ps1");
+    string ps = "$ErrorActionPreference='Stop'\r\n" +
+      "$parentPid=" + parentPid + "\r\n" +
+      "$src='" + srcRoot.Replace("'", "''") + "'\r\n" +
+      "$dst='" + racine.Replace("'", "''") + "'\r\n" +
+      "$work='" + work.Replace("'", "''") + "'\r\n" +
+      "if($parentPid -gt 0){ for($i=0;$i -lt 60;$i++){ if(-not (Get-Process -Id $parentPid -ErrorAction SilentlyContinue)){ break }; Start-Sleep -Milliseconds 250 } }\r\n" +
+      "Start-Sleep -Milliseconds 300\r\n" +
+      "Get-ChildItem -LiteralPath $src -Force | ForEach-Object {\r\n" +
+      "  if($_.PSIsContainer){\r\n" +
+      "    if($_.Name -in @('donnees','jeu','nvidia')){ return }\r\n" +
+      "    $t=Join-Path $dst $_.Name; New-Item -ItemType Directory -Force $t | Out-Null\r\n" +
+      "    Copy-Item -Path (Join-Path $_.FullName '*') -Destination $t -Recurse -Force\r\n" +
+      "  } else {\r\n" +
+      "    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dst $_.Name) -Force\r\n" +
+      "  }\r\n" +
+      "}\r\n" +
+      "Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue\r\n" +
+      (relaunch ? "Start-Process -FilePath (Join-Path $dst 'Archstone.exe') -WorkingDirectory $dst\r\n" : "");
+    File.WriteAllText(psPath, ps, new UTF8Encoding(false));
+    ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + psPath + "\"");
+    psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.WorkingDirectory = racine;
+    Process p = Process.Start(psi);
+    if (!relaunch && p != null) p.WaitForExit(30000);
+    return psPath;
+  }
+  public static int AutoTest(string fakeApiJson, string targetDir) {
+    try {
+      Dictionary<string, object> r = Verifier(fakeApiJson);
+      if (!true.Equals(r["available"])) { Console.WriteLine("FAIL_DETECT"); return 1; }
+      string dl = r["downloadUrl"] as string;
+      PreparerEtLancer(dl, targetDir, delegate(int pct, string st) { }, 0, false, true);
+      return 0;
+    } catch (Exception x) { File.WriteAllText(Path.Combine(targetDir, "maj-test-err.txt"), x.ToString()); return 2; }
+  }
+}
 sealed class Fenetre : Form {
   [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int n);
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
@@ -70,7 +201,7 @@ sealed class Fenetre : Form {
   const uint ASFW_ANY = uint.MaxValue;
   [StructLayout(LayoutKind.Sequential)] struct R { public int g, h, d, b; }
   readonly WebView2 vue = new WebView2(); readonly string essai, essaiSource; readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = 1 << 26 }; readonly StringBuilder notes = new StringBuilder(); readonly object verrou = new object();
-  bool occupe, partie, cherche; Process enfant; public int Code; string langue; Runspace moteur; float z = 1; EventWaitHandle pret, parti; Dictionary<string, object> trouve; string derniere = ""; string dest; bool raccourci = true, tousMondes = true; public string[] Reprise;   // [endroit] ou installer, et la suite apres le deplacement
+  bool occupe, partie, cherche; Process enfant; public int Code; string langue; Runspace moteur; float z = 1; EventWaitHandle pret, parti; Dictionary<string, object> trouve, majCache; string derniere = ""; string dest; bool raccourci = true, tousMondes = true; public string[] Reprise;   // [endroit] ou installer, et la suite apres le deplacement
   static readonly string[] Langues = { "ar-AE", "da-DK", "de-DE", "en-GB", "en-US", "es-419", "es-ES", "fi-FI", "fr-CA", "fr-FR", "it-IT", "ja-JP", "ko-KR", "nl-NL", "no-NO", "pl-PL", "pt-BR", "pt-PT", "ru-RU", "sv-SE", "th-TH", "tr-TR", "zh-Hans", "zh-Hant" };
   static string M(string n) { return Path.Combine(Depart.Moteur, n); }
   static string Don(string n) { return Path.Combine(Depart.Racine, "donnees", n); }
@@ -222,6 +353,9 @@ sealed class Fenetre : Form {
       case "padTest": Process.Start("control.exe", "joy.cpl"); return D("ok", true);
       case "showGame": { Process p = Jeu(); if (p != null && p.MainWindowHandle != IntPtr.Zero) { AllowSetForegroundWindow(ASFW_ANY); SetForegroundWindow(p.MainWindowHandle); } return D("ok", p != null); }
       case "open": return Ouvrir((string)V(a, "what"), V(a, "path") as string);
+      case "checkUpdate": return await Task.Run(delegate { if (majCache == null) majCache = Maj.Verifier(); return majCache; });
+      case "openUrl": { string u = V(a, "url") as string; if (!Maj.EstUrlValide(u)) return D("ok", false, "error", "URL refusée"); Process.Start(u); return D("ok", true); }
+      case "applyUpdate": return await AppliquerMaj(V(a, "downloadUrl") as string);
       default: return D("ok", true);
     }
   }
@@ -229,6 +363,27 @@ sealed class Fenetre : Form {
     string c = q == "saves" ? Don("sauvegardes") : q == "backups" ? Don("copies-sauvegardes") : q == "cache" ? Don("shaders") : q == "dump" && chemin != null ? Path.GetDirectoryName(chemin) : q == "lisezmoi" ? Path.Combine(Depart.Racine, "LISEZ-MOI.txt") : Don("journaux");
     if (q == "log") { string[] j = Directory.Exists(Don("journaux")) ? Directory.GetFiles(Don("journaux"), "jeu-*.err") : new string[0]; Array.Sort(j); c = j.Length > 0 ? j[j.Length - 1] : Don("journaux"); }
     if (c.StartsWith(Depart.Racine, StringComparison.OrdinalIgnoreCase) == false) return D("ok", false); if (q != "log" && q != "lisezmoi") Directory.CreateDirectory(c); if (File.Exists(c)) Process.Start("notepad.exe", Q(c)); else Process.Start("explorer.exe", Q(c)); return D("ok", true, "path", c);
+  }
+  async Task<Dictionary<string, object>> AppliquerMaj(string dlUrl) {
+    if (occupe || partie || Jeu() != null) return D("ok", false, "error", Fr ? "Ferme le jeu avant de mettre à jour." : "Close the game before updating.");
+    if (string.IsNullOrEmpty(dlUrl) && majCache != null) dlUrl = V(majCache, "downloadUrl") as string;
+    if (!Maj.EstUrlValide(dlUrl)) return D("ok", false, "error", Fr ? "Lien de mise à jour introuvable." : "Update download link not found.");
+    occupe = true;
+    try {
+      int pid = Process.GetCurrentProcess().Id;
+      await Task.Run(delegate {
+        Maj.PreparerEtLancer(dlUrl, Depart.Racine, delegate(int pct, string st) {
+          if (!IsDisposed && vue.CoreWebView2 != null) BeginInvoke(new Action(delegate {
+            try { Js("window.__archstoneEvent&&__archstoneEvent('updateProgress'," + js.Serialize(D("pct", pct, "stage", st)) + ")"); } catch (Exception) { }
+          }));
+        }, pid, true, false);
+      });
+      BeginInvoke(new Action(delegate { occupe = false; Close(); }));
+      return D("ok", true, "restarting", true);
+    } catch (Exception x) {
+      occupe = false; Noter("maj.txt", x);
+      return D("ok", false, "error", x.Message);
+    }
   }
   Dictionary<string, object> Etat() {
     Dictionary<string, object> i = Interface(), f = Lire(Path.Combine(Depart.Racine, @"jeu\fabrique.json")); string app = (string)V(f, "app0"), refus = null, code = null;
