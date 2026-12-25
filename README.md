@@ -53,7 +53,7 @@ Measured in Boletaria Palace (1-1), **1440p native Ultra** (no upscaling, 0 gene
 
 ## Installation
 
-**[Download Archstone 0.1.5 beta (`Archstone-0.1.5-beta.zip`, 83.2 MB)](https://github.com/FateController/Archstone/releases/download/v0.1.5-beta/Archstone-0.1.5-beta.zip)** — SHA-256 prefix: `1B39CA85`
+**[Download Archstone 0.1.5 beta (`Archstone-0.1.5-beta.zip`, 83.2 MB)](https://github.com/FateController/Archstone/releases/download/v0.1.5-beta/Archstone-0.1.5-beta.zip)** — SHA-256 prefix: `B102DCC6`
 
 1. Download `Archstone-0.1.5-beta.zip` above (or from the [Releases page](https://github.com/FateController/Archstone/releases/tag/v0.1.5-beta)).
 2. Extract the archive anywhere on an **NTFS** drive.

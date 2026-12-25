@@ -350,7 +350,7 @@ sealed class Fenetre : Form {
     } catch (Exception x) { Code = 3; if (mot != null) { mot.Close(); mot = null; Location = place; } if (essai != null) { File.WriteAllText(essai, "ERREUR " + x); Close(); return; } if (MessageBox.Show(Fr ? "Archstone a besoin de Microsoft Edge WebView2. Ouvrir la page de téléchargement de Microsoft ?" : "Archstone needs Microsoft Edge WebView2. Open Microsoft's download page?", "Archstone", MessageBoxButtons.YesNo) == DialogResult.Yes) Process.Start("https://developer.microsoft.com/microsoft-edge/webview2/"); Close(); }
   }
   void Aller(string p) { vue.CoreWebView2.Navigate("https://archstone.example/" + p); }
-  void Js(string s) { vue.CoreWebView2.ExecuteScriptAsync(s); }
+  void Js(string s) { if (IsDisposed) return; if (InvokeRequired) { try { BeginInvoke(new Action<string>(Js), s); } catch (InvalidOperationException) { } return; } if (vue.CoreWebView2 != null) vue.CoreWebView2.ExecuteScriptAsync(s); }
   static Dictionary<string, object> D(params object[] kv) { Dictionary<string, object> d = new Dictionary<string, object>(); for (int i = 0; i + 1 < kv.Length; i += 2) d[(string)kv[i]] = kv[i + 1]; return d; }
   void Dire(Dictionary<string, object> m) { if (IsDisposed) return; if (InvokeRequired) { try { BeginInvoke(new Action<Dictionary<string, object>>(Dire), m); } catch (InvalidOperationException) { } return; } string t = js.Serialize(m); if (essai != null) notes.AppendLine(t); if (vue.CoreWebView2 != null) vue.CoreWebView2.PostWebMessageAsJson(t); }
   // ---------------------------------------------------------------- petits fichiers
@@ -433,8 +433,8 @@ sealed class Fenetre : Form {
       int pid = Process.GetCurrentProcess().Id;
       await Task.Run(delegate {
         Maj.PreparerEtLancer(dlUrl, Depart.Racine, delegate(int pct, string st) {
-          if (!IsDisposed && vue.CoreWebView2 != null) BeginInvoke(new Action(delegate {
-            try { Js("window.__archstoneEvent&&__archstoneEvent('updateProgress'," + js.Serialize(D("pct", pct, "stage", st)) + ")"); } catch (Exception) { }
+          if (!IsDisposed) BeginInvoke(new Action(delegate {
+            try { if (vue.CoreWebView2 != null) Js("window.__archstoneEvent&&__archstoneEvent('updateProgress'," + js.Serialize(D("pct", pct, "stage", st)) + ")"); } catch (Exception) { }
           }));
         }, pid, true, false);
       });
