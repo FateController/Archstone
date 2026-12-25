@@ -1,5 +1,7 @@
 #include "hoist-watch.h"
+#include "../../../../contrat/ReglagesVif.hpp"
 #include "graphics/host_gpu/renderer/cache/textureCache.h"
+#include "IconesBoutons.hpp"
 #include "slow-log.h"
 #include "live-switch.h"
 #include "mode-toggle.h"
@@ -51,19 +53,19 @@
 #include "speculation-state.h"
 #include "graphics/host_gpu/renderer/depthRenderTarget.h"
 
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_write_window_handoff_mode {1};
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_image_granules_mode {2};
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_texture_resolve_pages_mode {1};
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_partial_image_dirty_mode {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_write_window_handoff_mode {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_image_granules_mode {2};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_texture_resolve_pages_mode {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_partial_image_dirty_mode {1};
 // 1: a partial refresh uploads only the rows of tile blocks over the dirty ranges of a large
 // subresource, not the whole subresource (UploadImagePartial).
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_partial_row_bands_mode {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_partial_row_bands_mode {1};
 // 0: a sampled view refreshes the whole texture, not only its levels (RefreshTextureLevels; on by default, 0 for an A/B).
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_texture_levels_mode {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_texture_levels_mode {1};
 // 0: a compute fill over images it does not match runs as the dispatch, and the images are uploaded after it, not cleared
-// (TryConsumeComputeImageClear, InitializeImage; on by default, 0 for an A/B; ARCH_FILL_CLEAR=0 from the start).
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_fill_clear_mode {[] {
-	const char* value = std::getenv("ARCH_FILL_CLEAR");
+// (TryConsumeComputeImageClear, InitializeImage; on by default, 0 for an A/B; KYTY_FILL_CLEAR=0 from the start).
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_fill_clear_mode {[] {
+	const char* value = std::getenv("KYTY_FILL_CLEAR");
 	return value != nullptr && value[0] == '0' ? 0u : 1u;
 }()};
 
@@ -112,7 +114,7 @@ template <typename Read>
 // 64 MiB of page tracking both ways, ~54 times a second.)
 constexpr uint64_t NumFramesBeforeRemoval = 32;
 
-// ARCH_PARTIAL_IMAGE_DIRTY: a game streaming textures into a large array writes one layer at a
+// KYTY_PARTIAL_IMAGE_DIRTY: a game streaming textures into a large array writes one layer at a
 // time. The whole-image path stopped watching all of the image's pages on the first write and
 // then re-watched, copied, detiled and uploaded all of it (a 352 MiB array: 20-70 ms on the
 // render thread, several times a second while walking into a new area). Such images keep
@@ -223,7 +225,7 @@ void NameImageBinding(GraphicContext& graphics, Image& image, vk::ImageView view
 	const auto* role = BindingTypeName(type);
 	SetVulkanObjectNameF(
 	    graphics.device, image.backing.image,
-	    "Arch.{}.Image[guest=0x{:016x} size=0x{:x} extent={}x{}x{} format={} mips={} layers={} "
+	    "Kyty.{}.Image[guest=0x{:016x} size=0x{:x} extent={}x{}x{} format={} mips={} layers={} "
 	    "samples={}]",
 	    role, image.info.data.address, image.info.data.size, image.info.extent.width,
 	    image.info.extent.height, image.info.extent.depth,
@@ -231,7 +233,7 @@ void NameImageBinding(GraphicContext& graphics, Image& image, vk::ImageView view
 	    image.info.resources.layers, image.info.samples);
 	SetVulkanObjectNameF(
 	    graphics.device, view,
-	    "Arch.{}.View[guest=0x{:016x} format={} aspect=0x{:x} mip={}+{} layer={}+{}]", role,
+	    "Kyty.{}.View[guest=0x{:016x} format={} aspect=0x{:x} mip={}+{} layer={}+{}]", role,
 	    image.info.data.address, static_cast<uint32_t>(view_info.format),
 	    static_cast<vk::ImageAspectFlags::MaskType>(view_info.aspect), view_info.base_level,
 	    view_info.level_count, view_info.base_layer, view_info.layer_count);
@@ -305,7 +307,7 @@ void TextureCache::WriteReport(const char* path) {
 	std::fclose(file);
 }
 
-// ARCH_TEXTURE_OFFLOAD (texture-offload.h): the cache its restores go to, while it lives.
+// KYTY_TEXTURE_OFFLOAD (texture-offload.h): the cache its restores go to, while it lives.
 static TextureCache*     g_offload_cache = nullptr;
 static std::atomic<bool> g_offload_alive {false};
 
@@ -359,7 +361,7 @@ public:
 private:
 	OffloadWorker() {
 		std::thread([this] {
-			LocalPlatform::SetThreadName("Arch.Offload");
+			LocalPlatform::SetThreadName("Kyty.Offload");
 			std::vector<std::function<void()>> jobs;
 			for (;;) {
 				{
@@ -406,7 +408,7 @@ TextureCache::TextureCache(GraphicContext& graphics, CommandScheduler& scheduler
 	// below it a kept image costs nothing, a deleted one an upload when the game uses it again.
 	m_trigger_gc_memory       = m_graphics.GetTotalMemoryBudget();
 	m_start_trigger_gc_memory = m_trigger_gc_memory;
-#if ARCH_TEXTURE_OFFLOAD_SUPPORTED
+#if KYTY_TEXTURE_OFFLOAD_SUPPORTED
 	if (TextureOffload::AnyEnabled()) {
 		const bool offload = TextureOffload::GetMode() == TextureOffload::Mode::Offload;
 		g_offload_cache    = this;
@@ -460,7 +462,7 @@ TextureCache::TextureCache(GraphicContext& graphics, CommandScheduler& scheduler
 		if (TextureOffload::Enabled()) {
 			std::printf(offload ? "Texture offload: on (the guest bytes of clean sampled textures "
 			                      "of 256 KiB or more dropped from RAM after 2 s clean and a "
-			                      "download that gives them back exactly; ARCH_TEXTURE_OFFLOAD=0 "
+			                      "download that gives them back exactly; KYTY_TEXTURE_OFFLOAD=0 "
 			                      "keeps them)\n"
 			                    : "Texture offload probe: on (clean sampled textures of 256 KiB or "
 			                      "more made inaccessible after 2 s clean; nothing discarded)\n");
@@ -469,9 +471,9 @@ TextureCache::TextureCache(GraphicContext& graphics, CommandScheduler& scheduler
 #endif
 }
 
-uint64_t ArchGcLiveBudgetValue(const GraphicContext& graphics) {
+uint64_t KytyGcLiveBudgetValue(const GraphicContext& graphics) {
 	static const uint64_t cap = [] {
-		const char* env = std::getenv("ARCH_GC_BUDGET_CAP_MB");
+		const char* env = std::getenv("KYTY_GC_BUDGET_CAP_MB");
 		return env != nullptr ? std::strtoull(env, nullptr, 10) << 20 : 0ull;
 	}();
 	const uint64_t budget     = graphics.GetTotalMemoryBudget();
@@ -576,12 +578,12 @@ constexpr auto     StaleTime    = std::chrono::seconds(10);
 constexpr auto     RetireTime   = std::chrono::seconds(20);
 constexpr uint64_t MinIdleTicks = 120;
 
-// ARCH_TEST_RECLAIM=<n>: the first n images that must exist, of 1 MiB and more, asked for from the 600th flip on, are
-// taken as not made once (ReclaimImageMemory, then made again); ARCH_TEST_RECLAIM_ROUNDS=2: twice (the second round's
+// KYTY_TEST_RECLAIM=<n>: the first n images that must exist, of 1 MiB and more, asked for from the 600th flip on, are
+// taken as not made once (ReclaimImageMemory, then made again); KYTY_TEST_RECLAIM_ROUNDS=2: twice (the second round's
 // downloads too).
 [[gnu::noinline]] static bool TestReclaim(const ImageInfo& info, uint64_t tick) {
 	static std::atomic<int64_t> left {[] {
-		const char* value = std::getenv("ARCH_TEST_RECLAIM");
+		const char* value = std::getenv("KYTY_TEST_RECLAIM");
 		return value != nullptr ? std::strtoll(value, nullptr, 10) : int64_t {0};
 	}()};
 	return tick >= 600 && info.data.size >= (uint64_t {1} << 20u) && left.load(std::memory_order_relaxed) > 0 &&
@@ -590,7 +592,7 @@ constexpr uint64_t MinIdleTicks = 120;
 
 static uint32_t TestReclaimRounds() {
 	static const uint32_t rounds = [] {
-		const char* value = std::getenv("ARCH_TEST_RECLAIM_ROUNDS");
+		const char* value = std::getenv("KYTY_TEST_RECLAIM_ROUNDS");
 		return value != nullptr ? std::clamp<uint32_t>(static_cast<uint32_t>(std::strtoul(value, nullptr, 10)), 1, 2) : 1u;
 	}();
 	return rounds;
@@ -695,7 +697,7 @@ size_t TextureCache::ReclaimImageMemory(uint64_t bytes, bool all) {
 		const auto packet = Spec::PacketNow();
 		for (const auto id: victims) m_retired.emplace_back(id, packet);
 		EraseRetired();
-		// (ARCH_SPECULATE=4: one a speculation's packet may still read stays retired until the packet passed, and its room
+		// (KYTY_SPECULATE=4: one a speculation's packet may still read stays retired until the packet passed, and its room
 		// with it: not counted as freed. The caller's retries erase it then, InsertImage.)
 		for (const auto id: victims)
 			if (const auto* image = m_slot_images.try_get(id); image != nullptr) {
@@ -718,14 +720,14 @@ size_t TextureCache::ReclaimImageMemory(uint64_t bytes, bool all) {
 	return victims.size() - held;
 }
 
-// ARCH_SPEC_TEXCACHE_SHARED (live spec_texcache_shared; mode-toggle row {1, 0}: on under ARCH_SPECULATE=4, off in
+// KYTY_SPEC_TEXCACHE_SHARED (live spec_texcache_shared; mode-toggle row {1, 0}: on under KYTY_SPECULATE=4, off in
 // mode 0): m_lock's shared mode (ApplySharedMode) and the readers' shared takes (ReadLock). Off live: they take the
 // exclusive flag again (the mode, once on, stays on: an exclusive take drains).
 [[nodiscard]] static bool TexcacheSharedOn() {
 	static auto& on = LiveSwitch::Find("spec_texcache_shared", ModeToggle::Default("spec_texcache_shared"));
 	return on.load(std::memory_order_relaxed) != 0;
 }
-// ARCH_SPEC_TEXCACHE_UPLOAD_UNLOCKED (live spec_texcache_upload_unlocked; mode-toggle row {0, 0}: off in both modes, as
+// KYTY_SPEC_TEXCACHE_UPLOAD_UNLOCKED (live spec_texcache_upload_unlocked; mode-toggle row {0, 0}: off in both modes, as
 // the lab's): the upload window (UploadWindow), which needs the shared mode too.
 [[nodiscard]] static bool TexcacheUploadUnlockedOn() {
 	static auto& on = LiveSwitch::Find("spec_texcache_upload_unlocked", ModeToggle::Default("spec_texcache_upload_unlocked"));
@@ -740,7 +742,7 @@ size_t TextureCache::ReclaimImageMemory(uint64_t bytes, bool all) {
 void TextureCache::ApplySharedMode(bool four) {
 	if (!four || m_lock.SharedMode()) return;
 	int64_t     on  = 0;
-	const char* env = std::getenv("ARCH_SPEC_TEXCACHE_SHARED");
+	const char* env = std::getenv("KYTY_SPEC_TEXCACHE_SHARED");
 	if (env != nullptr && *env != '\0') {
 		on = std::atoll(env);
 	} else {
@@ -749,11 +751,11 @@ void TextureCache::ApplySharedMode(bool four) {
 	}
 	if (on == 0) return;
 	m_lock.EnableShared();
-	std::printf("TextureCache: m_lock in its shared mode (ARCH_SPEC_TEXCACHE_SHARED)\n");
+	std::printf("TextureCache: m_lock in its shared mode (KYTY_SPEC_TEXCACHE_SHARED)\n");
 	std::fflush(stdout);
 }
 
-// (Mode 4, m_lock in its shared mode: ARCH_SPEC_TEXCACHE_SHARED) A speculation's thread takes m_lock shared for the
+// (Mode 4, m_lock in its shared mode: KYTY_SPEC_TEXCACHE_SHARED) A speculation's thread takes m_lock shared for the
 // read-only queries. Under a shared hold each of them writes nothing the cache shares: its speculation's own lists,
 // thread-locals and counters only (TouchImage's speculation branch; frame_accessed_last is the GPU thread's;
 // FindImagesInRegion and ViewLevelBytes leave their caches unwritten under it; MayHaveImagesRead rebuilds no granules).
@@ -762,7 +764,7 @@ void TextureCache::ApplySharedMode(bool four) {
 class TextureCache::ReadLock {
 public:
 	explicit ReadLock(TextureCacheLock& lock) noexcept
-	    : m_lock(lock), m_shared(lock.SharedMode() && arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 &&
+	    : m_lock(lock), m_shared(lock.SharedMode() && kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 &&
 	                             Spec::Current() != nullptr && !GuestGpu::IsGpuThread() && TexcacheSharedOn()) {
 		if (m_shared) m_lock.lock_shared();
 		else m_lock.lock();
@@ -779,7 +781,7 @@ private:
 	bool              m_shared;
 };
 
-// (Mode 4, m_lock in its shared mode, ARCH_SPEC_TEXCACHE_UPLOAD_UNLOCKED) The GPU-side work of a whole upload (InitializeImage: the chunked upload, or the
+// (Mode 4, m_lock in its shared mode, KYTY_SPEC_TEXCACHE_UPLOAD_UNLOCKED) The GPU-side work of a whole upload (InitializeImage: the chunked upload, or the
 // staging buffer's fill and the detile) runs with the shared readers let in, the GPU thread keeping the lock's flag:
 // - Only m_lock's readers come in. Every other taker (guest threads' faults, unmaps and maps; the offload, upload and
 //   priority threads' takes) still waits for the flag, as for the whole hold before: the image stays registered and
@@ -799,7 +801,7 @@ class TextureCache::UploadWindow {
 public:
 	UploadWindow(TextureCache& cache, Image& image, bool window) noexcept
 	    : m_cache(cache), m_image(image),
-	      m_open(window && cache.m_lock.SharedMode() && arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 &&
+	      m_open(window && cache.m_lock.SharedMode() && kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 &&
 	             cache.m_lock.OwnedByCurrentThread() && !cache.m_lock.WindowOpen() && GuestGpu::IsGpuThread() &&
 	             TexcacheUploadUnlockedOn()) {
 		if (!m_open) return;
@@ -899,7 +901,7 @@ bool TextureCache::RegistrationsSince(uint64_t address, uint64_t size, uint64_t 
 }
 
 void TextureCache::MoveRegistrationSerials(const Image& image) {
-	if (!ImageSerials::g_on.load(std::memory_order_relaxed)) return; // (ARCH_TABLE_SERIALS off: no serial moves)
+	if (!ImageSerials::g_on.load(std::memory_order_relaxed)) return; // (KYTY_TABLE_SERIALS off: no serial moves)
 	ImageSerials::Move(image.serial_slot);
 	for (const auto other: FindImagesInRegion(image.info.data.address, image.info.data.size, true))
 		if (const auto* found = m_slot_images.try_get(other)) ImageSerials::Move(found->serial_slot);
@@ -939,7 +941,7 @@ void TextureCache::NoteMetaSlot(const Image& image, bool add) {
 		}
 }
 
-// ARCH_TABLE_SERIALS: every metadata entry of a slot whose image is gone (its own, NoteMetaSlot, and each view's a table
+// KYTY_TABLE_SERIALS: every metadata entry of a slot whose image is gone (its own, NoteMetaSlot, and each view's a table
 // draw noted, NoteMetaUse): none would move the serial of an image there, and a new image in the slot notes its own. Not
 // at an unregistration: a parked image comes back (TakeParkedImage) to the sets that hold it, which note no view again.
 void TextureCache::ForgetMetaSlot(uint32_t slot) {
@@ -958,7 +960,7 @@ void TextureCache::RegisterImage(ImageId id) {
 	}
 	++t_images_moves;
 	StampRegistrationPages(image, m_resolution_epoch.fetch_add(1, std::memory_order_release) + 1);
-	MoveRegistrationSerials(image); // (ARCH_TABLE_SERIALS)
+	MoveRegistrationSerials(image); // (KYTY_TABLE_SERIALS)
 	NoteMetaSlot(image, true);
 	ImagePageTable::PageRange pages {};
 	if (!ImagePageTable::TryGetPageRange(image.info.data.address, image.info.data.size, pages)) {
@@ -997,7 +999,7 @@ void TextureCache::UnregisterImage(ImageId id) {
 	}
 	++t_images_moves;
 	StampRegistrationPages(image, m_resolution_epoch.fetch_add(1, std::memory_order_release) + 1);
-	MoveRegistrationSerials(image); // (ARCH_TABLE_SERIALS)
+	MoveRegistrationSerials(image); // (KYTY_TABLE_SERIALS)
 	++m_image_granule_releases;
 	UntrackImage(id, "unregister");
 	ImagePageTable::PageRange pages {};
@@ -1162,10 +1164,10 @@ void TextureCache::FreeGuestAliases(ImageId written) {
 
 void TextureCache::TouchImage(Image& image) {
 	if (auto* spec = Spec::Current()) { // (touched when the speculative translation is committed)
-		// spec_touch_null_skip (under ARCH_SPECULATE=4): the null image
+		// spec_touch_null_skip (under KYTY_SPECULATE=4): the null image
 		// (GetNullImage: no guest memory, never registered) is not one its commit must find still resolved; recorded, its
 		// commit always stopped ("images registered").
-		if (arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 && !image.registered &&
+		if (kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 && !image.registered &&
 		    image.info.data.address == 0 && image.info.data.size == 0)
 			return;
 		auto& touched = spec->touched_images;
@@ -1187,7 +1189,7 @@ void TextureCache::MarkAsMaybeDirty(ImageId id, Image& image) {
 
 namespace {
 
-// ARCH_ASYNC_REPROTECT: the write protection of the pages TrackImage starts watching (again: the pages a refresh
+// KYTY_ASYNC_REPROTECT: the write protection of the pages TrackImage starts watching (again: the pages a refresh
 // released) goes to the upload worker ahead of the upload's copies that read them whole (BufferCache::ImageProtectSink),
 // is applied before any other read of them, and when the upload returns where nothing read them. In the frames that
 // stream textures in, those protection calls took milliseconds of the render thread.
@@ -1200,7 +1202,7 @@ public:
 
 	template <class F>
 	void Track(F&& track) {
-		const bool defer = arch_local_async_reprotect_mode.load(std::memory_order_relaxed) != 0;
+		const bool defer = kyty_local_async_reprotect_mode.load(std::memory_order_relaxed) != 0;
 		if (defer) PageManager::SetDeferredWriteProtectSink(m_cache.ImageProtectSink(m_manager));
 		track();
 		if (defer) PageManager::SetDeferredWriteProtectSink(nullptr);
@@ -1392,7 +1394,7 @@ bool TextureCache::PartialDirtyCandidate(const Image& image) {
 	// whole-image path uploads the same subresources from the same guest bytes. A depth array
 	// in a texture tile mode (the game's streamed shadow maps) uploads as a texture too; one
 	// that uploads as a depth target takes the whole-image path at refresh (UploadImagePartial).
-	return arch_local_partial_image_dirty_mode.load(std::memory_order_relaxed) != 0 &&
+	return kyty_local_partial_image_dirty_mode.load(std::memory_order_relaxed) != 0 &&
 	       info.data.size >= PartialDirtyCandidateSize && !image.depth_id &&
 	       image.backing.image != nullptr && info.samples == 1 && !info.IsVolume() &&
 	       !info.HasStencil() && info.metadata.compression == VideoOutCompression::Uncompressed;
@@ -1502,7 +1504,7 @@ void TextureCache::MarkImageGranules(uint64_t address, uint64_t size) const {
 }
 
 bool TextureCache::MayHaveImages(uint64_t address, uint64_t size) const {
-	if (m_image_granule_releases > 4096 && arch_local_image_granules_mode.load(std::memory_order_relaxed) != 0) {
+	if (m_image_granule_releases > 4096 && kyty_local_image_granules_mode.load(std::memory_order_relaxed) != 0) {
 		// Released images leave their bits; rebuild from the registered ones.
 		std::fill(m_image_granules.begin(), m_image_granules.end(), 0);
 		m_slot_images.ForEach([&](ImageId, const Image& image) {
@@ -1514,7 +1516,7 @@ bool TextureCache::MayHaveImages(uint64_t address, uint64_t size) const {
 }
 
 bool TextureCache::MayHaveImagesRead(uint64_t address, uint64_t size) const {
-	if (arch_local_image_granules_mode.load(std::memory_order_relaxed) == 0 || m_image_granule_releases > 4096 ||
+	if (kyty_local_image_granules_mode.load(std::memory_order_relaxed) == 0 || m_image_granule_releases > 4096 ||
 	    size == 0 || address >= ImageGranuleSpace || size > ImageGranuleSpace - address)
 		return true;
 	const uint64_t last = (address + size - 1) >> ImageGranuleBits;
@@ -1989,7 +1991,7 @@ TextureCache::OverlapResult TextureCache::ResolveOverlap(const ImageInfo& reques
 		if (const auto texel_id = ResolveBlockTexelOverlap(requested, cached_id)) {
 			return {texel_id};
 		}
-		// (ARCH_BLOCK_CLASS_OVERLAP_REPLACE: of the other block class and not its texels or blocks, the cached image does
+		// (KYTY_BLOCK_CLASS_OVERLAP_REPLACE: of the other block class and not its texels or blocks, the cached image does
 		// not hold the requested one's bytes: the checks below would return it for it, as a view of another format.)
 		if (requested.IsBlock() != cached.info.IsBlock() && BlockClassOverlapReplaceOn()) {
 			// (A compressed request over texels: ExpandImage copies the levels both hold, whichever has more.)
@@ -2171,7 +2173,7 @@ ImageId TextureCache::ResolveBlockTexelOverlap(const ImageInfo& requested, Image
 	return texel_id;
 }
 
-// ARCH_BLOCK_CLASS_OVERLAP_REPLACE (default 1; 0 off, read once): an image registered at the requested address of the
+// KYTY_BLOCK_CLASS_OVERLAP_REPLACE (default 1; 0 off, read once): an image registered at the requested address of the
 // other block class (block-compressed against uncompressed) that is not its texels or blocks (BlockTexelRefusal: another
 // tiling, level placement, metadata...) is replaced: parked, and the requested image made from guest memory as any new
 // one. Before, ResolveOverlap's later checks returned it whenever the formats shared a size class (a BC1 image for an
@@ -2189,10 +2191,10 @@ ImageId TextureCache::ResolveBlockTexelOverlap(const ImageInfo& requested, Image
 // One line at start-up, one at each of the first 32 replacements, then one every 60 flips the count moved.
 bool TextureCache::BlockClassOverlapReplaceOn() {
 	static const bool on = [] {
-		const char* value = std::getenv("ARCH_BLOCK_CLASS_OVERLAP_REPLACE");
+		const char* value = std::getenv("KYTY_BLOCK_CLASS_OVERLAP_REPLACE");
 		const bool  set   = value == nullptr || value[0] != '0';
 		std::printf("Texture cache: an image of the other block class at a requested address replaced, not viewed: %s "
-		            "(ARCH_BLOCK_CLASS_OVERLAP_REPLACE=%s)\n",
+		            "(KYTY_BLOCK_CLASS_OVERLAP_REPLACE=%s)\n",
 		            set ? "on" : "off", set ? "0 turns it off" : "0");
 		std::fflush(stdout);
 		return set;
@@ -2490,9 +2492,9 @@ void TextureCache::UploadStencil(Image& image, Buffer& source, uint64_t source_o
 // Local diagnostic: why the latest UploadImagePartial fell back to a whole upload (SLOW log).
 static thread_local const char* g_partial_fail = "";
 
-// ARCH_UPLOAD_LOG: a partial refresh's staged bytes (UPLOAD lines are the whole ones).
+// KYTY_UPLOAD_LOG: a partial refresh's staged bytes (UPLOAD lines are the whole ones).
 static void LogPartialUpload(const Image& image, size_t pieces, uint64_t bytes) {
-	static const bool log_uploads = std::getenv("ARCH_UPLOAD_LOG") != nullptr;
+	static const bool log_uploads = std::getenv("KYTY_UPLOAD_LOG") != nullptr;
 	if (!log_uploads) return;
 	std::printf("[tsc %llu] UPLOAD-PART addr=0x%llx size=0x%llx layers=%u levels=%u pieces=%zu bytes=0x%llx serial=%llu\n",
 	            static_cast<unsigned long long>(__rdtsc()), static_cast<unsigned long long>(image.info.data.address),
@@ -2511,7 +2513,7 @@ static bool PartialFail(const char* why) {
 // is open, those copies have not run: the upload worker copies the guest bytes again into the same staging, and
 // that upload carries them. Images only sampled (the GPU never writes them): draws recorded since its upload read
 // the bytes written up to the submission, as the console's GPU, a frame behind, reads them when it runs the draws.
-// ARCH_UPLOAD_LOG: why the last RefillUpload did not refill.
+// KYTY_UPLOAD_LOG: why the last RefillUpload did not refill.
 static thread_local const char* g_refill_refusal = "";
 
 bool TextureCache::RefillUpload(Image& image) {
@@ -2605,7 +2607,7 @@ void TextureCache::InitializeImage(ImageId id, bool window) {
 		// of 4 and a 1440p target - 105 MiB of detiles of zeros a frame (10-14).
 		if (!uploaded && image.IsBufferModified() && !image.IsCpuDirty() && !image.info.IsDepth() && !image.depth_id &&
 		    !image.info.IsVolume() && image.backing.image != nullptr &&
-		    arch_local_fill_clear_mode.load(std::memory_order_relaxed) != 0) {
+		    kyty_local_fill_clear_mode.load(std::memory_order_relaxed) != 0) {
 			vk::ClearValue clear {};
 			if (const auto value = image.BufferFilledWith();
 			    value.has_value() && DecodeFilledColorClear(image.info.pixel_format, *value, clear.color)) {
@@ -2646,7 +2648,7 @@ void TextureCache::InitializeImage(ImageId id, bool window) {
 		// a piece at a time past it): asked for pieces, the buffer cache made and joined buffers inside the image's range
 		// again and again (an 8 GB laptop's GPU faults in the culling chain came 3 times in 4 tours with that, 10-18).
 		if (!uploaded && image.IsPartiallyCpuDirty() && !image.IsMaybeCpuDirty() &&
-		    arch_local_partial_image_dirty_mode.load(std::memory_order_relaxed) == 1 &&
+		    kyty_local_partial_image_dirty_mode.load(std::memory_order_relaxed) == 1 &&
 		    (!image.IsBufferModified() || !image.BufferModifiedRanges().empty())) {
 			auto ranges = image.CpuDirtyRanges();
 			if (image.IsBufferModified()) {
@@ -2676,7 +2678,7 @@ void TextureCache::InitializeImage(ImageId id, bool window) {
 			}
 			LiveCounters::Add(LiveCounters::FullUploads);
 			LiveCounters::Add(LiveCounters::FullUploadBytes, image.info.data.size);
-			static const bool log_uploads = std::getenv("ARCH_UPLOAD_LOG") != nullptr;
+			static const bool log_uploads = std::getenv("KYTY_UPLOAD_LOG") != nullptr;
 			if (log_uploads) {
 				std::printf("[tsc %llu] UPLOAD %s addr=0x%llx size=0x%llx fmt=%u %ux%u layers=%u levels=%u tile=%u "
 				            "target=%d usage=%d%d%d%d gpu=%d serial=%llu partial_fail=%s refill=%s\n",
@@ -2699,6 +2701,34 @@ void TextureCache::InitializeImage(ImageId id, bool window) {
 		}
 		image.ClearBufferModified();
 	}
+	if (image.button_icon_id < 0 && !image.info.IsDepth()) {
+		const char* via = nullptr;
+		int id = IconesBoutons::MatchAprAddress(image.info.data.address);
+		if (id >= 0) {
+			via = "apr";
+		} else if (image.info.extent.width == image.info.extent.height &&
+		           (image.info.extent.width == 64u || image.info.extent.width == 128u || image.info.extent.width == 256u) &&
+		           image.info.data.size >= 0x10000u && image.info.data.size <= 0x100000u) {
+			static thread_local uint8_t icon_tmp[0x10000u];
+			if (Libs::LibKernel::Memory::TryReadBackingToHost(image.info.data.address, icon_tmp, sizeof(icon_tmp))) {
+				id = IconesBoutons::MatchHash64K(IconesBoutons::Fnv1a64(icon_tmp, sizeof(icon_tmp)), &via);
+			}
+			if (id < 0 && image.info.data.size >= 0x20000u &&
+			    Libs::LibKernel::Memory::TryReadBackingToHost(image.info.data.address + 0x10000u, icon_tmp, sizeof(icon_tmp))) {
+				id = IconesBoutons::MatchHash64K(IconesBoutons::Fnv1a64(icon_tmp, sizeof(icon_tmp)), &via);
+				if (id >= 0) via = "mip0+64k";
+			}
+		}
+		if (id >= 0) {
+			image.button_icon_id = id;
+			ReglagesVif::g_samplers_gen.fetch_add(1, std::memory_order_release);
+			std::fprintf(stderr, "[icones-jeu] detecte id=%d (%s) via=%s %ux%u size=0x%llx addr=0x%llx\n",
+			             id, IconesBoutons::kEntries[id].name, via ? via : "?", image.info.extent.width,
+			             image.info.extent.height, static_cast<unsigned long long>(image.info.data.size),
+			             static_cast<unsigned long long>(image.info.data.address));
+			std::fflush(stderr);
+		}
+	}
 	if (image.IsCpuDirty()) {
 		FinishRefresh(image);
 	}
@@ -2713,7 +2743,7 @@ namespace {
 	return at != ranges.end() && at->first < end;
 }
 
-// ARCH_PARTIAL_ROW_BANDS: the game streams into small parts of large textures (mip 0 of an 8192x8192
+// KYTY_PARTIAL_ROW_BANDS: the game streams into small parts of large textures (mip 0 of an 8192x8192
 // BC texture is 64 MiB of an 85 MiB image), and a refresh that picks whole subresources then
 // uploads more than half the image, i.e. all of it (three times within 60 ms: a 58 ms frame).
 // Within a subresource, blocks are laid out row-major (block index = by * blocks_per_row + bx) and
@@ -3043,7 +3073,7 @@ bool TextureCache::UploadImageChunked(Image& image, const std::vector<std::pair<
 	if (only != nullptr) {
 		LiveCounters::Add(LiveCounters::PartialUploads);
 		LiveCounters::Add(LiveCounters::PartialUploadBytes, uploaded);
-		static const bool log_uploads = std::getenv("ARCH_UPLOAD_LOG") != nullptr;
+		static const bool log_uploads = std::getenv("KYTY_UPLOAD_LOG") != nullptr;
 		if (log_uploads) {
 			std::printf("[tsc %llu] UPLOAD-RANGES addr=0x%llx size=0x%llx fmt=%u %ux%u layers=%u levels=%u tile=%u ranges=%zu "
 			            "pieces=%llu gpu=%llu bytes=0x%llx serial=%llu\n",
@@ -3092,7 +3122,7 @@ bool TextureCache::UploadImagePartial(Image& image, uint64_t window_begin, uint6
 		return PartialFail("plan");
 	}
 	// The subresources over the dirty ranges (region i is the copy of tile i), or the rows of
-	// blocks over them (ARCH_PARTIAL_ROW_BANDS).
+	// blocks over them (KYTY_PARTIAL_ROW_BANDS).
 	struct Pick {
 		uint64_t begin     = 0;
 		uint64_t end       = 0;
@@ -3103,7 +3133,7 @@ bool TextureCache::UploadImagePartial(Image& image, uint64_t window_begin, uint6
 	// A fragmented dirty set uploads the whole subresource rather than many small dispatches.
 	constexpr size_t MaxBandsPerSubresource = 16;
 	const auto&          dirty    = image.CpuDirtyRanges();
-	const bool           bands_on = arch_local_partial_row_bands_mode.load(std::memory_order_relaxed) != 0;
+	const bool           bands_on = kyty_local_partial_row_bands_mode.load(std::memory_order_relaxed) != 0;
 	uint64_t             picked   = 0;
 	std::vector<Pick>    picks;
 	std::vector<RowBand> bands;
@@ -3222,7 +3252,7 @@ bool TextureCache::UploadImagePartial(Image& image, uint64_t window_begin, uint6
 	return true;
 }
 
-// ARCH_SAMPLE_PENDING_HTILE_CLEAR (default 1; 0 off, read once): a one-layer depth surface whose HTile says it is fast
+// KYTY_SAMPLE_PENDING_HTILE_CLEAR (default 1; 0 off, read once): a one-layer depth surface whose HTile says it is fast
 // cleared gets that clear before it is sampled. The clear was applied only where the image is bound as a depth target
 // (renderDraw.cpp: the draw's load op, htile_load_decision); a surface the game cleared and then only samples kept the
 // image's older contents, where the console's texture unit reads the cleared value through the HTile (Demon's Souls: the
@@ -3257,9 +3287,9 @@ bool TextureCache::UploadImagePartial(Image& image, uint64_t window_begin, uint6
 // One line at the first clear of a surface and at every 256th: "Depth: pending HTile clear applied before a sample ...".
 bool TextureCache::SampleHtileClearOn() {
 	static const bool on = [] {
-		const char* value = std::getenv("ARCH_SAMPLE_PENDING_HTILE_CLEAR");
+		const char* value = std::getenv("KYTY_SAMPLE_PENDING_HTILE_CLEAR");
 		const bool  set   = value == nullptr || value[0] != '0';
-		std::printf("Depth: a sampled depth surface's pending HTile clear applied first: %s (ARCH_SAMPLE_PENDING_HTILE_CLEAR=%s)\n",
+		std::printf("Depth: a sampled depth surface's pending HTile clear applied first: %s (KYTY_SAMPLE_PENDING_HTILE_CLEAR=%s)\n",
 		            set ? "on" : "off", set ? "0 turns it off" : "0");
 		std::fflush(stdout);
 		return set;
@@ -3539,8 +3569,8 @@ bool TextureCache::LevelRefreshCandidate(const Image& image) {
 	// Textures the CPU writes and the GPU only samples (one written as a target or storage keeps whole refreshes),
 	// without layers (a level is one range of bytes), on whole pages.
 	const auto& info = image.info;
-	return arch_local_texture_levels_mode.load(std::memory_order_relaxed) != 0 &&
-	       arch_local_partial_image_dirty_mode.load(std::memory_order_relaxed) == 1 && PartialDirtyCandidate(image) &&
+	return kyty_local_texture_levels_mode.load(std::memory_order_relaxed) != 0 &&
+	       kyty_local_partial_image_dirty_mode.load(std::memory_order_relaxed) == 1 && PartialDirtyCandidate(image) &&
 	       image.registered && !image.IsGpuModified() && !image.IsBufferModified() && !image.IsStencilModified() &&
 	       !image.usage.storage && !image.usage.render_target && !image.usage.depth_target && !image.usage.video_out &&
 	       !image.binding.is_target && !info.IsDepth() && !info.HasMetadata() && info.resources.layers == 1 &&
@@ -3987,7 +4017,7 @@ static bool OpenSegmentWrote(const ImageInfo& info) {
 // (FreeGuestAliases) and on which FindTexture would change nothing (StorageChanges); and with no exact match, a sampled or
 // storage view's image as ResolveOverlap picks it, read only (ResolveOverlapReadOnly), the checks below as for any.
 ImageId TextureCache::FindImageReadOnly(ImageDesc& desc, bool exact_format) {
-	const bool mode4   = arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	const bool mode4   = kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 	const bool storage = desc.type == BindingType::Storage && mode4;
 	if (desc.type != BindingType::Texture && !storage) return ReadOnlyFail("worker set: not a texture"), ImageId {};
 	// (Mode 4: memory a no-image target of this translation covers, from its capture on: in order its image is there from
@@ -4004,7 +4034,7 @@ ImageId TextureCache::FindImageReadOnly(ImageDesc& desc, bool exact_format) {
 		return found->second;
 	}
 	ImageId result {};
-	if (arch_local_preparation_lookup_mode.load(std::memory_order_relaxed) != 0) {
+	if (kyty_local_preparation_lookup_mode.load(std::memory_order_relaxed) != 0) {
 		ImagePageTable::PageRange pages {};
 		if (ImagePageTable::TryGetPageRange(desc.info.data.address, desc.info.data.size, pages)) {
 			if (const auto* owners = m_image_page_table.Find(pages.first)) {
@@ -4107,7 +4137,7 @@ ImageId TextureCache::FindTargetReadOnly(ImageDesc& desc, bool exact_format) {
 	const bool     color = desc.type == BindingType::RenderTarget;
 	const ReadLock lock {m_lock}; // (mode 4: shared on a speculation's thread)
 	ImageId        result {};
-	if (arch_local_preparation_lookup_mode.load(std::memory_order_relaxed) != 0) {
+	if (kyty_local_preparation_lookup_mode.load(std::memory_order_relaxed) != 0) {
 		ImagePageTable::PageRange pages {};
 		if (ImagePageTable::TryGetPageRange(desc.info.data.address, desc.info.data.size, pages)) {
 			if (const auto* owners = m_image_page_table.Find(pages.first)) {
@@ -4204,7 +4234,7 @@ vk::ImageView TextureCache::FindTextureReadOnly(ImageId id, const ImageDesc& des
 		return ReadOnlyFail("worker set: image refreshing"), vk::ImageView {};
 	if (OpenSegmentWrote(image->info) || OpenSegmentWrote(desc.info)) return vk::ImageView {};
 	if (desc.type != BindingType::Texture) {
-		if (desc.type != BindingType::Storage || arch_local_speculate_mode.load(std::memory_order_relaxed) != 4)
+		if (desc.type != BindingType::Storage || kyty_local_speculate_mode.load(std::memory_order_relaxed) != 4)
 			return ReadOnlyFail("worker set: storage"), vk::ImageView {};
 		// (Mode 4: the existing storage view of an image FindTexture would change nothing on (a null image too would be
 		// marked GPU-owned: refused), never left pending.)
@@ -4252,6 +4282,17 @@ vk::ImageView TextureCache::FindTextureReadOnly(ImageId id, const ImageDesc& des
 		return ReadOnlyFail("worker set: new view"), vk::ImageView {};
 	}
 	// (The sampled aspects AcquireImages notes are the draw's binding state, which the set build resets: none here.)
+	if (image->button_icon_id >= 0) {
+		const int pm = ReglagesVif::g_prompt_mode.load(std::memory_order_relaxed);
+		IconesBoutons::SetMode(pm);
+		if (pm != 0) {
+			if (const auto alt = IconesBoutons::GetViewReadOnly(image->button_icon_id)) {
+				TouchImage(*image);
+				return alt;
+			}
+			return ReadOnlyFail("worker set: button icon upload"), vk::ImageView {};
+		}
+	}
 	TouchImage(*image);
 	return view;
 }
@@ -4323,7 +4364,7 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_format, bool may_fai
 		std::scoped_lock lock {m_lock};
 		m_alias_insert = false;
 		ImageIds candidates;
-		if (arch_local_preparation_lookup_mode.load(std::memory_order_relaxed) != 0) {
+		if (kyty_local_preparation_lookup_mode.load(std::memory_order_relaxed) != 0) {
 			// Every exact match starts on the requested first page. Traversing
 			// that page preserves the original order (including the last match)
 			// without visiting and deduplicating the same owners on later pages.
@@ -4548,7 +4589,7 @@ bool TextureCache::IsTargetCurrent(ImageId id, const ImageInfo& requested, uint6
 			if (image != nullptr && SameBacking(image->info, requested, false)) last = owner;
 		};
 		ImagePageTable::PageRange pages {};
-		if (arch_local_preparation_lookup_mode.load(std::memory_order_relaxed) != 0 &&
+		if (kyty_local_preparation_lookup_mode.load(std::memory_order_relaxed) != 0 &&
 		    ImagePageTable::TryGetPageRange(requested.data.address, requested.data.size, pages)) {
 			if (const auto* owners = m_image_page_table.Find(pages.first)) owners->ForEach(same);
 		} else {
@@ -4565,7 +4606,7 @@ bool TextureCache::TryReuseSampledImage(ImageId id, const ImageDesc& desc, uint6
 	const auto current = m_resolution_epoch.load(std::memory_order_relaxed);
 	const bool epoch_holds =
 	    epoch == current ||
-	    (arch_local_texture_resolve_pages_mode.load(std::memory_order_relaxed) != 0 && epoch != 0 &&
+	    (kyty_local_texture_resolve_pages_mode.load(std::memory_order_relaxed) != 0 && epoch != 0 &&
 	     !RegistrationsSince(desc.info.data.address, desc.info.data.size, epoch));
 	if (m_scheduler.Current().IsInvalid() || epoch == 0 || !epoch_holds ||
 	    desc.type != BindingType::Texture || desc.info.data.Empty() || desc.info.IsDepth() ||
@@ -4653,7 +4694,7 @@ ImageId TextureCache::FindImageFromRange(uint64_t address, uint64_t size, bool e
 	if (SpecVirtualOverlap(address, size))
 		return Spec::Refuse("worker: a no-image target's memory"), ImageId {};
 	std::scoped_lock lock {m_lock};
-	if (arch_local_image_granules_mode.load(std::memory_order_relaxed) == 2 && !MayHaveImages(address, 1)) {
+	if (kyty_local_image_granules_mode.load(std::memory_order_relaxed) == 2 && !MayHaveImages(address, 1)) {
 		return {};
 	}
 	// Only registered images starting at `address` qualify.
@@ -4718,7 +4759,7 @@ vk::ImageView TextureCache::FindTexture(ImageId id, const ImageDesc& desc) {
 			EXIT("TextureCache: texture requires rediscovery before final acquisition\n");
 		}
 	}
-	// (ARCH_SAMPLE_PENDING_HTILE_CLEAR: decided before the upload, a speculation's recorder refused before anything
+	// (KYTY_SAMPLE_PENDING_HTILE_CLEAR: decided before the upload, a speculation's recorder refused before anything
 	// changed; applied after the upload, which it overrides.)
 	const auto htile = desc.type == BindingType::Texture && !image.info.data.Empty() && SampleHtileClearOn()
 	                       ? HtileSampleClearLocked(image, desc)
@@ -4747,6 +4788,15 @@ vk::ImageView TextureCache::FindTexture(ImageId id, const ImageDesc& desc) {
 		default: EXIT("TextureCache: invalid texture binding\n");
 	}
 	const auto view = image.FindView(desc.view_info);
+	if (image.button_icon_id >= 0) {
+		const int pm = ReglagesVif::g_prompt_mode.load(std::memory_order_relaxed);
+		IconesBoutons::SetMode(pm);
+		if (pm != 0) {
+			if (const auto alt = IconesBoutons::GetView(m_graphics, m_scheduler, image.button_icon_id)) {
+				return alt;
+			}
+		}
+	}
 	NameImageBinding(m_graphics, image, view, desc.type, desc.view_info);
 	return view;
 }
@@ -4811,6 +4861,15 @@ vk::ImageView TextureCache::FindRenderTarget(ImageId id, const ImageDesc& desc) 
 	CommitGpuWrite(image);
 	TrackImageDownload(id, image);
 	const auto view = image.FindView(desc.view_info);
+	if (image.button_icon_id >= 0) {
+		const int pm = ReglagesVif::g_prompt_mode.load(std::memory_order_relaxed);
+		IconesBoutons::SetMode(pm);
+		if (pm != 0) {
+			if (const auto alt = IconesBoutons::GetView(m_graphics, m_scheduler, image.button_icon_id)) {
+				return alt;
+			}
+		}
+	}
 	NameImageBinding(m_graphics, image, view, desc.type, desc.view_info);
 	return view;
 }
@@ -4939,6 +4998,15 @@ vk::ImageView TextureCache::FindDepthTarget(ImageId id, const ImageDesc& desc) {
 		AssociateStencil(id, desc.info.stencil);
 	}
 	const auto view = image.FindView(desc.view_info);
+	if (image.button_icon_id >= 0) {
+		const int pm = ReglagesVif::g_prompt_mode.load(std::memory_order_relaxed);
+		IconesBoutons::SetMode(pm);
+		if (pm != 0) {
+			if (const auto alt = IconesBoutons::GetView(m_graphics, m_scheduler, image.button_icon_id)) {
+				return alt;
+			}
+		}
+	}
 	NameImageBinding(m_graphics, image, view, desc.type, desc.view_info);
 	return view;
 }
@@ -5104,7 +5172,7 @@ void TextureCache::InvalidateMemory(uint64_t address, uint64_t size) {
 		EXIT("TextureCache: invalid memory-invalidation range\n");
 	}
 	std::scoped_lock lock {m_lock};
-	// (ARCH_SLOW_LOG_MS: the time under the lock, which the render thread waits for.)
+	// (KYTY_SLOW_LOG_MS: the time under the lock, which the render thread waits for.)
 	SlowLog::Scope slow([&](double ms) {
 		std::printf("SLOW TextureCache::InvalidateMemory %.1f ms under its lock addr=0x%llx size=0x%llx\n", ms,
 		            static_cast<unsigned long long>(address), static_cast<unsigned long long>(size));
@@ -5268,7 +5336,7 @@ bool BufferCache::SynchronizeBufferFromImage(Buffer& buffer, uint64_t vaddr, uin
 		}
 	}
 	InvalidateCopyFeedback(image.info.data.address, copy_size);
-	m_table_verify.Changed(image.info.data.address, copy_size); // (ARCH_TABLE_UPLOAD=2: the image's bytes copied in)
+	m_table_verify.Changed(image.info.data.address, copy_size); // (KYTY_TABLE_UPLOAD=2: the image's bytes copied in)
 	NoteGpuWrite(image.info.data.address, copy_size);
 	m_texture_cache.DownloadImageData(image, buffer, buf_offset, copy_size, std::move(plan));
 	return true;
@@ -5384,11 +5452,11 @@ std::unique_ptr<Buffer> TextureCache::StageOffloadDownloads(std::vector<std::pai
 	return scratch;
 }
 
-// ARCH_TEXTURE_OFFLOAD(_PROBE) (texture-offload.h): every 120 flips, a sampled-only texture image clean at two scans in
+// KYTY_TEXTURE_OFFLOAD(_PROBE) (texture-offload.h): every 120 flips, a sampled-only texture image clean at two scans in
 // a row (GPU work never wrote it, no CPU write since its upload, tracked whole) has its whole pages probed, or dropped
 // once a download of it gave its guest bytes back exactly (checked here first, 16 MiB of images a scan by default).
 void TextureCache::OffloadScan(uint64_t tick) {
-#if ARCH_TEXTURE_OFFLOAD_SUPPORTED
+#if KYTY_TEXTURE_OFFLOAD_SUPPORTED
 	const bool offload = TextureOffload::GetMode() == TextureOffload::Mode::Offload;
 	TextureOffload::Drain();
 	TextureOffload::Report(false);
@@ -5409,7 +5477,7 @@ void TextureCache::OffloadScan(uint64_t tick) {
 		m_scheduler.Flush();
 	}
 	if (tick % 120 != 0) return;
-#if ARCH_FILE_OFFLOAD_SUPPORTED
+#if KYTY_FILE_OFFLOAD_SUPPORTED
 	if (FileOffload::Enabled()) OffloadFiles();
 #endif
 	if (!TextureOffload::Enabled()) return;
@@ -5420,10 +5488,10 @@ void TextureCache::OffloadScan(uint64_t tick) {
 	const auto since = [](Clock::time_point from) { return std::chrono::duration<double, std::milli>(Clock::now() - from).count(); };
 	constexpr uint64_t MinSize     = uint64_t {256} << 10u;
 	constexpr uint64_t MaxSize     = uint64_t {512} << 20u;
-	// (ARCH_TEXTURE_OFFLOAD_CHECK_MB, default 16: the images a scan checks. Their downloads go with the frame's GPU work: 128
+	// (KYTY_TEXTURE_OFFLOAD_CHECK_MB, default 16: the images a scan checks. Their downloads go with the frame's GPU work: 128
 	// MiB a scan made walk frames of 30-55 ms every 2 s, the game waiting for its GPU work behind them.)
 	static const uint64_t CheckBudget = [] {
-		const char* value = std::getenv("ARCH_TEXTURE_OFFLOAD_CHECK_MB");
+		const char* value = std::getenv("KYTY_TEXTURE_OFFLOAD_CHECK_MB");
 		return (value != nullptr && value[0] != '\0' ? std::strtoull(value, nullptr, 10) : uint64_t {16}) << 20u;
 	}();
 	const auto         pages_of    = [](const Image& image) {
@@ -5535,10 +5603,10 @@ void TextureCache::OffloadScan(uint64_t tick) {
 	// they hold their bytes, and a restore meanwhile has nothing to wait for.
 	if (!discards.empty()) {
 		OffloadWorker::Post([discards = std::move(discards)] {
-			// (Windows, ARCH_TEXTURE_OFFLOAD_TRIM=0: the guest view's pages left to Windows. Linux:
+			// (Windows, KYTY_TEXTURE_OFFLOAD_TRIM=0: the guest view's pages left to Windows. Linux:
 			// the hole freed them.)
 			static const bool trim = [] {
-				const char* value = std::getenv("ARCH_TEXTURE_OFFLOAD_TRIM");
+				const char* value = std::getenv("KYTY_TEXTURE_OFFLOAD_TRIM");
 				return value == nullptr || value[0] != '0';
 			}();
 			for (const auto& [begin, size]: discards)
@@ -5625,7 +5693,7 @@ void TextureCache::OffloadScan(uint64_t tick) {
 #endif
 }
 
-#if ARCH_FILE_OFFLOAD_SUPPORTED
+#if KYTY_FILE_OFFLOAD_SUPPORTED
 // The offload worker's compares of a scan's file ranges (CheckFileRange) 8 MiB at a time, each
 // batch posting the next: an image's asynchronous restore posted meanwhile, which threads wait for,
 // runs between two batches, not after a whole scan's (up to 256 MiB of reads and compares).
@@ -5644,28 +5712,28 @@ static void PostFileChecks(std::shared_ptr<std::vector<std::pair<uint64_t, uint6
 }
 #endif
 
-// ARCH_FILE_OFFLOAD (file-offload.h; from OffloadScan, every 120 flips): pieces of APR reads that
+// KYTY_FILE_OFFLOAD (file-offload.h; from OffloadScan, every 120 flips): pieces of APR reads that
 // no read replaced for 10 s are taken (the page manager's hold on the guest view, no access in the
 // backing view: each touch faults from now on) and compared with their files by the offload
-// worker, which drops the equal ones (ARCH_FILE_OFFLOAD=1).
+// worker, which drops the equal ones (KYTY_FILE_OFFLOAD=1).
 void TextureCache::OffloadFiles() {
-#if ARCH_FILE_OFFLOAD_SUPPORTED
+#if KYTY_FILE_OFFLOAD_SUPPORTED
 	static const auto age = [] {
-		const char* value = std::getenv("ARCH_FILE_OFFLOAD_AGE");
+		const char* value = std::getenv("KYTY_FILE_OFFLOAD_AGE");
 		return std::chrono::seconds(
 		    value != nullptr && value[0] != '\0' ? std::strtoull(value, nullptr, 10) : 10);
 	}();
-	// (ARCH_FILE_OFFLOAD_SCAN_MB, default 256: the bytes a scan takes;
-	// ARCH_FILE_OFFLOAD_SCAN_RANGES, default 256: the ranges, each a hold and protection changes on
+	// (KYTY_FILE_OFFLOAD_SCAN_MB, default 256: the bytes a scan takes;
+	// KYTY_FILE_OFFLOAD_SCAN_RANGES, default 256: the ranges, each a hold and protection changes on
 	// this thread.)
 	static const uint64_t budget = [] {
-		const char* value = std::getenv("ARCH_FILE_OFFLOAD_SCAN_MB");
+		const char* value = std::getenv("KYTY_FILE_OFFLOAD_SCAN_MB");
 		return (value != nullptr && value[0] != '\0' ? std::strtoull(value, nullptr, 10)
 		                                             : uint64_t {256})
 		       << 20u;
 	}();
 	static const size_t count = [] {
-		const char* value = std::getenv("ARCH_FILE_OFFLOAD_SCAN_RANGES");
+		const char* value = std::getenv("KYTY_FILE_OFFLOAD_SCAN_RANGES");
 		return static_cast<size_t>(
 		    value != nullptr && value[0] != '\0' ? std::strtoull(value, nullptr, 10) : 256);
 	}();
@@ -5725,10 +5793,10 @@ void TextureCache::OffloadFiles() {
 // Render thread (a speculation's recorder refuses): the discarded ranges over [vaddr, vaddr + size) downloaded back from their images in one submission,
 // the render thread waiting for it; their read watchers then go.
 void TextureCache::RestoreOffloaded(uint64_t vaddr, uint64_t size, uint8_t touch_value, bool async) {
-#if ARCH_TEXTURE_OFFLOAD_SUPPORTED
+#if KYTY_TEXTURE_OFFLOAD_SUPPORTED
 	if (CommandScheduler::ThreadRecorder() != nullptr) throw CommandScheduler::RecorderRefusal {"texture offload restore"};
 	const auto touch  = static_cast<TextureOffload::Touch>(touch_value);
-#if ARCH_FILE_OFFLOAD_SUPPORTED
+#if KYTY_FILE_OFFLOAD_SUPPORTED
 	// (Dropped file bytes there: read back from their files first, on this thread. Not for an image
 	// gone: nothing reads them.)
 	if (touch != TextureOffload::Touch::Count && touch != TextureOffload::Touch::ImageGone)
@@ -5920,7 +5988,7 @@ void TextureCache::InvalidateMemoryFromGPU(uint64_t address, uint64_t size, cons
 			}
 			continue;
 		}
-		static const bool log_uploads = std::getenv("ARCH_UPLOAD_LOG") != nullptr;
+		static const bool log_uploads = std::getenv("KYTY_UPLOAD_LOG") != nullptr;
 		if (log_uploads && !image.IsBufferModified()) {
 			std::printf("[tsc %llu] BUFFER-WRITE %s write=0x%llx+0x%llx image=0x%llx+0x%llx fmt=%u %ux%u shader=0x%llx\n",
 			            static_cast<unsigned long long>(__rdtsc()), source,
@@ -6041,7 +6109,7 @@ namespace {
 
 } // namespace
 
-// ARCH_WRITE_WINDOW_IMAGES (live write_window_images; -1, the default: on under ARCH_SPECULATE=4; 1 on, 0 off). A buffer the CPU
+// KYTY_WRITE_WINDOW_IMAGES (live write_window_images; -1, the default: on under KYTY_SPECULATE=4; 1 on, 0 off). A buffer the CPU
 // rewrites every frame under a large image's released granule (the shadow-map pool's free layers stay released until a
 // binding covers them, RefreshDepthLayers) faulted one page at a time every frame: any image over the window refused it
 // (~1 boot in 6: 150-380 write faults a frame, ~1 ms). An image lets the window through when a write into it would take it
@@ -6051,7 +6119,7 @@ namespace {
 bool TextureCache::WriteWindowPassesImages(const ImageIds& images, uint64_t begin, uint64_t size) const {
 	static auto& on    = LiveSwitch::Find("write_window_images", -1);
 	const int64_t mode = on.load(std::memory_order_relaxed);
-	if (mode == 0 || (mode < 0 && ::arch_local_speculate_mode.load(std::memory_order_relaxed) != 4)) {
+	if (mode == 0 || (mode < 0 && ::kyty_local_speculate_mode.load(std::memory_order_relaxed) != 4)) {
 		return false;
 	}
 	const auto end = begin + size;
@@ -6107,7 +6175,7 @@ bool BufferCache::TryInvalidateCpuWriteWindow(uint64_t fault, uint64_t begin, ui
 	// Registration takes the image lock and then this region lock, so handing the image
 	// lock over once the region lock is held keeps the check and the state change atomic
 	// for it, while the page protection change no longer blocks image lookups.
-	const bool handoff = arch_local_write_window_handoff_mode.load(std::memory_order_relaxed) != 0;
+	const bool handoff = kyty_local_write_window_handoff_mode.load(std::memory_order_relaxed) != 0;
 	return m_memory_tracker.TryInvalidateCpuWriteWindow(fault, begin, size, handoff ? &lock : nullptr);
 }
 
@@ -6146,11 +6214,11 @@ bool TextureCache::IsRegionImageBacked(uint64_t address, uint64_t size) {
 
 namespace {
 
-// ARCH_SLOW_LOG_MS: a large image a CPU write or a map made dirty whole, or a partial unmap deleted, and why it took no
+// KYTY_SLOW_LOG_MS: a large image a CPU write or a map made dirty whole, or a partial unmap deleted, and why it took no
 // partial dirty state (TextureCache::TryInvalidatePartial).
 void LogFullDirty(const char* why, const Image& image, uint64_t address, uint64_t size, bool candidate) {
 	if (SlowLog::Threshold() <= 0.0 || image.info.data.size < PartialDirtyMinSize || !image.IsTracked() ||
-	    arch_local_partial_image_dirty_mode.load(std::memory_order_relaxed) == 0) {
+	    kyty_local_partial_image_dirty_mode.load(std::memory_order_relaxed) == 0) {
 		return;
 	}
 	const auto& info = image.info;
@@ -6226,7 +6294,7 @@ bool TextureCache::IsMetaCleared(uint64_t address, uint32_t slice, uint32_t* fil
 	if (!Weave::OffGpuThread()) lock.emplace(m_lock);
 	else if (!LockToAsk(ask)) return true; // (a weave worker's: one may be pending)
 	const auto found = m_surface_metas.find(address);
-	// ARCH_SPEC_PREDICT_DCC (live spec_predict_dcc): a surface DCC fills clear (every frame, in the game) is read by a
+	// KYTY_SPEC_PREDICT_DCC (live spec_predict_dcc): a surface DCC fills clear (every frame, in the game) is read by a
 	// speculation as cleared when it finds it not: a fill in work not committed yet, of its command buffer or an earlier
 	// one it is not chained to, may clear it before its commit ("commit: a surface cleared"). The draw that would consume
 	// the clear becomes a hole (the normal path decides at commit); a not-cleared answer would be checked at commit
@@ -6320,8 +6388,8 @@ bool TextureCache::TrackDccFill(uint64_t address, uint64_t size, uint32_t fill_v
 		found->second.fill_value = fill_value;
 		found->second.fill_size  = size;
 		found->second.fill_known = true;
-		// (Mode 4's predictions read it: ARCH_SPECULATE unset keeps nothing.)
-		if (dcc_clear_mask != 0 && ::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4) m_dcc_filled.insert(address);
+		// (Mode 4's predictions read it: KYTY_SPECULATE unset keeps nothing.)
+		if (dcc_clear_mask != 0 && ::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4) m_dcc_filled.insert(address);
 		return dcc_clear_mask != 0;
 	}
 	return false;
@@ -6367,7 +6435,7 @@ bool TextureCache::TouchMeta(uint64_t address, uint32_t slice, bool is_clear) {
 	    slice >= 32) {
 		return false;
 	}
-	found->second.sample_depth_done &= ~(1u << slice); // (ARCH_SAMPLE_PENDING_HTILE_CLEAR: a new clear, or consumed)
+	found->second.sample_depth_done &= ~(1u << slice); // (KYTY_SAMPLE_PENDING_HTILE_CLEAR: a new clear, or consumed)
 	if (is_clear) {
 		found->second.clear_mask |= 1u << slice;
 		MoveMeta(address);
@@ -6574,7 +6642,7 @@ void TextureCache::RunGarbageCollector() {
 		return true;
 	});
 	RetireStaleImages(tick);
-	// (ARCH_BLOCK_CLASS_OVERLAP_REPLACE: past its first 32 lines, the replacements since the last, every 60 flips.)
+	// (KYTY_BLOCK_CLASS_OVERLAP_REPLACE: past its first 32 lines, the replacements since the last, every 60 flips.)
 	if (m_block_class_replaced != m_block_class_logged && tick >= m_block_class_tick + 60) {
 		std::printf("Texture cache: %llu images of the other block class replaced since the last line (%llu in all)\n",
 		            static_cast<unsigned long long>(m_block_class_replaced - m_block_class_logged),
@@ -6590,12 +6658,12 @@ void TextureCache::RunGarbageCollector() {
 	if (m_graphics.CanReportMemoryUsage()) {
 		// The budget Windows gives now, not the one at start-up: another program's video memory lowers it (a Discord
 		// stream: 15.2 -> 13.9 GB on a 16 GB GPU), and past it Windows moves the game's memory out of video memory
-		// (60 -> 20-30 fps). Its lowest of the last 30 s (ArchGcLiveBudgetValue), less GetTotalMemoryBudget's headroom
+		// (60 -> 20-30 fps). Its lowest of the last 30 s (KytyGcLiveBudgetValue), less GetTotalMemoryBudget's headroom
 		// as at start-up. Below 12 GiB of budget it only lowers the start-up trigger (issue #276: an 8 GB RX 6650 XT's
 		// budget went from 7378 to ~5570 MiB in the world; the collector, still at 6455, let the use stay up to 1.2 GiB
 		// over it once frame generation took its share, and frames waited on the memory Windows had moved out).
 		static uint64_t logged  = 0;
-		const uint64_t  live    = ArchGcLiveBudgetValue(m_graphics);
+		const uint64_t  live    = KytyGcLiveBudgetValue(m_graphics);
 		const uint64_t  trigger = m_graphics.small_video_memory ? std::min(live, m_start_trigger_gc_memory) : live;
 		if ((trigger > logged ? trigger - logged : logged - trigger) >= (uint64_t {256} << 20u)) {
 			logged = trigger;
@@ -6632,11 +6700,55 @@ void TextureCache::RunGarbageCollector() {
 	const uint64_t   stale_tick   = m_tick_clock.Before(tick, StaleTime);
 	// For StaleTime after the GPU could not make an image (InsertImage), images unused for FailedRetryTicks go too:
 	// the superseded ones whose memory it needs (issue #49: a 16 GB GPU full of texture-pool images).
-	const bool     failing = m_failed_tick != 0 && m_failed_tick > stale_tick;
-	const uint64_t below   = failing ? tick - std::min(tick, FailedRetryTicks)
-	                                 : std::min(stale_tick, tick - std::min(tick, MinIdleTicks));
+	// [vieilles-tailles] (Fate, 23/12 20h26 : 5 a 7 images par seconde apres plusieurs preregles) Les images de rendu des tailles
+	// precedentes restaient : 15,9 Gio pour 15,2, et Windows sort alors le jeu de la memoire video. Apres un changement de taille,
+	// celles-la seulement partent, quelques-unes par image ; memoire vraiment depassee : comme apres un refus du GPU.
+	static uint32_t tailles_vues = 0;
+	static uint64_t menage_fin = 0, rendues = 0, dites = 0;
+	if (const auto t = ReglagesVif::g_tailles.load(std::memory_order_relaxed); t != tailles_vues) {
+		if (tailles_vues != 0) menage_fin = tick + 90; // ~1.5 s pour liberer les anciennes cibles de resolution 3D sans boucle GC
+		tailles_vues = t;
+	}
+	if (rendues != dites && tick % 120 == 0) {
+		dites = rendues;
+		std::fprintf(stderr, "[vieilles-tailles] %llu images rendues, memoire video %llu Mio (limite %llu)\n", static_cast<unsigned long long>(rendues),
+		             static_cast<unsigned long long>(m_total_used_memory >> 20u), static_cast<unsigned long long>(m_trigger_gc_memory >> 20u));
+	}
+	const bool deborde = m_total_used_memory > m_trigger_gc_memory + (uint64_t {512} << 20u);
+	const bool menage  = !deborde && tick < menage_fin && m_total_used_memory < m_trigger_gc_memory;
+	const bool failing = deborde || tick < menage_fin || (m_failed_tick != 0 && m_failed_tick > stale_tick);
+	const uint64_t below = failing ? tick - std::min(tick, FailedRetryTicks)
+	                               : std::min(stale_tick, tick - std::min(tick, MinIdleTicks));
 	// Less the room game buffers in use that got system memory need back (BufferCache::MoveSpilledBufferBack).
-	const uint64_t collect_above = m_trigger_gc_memory - std::min(m_trigger_gc_memory, m_buffer_cache.SpilledRoom());
+	// [f1-direct] (24/12) Publie la VRAM active reelle (allocations VMA + pilote hors VMA, sans les blocs VMA vides) pour la jauge F1.
+	if (menage && tick + 1 == menage_fin) m_graphics.TrimImagePool();
+	if ((tick & 15u) == 0) {
+		uint64_t active_vram = m_total_used_memory;
+		if (m_graphics.allocator != nullptr) {
+			VmaBudget budgets[VK_MAX_MEMORY_HEAPS] {};
+			vmaGetHeapBudgets(m_graphics.allocator, budgets);
+			const bool discrete =
+			    m_graphics.physical_device_properties.deviceType == vk::PhysicalDeviceType::eDiscreteGpu;
+			uint64_t alloc_bytes = 0, block_bytes = 0, os_usage = 0;
+			for (uint32_t heap = 0; heap < m_graphics.physical_device_memory_properties.memoryHeapCount; ++heap) {
+				const bool device_local = static_cast<bool>(
+				    m_graphics.physical_device_memory_properties.memoryHeaps[heap].flags &
+				    vk::MemoryHeapFlagBits::eDeviceLocal);
+				if (!discrete || device_local) {
+					alloc_bytes += budgets[heap].statistics.allocationBytes;
+					block_bytes += budgets[heap].statistics.blockBytes;
+					os_usage    += budgets[heap].usage;
+				}
+			}
+			const uint64_t os_adj       = os_usage - std::min(os_usage, m_graphics.simulation_ballast_bytes);
+			const uint64_t driver_bytes = os_adj > block_bytes ? os_adj - block_bytes : 0;
+			active_vram                 = alloc_bytes + driver_bytes;
+		}
+		ReglagesVif::PublierVram(active_vram, m_trigger_gc_memory);
+	}
+	// [vieilles-tailles] (24/12) Apres un changement de resolution / DLSS / FSR / FG / qualite, vider immediatement les anciennes
+	// cibles inutilisees ; hors menage, garder le vrai seuil m_trigger_gc_memory sans marge artificielle (qui faisait boucle GC/re-upload).
+	const uint64_t collect_above = menage ? uint64_t {0} : (m_trigger_gc_memory - std::min(m_trigger_gc_memory, m_buffer_cache.SpilledRoom()));
 	if (m_total_used_memory < collect_above || below == 0) {
 		return;
 	}
@@ -6653,13 +6765,14 @@ void TextureCache::RunGarbageCollector() {
 	candidates.reserve(MaxDeletions);
 	m_lru_cache.ForEachItemBelow(below, [&](ImageId id) {
 		const auto* owner = m_slot_images.try_get(id);
+		if (menage && owner != nullptr && !owner->IsGpuModified()) return false; // (les textures du jeu restent : seul le streamer natif texturePoolSizeMiBs les gere)
 		if (owner == nullptr || !owner->registered || owner->depth_id ||
 		    (owner->IsGpuModified() && owner->info.IsTiled() && SafeToDownload(*owner) &&
 		     !(failing && owner->info.data.size <= download_max))) {
 			return false;
 		}
 		candidates.push_back(id);
-		return candidates.size() == MaxDeletions;
+		return candidates.size() == (menage ? size_t {6} : MaxDeletions);
 	});
 	for (const auto id: candidates) {
 		auto owner = m_slot_images.try_get(id);
@@ -6685,6 +6798,7 @@ void TextureCache::RunGarbageCollector() {
 		}
 		DeleteImage(id);
 		LiveCounters::Add(LiveCounters::GcImageDeletes);
+		if (failing) ++rendues;
 	}
 }
 
@@ -6698,5 +6812,8 @@ void TextureCache::ProcessDownloadImages() {
 	}
 	m_download_images.clear();
 }
+
+thread_local TextureCache::VirtualRanges          TextureCache::t_virtual_ranges;
+thread_local std::vector<TextureCache::AdoptPick> TextureCache::t_adopt_picks;
 
 } // namespace Libs::Graphics

@@ -1,15 +1,15 @@
 // The static shader and pipeline precompile, a program of its own (tools/local/static-precompile):
 //
-//   arch_shader_precompile --game <dir> --seeds <file> [--shard <i>/<n>] [--threads <n>]
+//   kyty_shader_precompile --game <dir> --seeds <file> [--shard <i>/<n>] [--threads <n>]
 //                          [--out <file> | --static-inputs] [--timings <file>] [--no-pipelines] [--dry-run]
 //                          [--plan <file>] [--native-variants [--native-guesses]]
-//   arch_shader_precompile --game <dir> --merge [--prune] [--keep-shards] [--stamp]
-//   arch_shader_precompile --game <dir> --seeds <file> --status
-//   arch_shader_precompile --game <dir> --make-seeds <file> [--states <pass-states.json>]
+//   kyty_shader_precompile --game <dir> --merge [--prune] [--keep-shards] [--stamp]
+//   kyty_shader_precompile --game <dir> --seeds <file> --status
+//   kyty_shader_precompile --game <dir> --make-seeds <file> [--states <pass-states.json>]
 //                          [--stages cs,gfx] [--limit <n>]
-//   arch_shader_precompile --game <dir> --param <file>
-//   arch_shader_precompile --game <dir> --seeds <file> --make-hints <file> --recorded <file> [--recorded <file>...]
-//   arch_shader_precompile --game <dir> --seeds <file> --apply-hints <file> --out <file>
+//   kyty_shader_precompile --game <dir> --param <file>
+//   kyty_shader_precompile --game <dir> --seeds <file> --make-hints <file> --recorded <file> [--recorded <file>...]
+//   kyty_shader_precompile --game <dir> --seeds <file> --apply-hints <file> --out <file>
 //
 // The game <dir> can also be the game packed into a ZArchive (a .zar file, read without extracting it); --param
 // copies its sce_sys/param.json to <file> (the scripts read the title and version of a .zar so).
@@ -147,17 +147,17 @@ static LONG WINAPI ReportCrash(EXCEPTION_POINTERS* pointers) {
 #endif
 
 static int Usage() {
-	std::fprintf(stderr, "usage: arch_shader_precompile --game <dir> --seeds <file> [--shard <i>/<n>] "
+	std::fprintf(stderr, "usage: kyty_shader_precompile --game <dir> --seeds <file> [--shard <i>/<n>] "
 	                     "[--threads <n>] [--out <file> | --static-inputs] [--timings <file>] [--no-pipelines] "
 	                     "[--dry-run] [--plan <file>] [--native-variants [--native-guesses]]\n"
-	                     "       arch_shader_precompile --game <dir> --merge [--prune] [--keep-shards] [--stamp]\n"
-	                     "       arch_shader_precompile --game <dir> --seeds <file> --status\n"
-	                     "       arch_shader_precompile --game <dir> --make-seeds <file> [--states <pass-states.json>] "
+	                     "       kyty_shader_precompile --game <dir> --merge [--prune] [--keep-shards] [--stamp]\n"
+	                     "       kyty_shader_precompile --game <dir> --seeds <file> --status\n"
+	                     "       kyty_shader_precompile --game <dir> --make-seeds <file> [--states <pass-states.json>] "
 	                     "[--stages cs,gfx] [--limit <n>]\n"
-	                     "       arch_shader_precompile --game <dir> --param <file>\n"
-	                     "       arch_shader_precompile --game <dir> --seeds <file> --make-hints <file> --recorded <file> "
+	                     "       kyty_shader_precompile --game <dir> --param <file>\n"
+	                     "       kyty_shader_precompile --game <dir> --seeds <file> --make-hints <file> --recorded <file> "
 	                     "[--recorded <file>...]\n"
-	                     "       arch_shader_precompile --game <dir> --seeds <file> --apply-hints <file> --out <file>\n"
+	                     "       kyty_shader_precompile --game <dir> --seeds <file> --apply-hints <file> --out <file>\n"
 	                     "(<dir>: the game folder, or the game packed into a ZArchive: a .zar file)\n");
 	return 2;
 }
@@ -165,8 +165,8 @@ static int Usage() {
 int main(int argc, char* argv[]) {
 #if defined(_WIN32)
 	SetUnhandledExceptionFilter(ReportCrash);
-	// ARCH_TEST_PRECOMPILE_CRASH=1 (a test of that report): an access violation at once.
-	if (const char* test = std::getenv("ARCH_TEST_PRECOMPILE_CRASH"); test != nullptr && test[0] == '1') {
+	// KYTY_TEST_PRECOMPILE_CRASH=1 (a test of that report): an access violation at once.
+	if (const char* test = std::getenv("KYTY_TEST_PRECOMPILE_CRASH"); test != nullptr && test[0] == '1') {
 		volatile int* volatile nowhere = nullptr;
 		*nowhere                       = 1;
 	}

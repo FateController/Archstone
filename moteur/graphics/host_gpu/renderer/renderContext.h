@@ -22,7 +22,7 @@ class VideoOutDriver;
 }
 
 extern "C" {
-extern volatile std::atomic_uint32_t arch_local_speculate_mode; // ARCH_SPECULATE (graphics/guest_gpu/speculation.cpp)
+extern volatile std::atomic_uint32_t kyty_local_speculate_mode; // KYTY_SPECULATE (graphics/guest_gpu/speculation.cpp)
 }
 
 namespace Libs::Graphics {
@@ -39,7 +39,7 @@ class RenderMutex {
 public:
 	RenderMutex()  = default;
 	~RenderMutex() = default;
-	ARCH_CLASS_NO_COPY(RenderMutex);
+	KYTY_CLASS_NO_COPY(RenderMutex);
 
 	// The calling thread (the GPU thread) takes the owner's side from now on, until it resigns (outside any lock).
 	void BecomeOwner();
@@ -84,7 +84,7 @@ public:
 	// NOLINTNEXTLINE(google-runtime-references)
 	explicit RenderLockGuard(RenderMutex& mutex): m_mutex(mutex) { m_mutex.Lock(); }
 	~RenderLockGuard() { m_mutex.Unlock(); }
-	ARCH_CLASS_NO_COPY(RenderLockGuard);
+	KYTY_CLASS_NO_COPY(RenderLockGuard);
 
 private:
 	RenderMutex& m_mutex;
@@ -94,7 +94,7 @@ class RenderContext {
 public:
 	explicit RenderContext(GraphicContext& graphics);
 	~RenderContext();
-	ARCH_CLASS_NO_COPY(RenderContext);
+	KYTY_CLASS_NO_COPY(RenderContext);
 
 	[[nodiscard]] GraphicContext&           GetGraphics() const noexcept { return m_graphics; }
 	void                                    InitializeGpu(VideoOut::VideoOutDriver* video_out);
@@ -114,15 +114,15 @@ public:
 	GpuResourceManager& GetGpuResources() { return m_gpu_resources; }
 	BufferCache&        GetBufferCache() { return m_gpu_resources.GetBufferCache(); }
 	TextureCache&       GetTextureCache() { return m_gpu_resources.GetTextureCache(); }
-	// (ARCH_SPECULATE unset or 0: no thread's executors; the global is read first, so mode 0 reads no thread-local.)
+	// (KYTY_SPECULATE unset or 0: no thread's executors; the global is read first, so mode 0 reads no thread-local.)
 	RenderExecutor& GetRenderExecutor() {
-		return arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 && t_executors != nullptr ? *t_executors->draw
+		return kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 && t_executors != nullptr ? *t_executors->draw
 		                                                                                                 : m_render_executor;
 	}
 	// Dispatches use their own executor, so draws do not displace their
 	// per-operation scratch and texture resolutions.
 	RenderExecutor&     GetComputeRenderExecutor() {
-		return arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 && t_executors != nullptr
+		return kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 && t_executors != nullptr
 		           ? *t_executors->compute
 		           : m_compute_render_executor;
 	}

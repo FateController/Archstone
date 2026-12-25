@@ -42,7 +42,7 @@ public:
 	~SlotVector() {
 		for (uint32_t chunk = 0; chunk < MaxChunks; ++chunk) delete[] m_chunks[chunk].load(std::memory_order_relaxed);
 	}
-	ARCH_CLASS_NO_COPY(SlotVector);
+	KYTY_CLASS_NO_COPY(SlotVector);
 
 	[[nodiscard]] T& operator[](SlotId id) noexcept {
 		EXIT_IF(!is_allocated(id));

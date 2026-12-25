@@ -55,7 +55,7 @@ public:
 	BufferCache(GraphicContext& graphics, CommandScheduler& scheduler, PageManager& page_manager,
 	            TextureCache& texture_cache, GpuResourceManager* resources = nullptr);
 	~BufferCache();
-	ARCH_CLASS_NO_COPY(BufferCache);
+	KYTY_CLASS_NO_COPY(BufferCache);
 
 	void                   InvalidateMemory(uint64_t vaddr, uint64_t size);
 	// Before a host write of all of [vaddr, vaddr + size) (any thread): as InvalidateMemory, but the GPU-written bytes the
@@ -65,7 +65,7 @@ public:
 	void                   PrintSyncState();
 	// Live "buffers <path>": the cached buffers as a tab-separated table (on the GPU thread).
 	void                   WriteBufferReport(const char* path);
-	// The staging ring's size (ARCH_STAGING_MB).
+	// The staging ring's size (KYTY_STAGING_MB).
 	[[nodiscard]] uint64_t StagingSize() const { return m_staging_buffer.Size(); }
 	[[nodiscard]] bool TryInvalidateCpuWriteWindow(uint64_t fault, uint64_t begin, uint64_t size);
 	void                   ReadMemory(uint64_t vaddr, uint64_t size, bool is_write = false);
@@ -99,7 +99,7 @@ public:
 	// 0 none, 1 one does, 2 the log of the last 1,024 changes doesn't reach back. GPU thread, as every change is.
 	[[nodiscard]] uint32_t RegisteredOverSince(uint64_t epoch, uint64_t vaddr, uint64_t size) const;
 	void                   EnsureBufferContents(uint64_t vaddr, uint64_t size);
-	// ARCH_ARGS_UPLOAD (live args_upload, 1 with the weave): indirect draw arguments the GPU thread is about to read, a small
+	// KYTY_ARGS_UPLOAD (live args_upload, 1 with the weave): indirect draw arguments the GPU thread is about to read, a small
 	// range the guest wrote and no GPU work did, uploaded into their buffer first, as small CPU-written indices are.
 	void                   EnsureArgsContents(uint64_t vaddr, uint64_t size);
 	// As EnsureBufferContents, for a texel buffer: an image GPU work wrote over the range is copied in (SynchronizeBuffer).
@@ -144,7 +144,7 @@ public:
 	// again while the upload is unsubmitted).
 	[[nodiscard]] std::pair<Buffer*, uint64_t> ObtainBufferForImage(uint64_t vaddr, uint64_t size,
 	                                                               bool* refillable = nullptr);
-	// ARCH_ASYNC_REPROTECT: the write protection of the pages an image starts watching again (TextureCache's
+	// KYTY_ASYNC_REPROTECT: the write protection of the pages an image starts watching again (TextureCache's
 	// DeferredImageProtects sets the page manager's deferred write-protect sink to this list around TrackImage), applied
 	// by the upload worker ahead of an upload copy that reads those pages whole (the whole image: PushImageStagingCopies;
 	// parts of it: StageImagePieces), else before any other read of them (ApplyImageProtects, and what is left when the
@@ -177,7 +177,7 @@ public:
 	// A commit's copy bytes written by a guarded write (speculation.cpp, GuardedCopy): the regions' epochs move, as
 	// CopyGuestMemory's writes move them.
 	void NoteGuardedCopyWrite(uint64_t vaddr, uint64_t size);
-	// ARCH_SPEC_LABEL_KNOWN_WRITER (live spec_label_known_writer; on under ARCH_SPECULATE=4, 0 otherwise: mode-toggle.h;
+	// KYTY_SPEC_LABEL_KNOWN_WRITER (live spec_label_known_writer; on under KYTY_SPECULATE=4, 0 otherwise: mode-toggle.h;
 	// set, it acts in either mode; the GPU thread only): the GPU thread's own write of guest bytes into watched memory
 	// made through the backing view, its pages marked CPU-dirty with their write protection kept (CopyGuestMemory's
 	// form), in place of the write fault that released the watch (and the upload that armed it again). True: written,
@@ -188,12 +188,12 @@ public:
 	[[nodiscard]] bool WriteGuestKnownWriter(uint64_t vaddr, const void* data, uint64_t size, bool source_in_guest = false);
 	// Called after an identified small GPU copy; it never submits or publishes guest data.
 	void ScheduleCopyFeedback(uint64_t vaddr, uint64_t size);
-	// ARCH_EAGER_FEEDBACK (live eager_feedback, default off: fps flat in PR #300): GPU thread, the copy-feedback
+	// KYTY_EAGER_FEEDBACK (live eager_feedback, default off: fps flat in PR #300): GPU thread, the copy-feedback
 	// snapshots whose tick has completed are written back to guest memory now (TryGuestReadFromFeedback, as a fault's
 	// read would), before a guest read faults on them. `may_wait`: between guest packets, where a synchronous download
 	// may run (the verify's).
 	void WriteBackCompletedFeedback(bool may_wait);
-	// S299 (ARCH_SELF_SERVE): the GPU thread between packets, never inside a buffer lookup: the game threads' serves
+	// S299 (KYTY_SELF_SERVE): the GPU thread between packets, never inside a buffer lookup: the game threads' serves
 	// armed or not as live self_serve says (PageManager::SelfServeArm), and those made retired (DrainSelfServed).
 	// Off, and with nothing armed or posted, one load of the switch and one of the posted flag a packet.
 	void SelfServeBetweenPackets() {
@@ -201,7 +201,7 @@ public:
 		    m_self_served_any.load(std::memory_order_relaxed) || !m_self_served_marks.empty()) [[unlikely]]
 			SelfServeBetweenPacketsSlow();
 	}
-	// ARCH_RESULT_SNAPSHOTS (live result_snapshots, 2 with the weave; src/local/result-snapshots.h), GPU thread. At each flip:
+	// KYTY_RESULT_SNAPSHOTS (live result_snapshots, 2 with the weave; src/local/result-snapshots.h), GPU thread. At each flip:
 	// the switch read for the next frame (a `set` takes effect there), the frame counted.
 	void SnapshotFrame() {
 		if (m_snap_on || m_snap_switch->load(std::memory_order_relaxed) != 0) [[unlikely]] SnapshotFrameSlow();
@@ -214,7 +214,7 @@ public:
 	// GPU thread: retire a pending guest read before touching overlapping backing.
 	// With no range, drain before mapping changes, unknown BDA access, or shutdown.
 	// `gpu_write`: the range is about to be written by the GPU again; a read whose
-	// copy has not started may be detached instead of awaited (ARCH_READBACK_DETACH).
+	// copy has not started may be detached instead of awaited (KYTY_READBACK_DETACH).
 	void DrainGuestReadback(uint64_t address = 0, uint64_t size = UINT64_MAX,
 	                        bool gpu_read_only = false, bool gpu_write = false);
 	// Cache-index and exact dirty-range queries require GPU-thread serialization.
@@ -232,7 +232,7 @@ public:
 		return m_memory_tracker.IsRegionCpuModified(vaddr, size);
 	}
 	// A table draw's question whether its range is CPU-written (table-xpr.inc, RenderExecutor::TableRangeCpuDirty):
-	// IsRegionCpuDirty, and at ARCH_TABLE_UPLOAD=2 (the verify value, table-uploads.h) a small range over a page the rule
+	// IsRegionCpuDirty, and at KYTY_TABLE_UPLOAD=2 (the verify value, table-uploads.h) a small range over a page the rule
 	// uploaded too, compared first on the asking thread (TableVerifyRead): so it is read from today's copy. `touch` (a
 	// weave worker's): the live buffer that holds such a range, for its parcel's touched list. Other values: one relaxed
 	// load more when clean.
@@ -264,7 +264,7 @@ public:
 		uint64_t address = 0, size = 0, cpu_epoch = 0, registration_epoch = 0;
 	};
 	void SynchronizeRegionRequest(SyncRegionRequest& request);
-	// ARCH_HOT_CONSTANTS (live hot_constants, 1 with the weave; src/local/hot-constants.h), the GPU thread's BDA preparations.
+	// KYTY_HOT_CONSTANTS (live hot_constants, 1 with the weave; src/local/hot-constants.h), the GPU thread's BDA preparations.
 	// HotOpen: a bounded preparation's ranges (the faults on holes applied, their heads banned, the lifts owed written);
 	// true when its syncs leave holed pages dirty (value 1), HotClose after them. HotFull: an unbounded preparation's,
 	// before its syncs (the faults applied, regions with skipped pages given back, every hole lifted). At 0: one relaxed
@@ -283,7 +283,7 @@ public:
 		if (m_hot_mode == 0 && m_hot_switch->load(std::memory_order_relaxed) == 0) return;
 		HotFullSlow();
 	}
-	// ARCH_TABLE_UPLOAD (live table_upload, 1 with the weave; src/local/table-uploads.h): a table draw's new ring copy
+	// KYTY_TABLE_UPLOAD (live table_upload, 1 with the weave; src/local/table-uploads.h): a table draw's new ring copy
 	// of a small range the guest wrote, noted by the GPU thread (its own, and its workers' at their parcels' open).
 	// Off: one relaxed load. TableUploadOn: the switch as a worker reads it before noting a copy for the open.
 	[[nodiscard]] bool TableUploadOn() const noexcept { return m_table_upload_switch->load(std::memory_order_relaxed) != 0; }
@@ -303,7 +303,7 @@ public:
 		return false;
 	}
 	// spec_exact_reg_stop: as RegisteredSince, over the range's 16 KiB granules: a buffer registered or
-	// unregistered over the range itself since `epoch` (ARCH_SPECULATE=4 marks them; the render thread's, as the
+	// unregistered over the range itself since `epoch` (KYTY_SPECULATE=4 marks them; the render thread's, as the
 	// commit that asks). False also when nothing was marked (another mode).
 	[[nodiscard]] bool RegisteredSinceExact(uint64_t vaddr, uint64_t size, uint64_t epoch) const {
 		if (size == 0) return false;
@@ -336,7 +336,7 @@ public:
 	[[nodiscard]] bool DeferredProtectionPending(uint64_t vaddr) const {
 		return m_memory_tracker.DeferredProtectionPending(vaddr);
 	}
-	// ARCH_SPEC_BDA_CLEAN_SKIP: MemoryTracker::CleanRangeEpoch (GpuResourceManager::SynchronizeDirtyBdaRegions).
+	// KYTY_SPEC_BDA_CLEAN_SKIP: MemoryTracker::CleanRangeEpoch (GpuResourceManager::SynchronizeDirtyBdaRegions).
 	[[nodiscard]] uint64_t CleanRangeEpoch(uint64_t vaddr, uint64_t size) const {
 		return m_memory_tracker.CleanRangeEpoch(vaddr, size);
 	}
@@ -377,7 +377,7 @@ public:
 	// The buffers [vaddr, vaddr + size) holds whole go, after the guest unmapped it (GpuResourceManager::UnmapMemory); their
 	// bytes.
 	uint64_t DeleteUnmappedBuffers(uint64_t vaddr, uint64_t size);
-	// ARCH_TABLE_UPLOAD (table-uploads.h): a free's or an unmap's range forgotten by the rule, its pages, due ranges and
+	// KYTY_TABLE_UPLOAD (table-uploads.h): a free's or an unmap's range forgotten by the rule, its pages, due ranges and
 	// (value 2) shadows, whether or not a buffer is registered over it (DropFreedRange, GpuResourceManager's unmap, and
 	// DeleteUnmappedBuffers). The GPU thread's. Off: one load.
 	void TableUploadForget(uint64_t vaddr, uint64_t size) {
@@ -410,7 +410,7 @@ public:
 	[[nodiscard]] bool   FreedReadbackSubmitted() const;
 	[[nodiscard]] size_t FreedReadbackPendingCount() const { return m_freed_readbacks.size(); }
 	// GPU thread. That range's bytes written back where the GPU still owns their pages and wrote nothing since (and, with
-	// ARCH_FREED_READBACK_BYTE_GATE, only those still GPU-written themselves: not ones given to the CPU since), then its
+	// KYTY_FREED_READBACK_BYTE_GATE, only those still GPU-written themselves: not ones given to the CPU since), then its
 	// buffers let go as DropFreedRange's are (none where GPU-written bytes stayed in it: in use again); `let_go` adds the
 	// bytes of buffers let go. False when no pending range was ready.
 	bool ServiceFreedReadback(FreeBlocksQuery free_blocks, FreeBlockSplits* splits, uint64_t* let_go);
@@ -418,7 +418,7 @@ public:
 	// ranges read back at the free instead (no room in the ring), ranges serviced, ranges whose buffers stayed (GPU-written
 	// bytes left), bytes not written back (written by the GPU since, or given back to the CPU by a fault's readback), bytes
 	// written back, and bytes on pages the GPU owns again that the byte gate did not write back (CPU-owned since the free,
-	// ARCH_FREED_READBACK_BYTE_GATE; not in stale_bytes) or written back already by an older pending range over them.
+	// KYTY_FREED_READBACK_BYTE_GATE; not in stale_bytes) or written back already by an older pending range over them.
 	struct FreedReadbackCounts {
 		uint64_t pending = 0, pending_bytes = 0, at_free = 0, serviced = 0, kept = 0, stale_bytes = 0;
 		uint64_t written_bytes = 0, refused_bytes = 0, older_bytes = 0;
@@ -486,7 +486,7 @@ private:
 	// `entries` entries at least replaces the newest.
 	void WriteBdaEntries(uint64_t first, uint64_t count, const vk::DeviceAddress* entries);
 	void GrowBdaTable(uint64_t entries);
-	// ARCH_HOT_CONSTANTS: entries at scattered pages, `entries` (page, value) sorted by page with no page twice; each run
+	// KYTY_HOT_CONSTANTS: entries at scattered pages, `entries` (page, value) sorted by page with no page twice; each run
 	// of consecutive pages one region of one copy from the staging ring into each table, one barrier pair a table.
 	void WriteBdaScattered(std::span<const std::pair<uint64_t, vk::DeviceAddress>> entries);
 	// The entry a registration writes for the 16 KiB page: its owner's device address there, 0 where no buffer holds it.
@@ -499,7 +499,7 @@ private:
 	[[nodiscard]] BufferId CreateBuffer(uint64_t vaddr, uint64_t size);
 
 public:
-	// spec_buffer_ahead (under ARCH_SPECULATE=4 only; a V# range left pending is posted too): a speculation's thread
+	// spec_buffer_ahead (under KYTY_SPECULATE=4 only; a V# range left pending is posted too): a speculation's thread
 	// posts a range no buffer covers (PostAhead: once, at most 512 waiting); the
 	// GPU thread registers the posted ranges nothing overlaps (ServeAhead, at each commit).
 	void PostAhead(uint64_t vaddr, uint64_t size);
@@ -519,7 +519,7 @@ private:
 	void Unregister(BufferId id);
 	template <bool insert>
 	void ChangeRegister(BufferId id);
-	// ARCH_TABLE_UPLOAD's use probe: the registration epochs over a range moved with no buffer changed.
+	// KYTY_TABLE_UPLOAD's use probe: the registration epochs over a range moved with no buffer changed.
 	void StampRegistration(uint64_t address, uint64_t size);
 	void DeleteBuffer(BufferId id);
 	// Deleted buffers a speculation's packet may still read (Spec::PacketsPassed), destroyed once it passed.
@@ -528,7 +528,7 @@ private:
 	[[nodiscard]] bool SynchronizeBuffer(Buffer& buffer, uint64_t vaddr, uint64_t size,
 	                                     bool is_written, bool is_texel_buffer);
 	void UploadDirtyRanges(Buffer& buffer, uint64_t vaddr, uint64_t size, bool is_written);
-	// ARCH_HOT_CONSTANTS (hot-constants.h): the BDA syncs inside HotOpen's scope. SynchronizeBuffersInRange's,
+	// KYTY_HOT_CONSTANTS (hot-constants.h): the BDA syncs inside HotOpen's scope. SynchronizeBuffersInRange's,
 	// SynchronizeBuffer's (read-only, not texel) and UploadDirtyRanges' (read-only) twins, the upload leaving each region's
 	// hot pages dirty at value 1 (MemoryTracker::ForEachUploadRangeExcept) and noting what it uploads.
 	void SynchronizeBuffersInRangeHot(uint64_t vaddr, uint64_t size);
@@ -536,7 +536,7 @@ private:
 	void UploadDirtyRangesExcept(Buffer& buffer, uint64_t vaddr, uint64_t size);
 	[[nodiscard]] bool HotOpenSlow(std::span<const GuestRange> ranges);
 	void               HotFullSlow();
-	// The switch's value as the GPU thread acts on it (0 under ARCH_SPECULATE=4); a change applied first (leaving 1: the
+	// The switch's value as the GPU thread acts on it (0 under KYTY_SPECULATE=4); a change applied first (leaving 1: the
 	// regions with skipped pages given back; 0: the table emptied).
 	int64_t HotMode();
 	// A region's CPU epoch moved and the region marked for the BDA syncs (HotConstants: given back).
@@ -545,11 +545,11 @@ private:
 	void HotApply(bool flip);
 	void HotFrame(uint32_t tick); // (the collector, once a flip)
 	void HotReport();
-	// ARCH_TABLE_UPLOAD (table-uploads.h): the notes (outside any speculation, on the GPU thread), the flip's uploads (the
+	// KYTY_TABLE_UPLOAD (table-uploads.h): the notes (outside any speculation, on the GPU thread), the flip's uploads (the
 	// collector, once a flip), a free's or an unmap's pages forgotten, and the flip's checks of a due range.
 	void TableNoteCopySlow(uint64_t address, uint64_t size);
 	void TableUploadFrame(uint32_t tick);
-	// ARCH_TABLE_UPLOAD=2: a table draw's range over a marked page (TableRangeCpuDirty), its shadows compared on the
+	// KYTY_TABLE_UPLOAD=2: a table draw's range over a marked page (TableRangeCpuDirty), its shadows compared on the
 	// asking thread (`worker`: not the GPU thread); a range the rule uploaded, marked before the upload and kept after it;
 	// the counts the threads compared in, into the report (TableVerifyFold).
 	[[nodiscard]] bool TableVerifyRead(uint64_t address, uint64_t size, TableTouch* touch);
@@ -565,8 +565,8 @@ private:
 	TableUploads          m_table_uploads;
 	TableUploadVerify     m_table_verify; // (value 2)
 	std::atomic<int64_t>* m_table_upload_switch = nullptr; // (made in the constructor, as m_hot_switch)
-	int64_t               m_table_upload_mode   = 0;       // as the last flip read it (0 under ARCH_SPECULATE)
-	// ARCH_LIGHT_AHEAD (light-ahead.h; lightAhead.cpp): the level's baked lighting given its buffers when the game
+	int64_t               m_table_upload_mode   = 0;       // as the last flip read it (0 under KYTY_SPECULATE)
+	// KYTY_LIGHT_AHEAD (light-ahead.h; lightAhead.cpp): the level's baked lighting given its buffers when the game
 	// finishes loading it (the collector, once a flip; two loads while there is none), and those kept until their first use.
 	void LightAheadFrame(uint64_t tick);
 	void LightAheadFlip(uint64_t tick);
@@ -581,7 +581,7 @@ private:
 	void LightAheadReport(LightAhead::Table& light, uint64_t tick);
 	[[nodiscard]] bool                 LightAheadTaken(uint64_t begin, uint64_t end);
 	[[nodiscard]] LightAhead::Refusal  LightAheadCheck(uint64_t address, uint64_t size, uint64_t tick);
-	// ARCH_LIGHT_AHEAD=2: the buffers' bytes read back from the card and compared with the game's memory.
+	// KYTY_LIGHT_AHEAD=2: the buffers' bytes read back from the card and compared with the game's memory.
 	void               LightAheadAskAll(LightAhead::Table& light, uint64_t tick, bool on);
 	void               LightAheadAskAgain(LightAhead::Table& light, LightAhead::Run& run, uint64_t tick);
 	void               LightAheadCompareDone(LightAhead::Table& light, uint64_t tick);
@@ -594,7 +594,7 @@ private:
 	std::atomic<int64_t>*              m_light_ahead_switch = nullptr; // (made in the constructor, as m_hot_switch)
 	HotConstants          m_hot;
 	std::atomic<int64_t>* m_hot_switch = nullptr; // (made in the constructor, so a `set` reaches it from the start)
-	std::atomic<int64_t>* m_args_switch = nullptr; // ARCH_ARGS_UPLOAD (made in the constructor, as m_hot_switch)
+	std::atomic<int64_t>* m_args_switch = nullptr; // KYTY_ARGS_UPLOAD (made in the constructor, as m_hot_switch)
 	int64_t               m_hot_mode   = 0;
 	bool                  m_hot_scope  = false; // inside HotOpen's scope
 	[[nodiscard]] vk::Buffer UploadCopies(Buffer& buffer, std::span<vk::BufferCopy> copies,
@@ -626,14 +626,14 @@ private:
 	[[nodiscard]] bool TryReadCopyFeedback(Buffer& buffer, uint64_t vaddr, uint64_t size);
 	[[nodiscard]] bool TryGuestReadFromFeedback(uint64_t vaddr, uint64_t size, bool is_write);
 	std::unique_ptr<CopyFeedback> m_copy_feedback;
-	// S299 (ARCH_SELF_SERVE): m_copy_feedback once made, for a game thread's probe (SelfServeProbe).
+	// S299 (KYTY_SELF_SERVE): m_copy_feedback once made, for a game thread's probe (SelfServeProbe).
 	std::atomic<CopyFeedback*> m_copy_feedback_published {nullptr};
-	// S299 (ARCH_SELF_SERVE): a game thread's read served on its own thread (SelfServe; bufferCache.cpp), as planned
+	// S299 (KYTY_SELF_SERVE): a game thread's read served on its own thread (SelfServe; bufferCache.cpp), as planned
 	// there (SelfServePlan); value 2 compares the slot's bytes with what today's command leaves (SelfServeCompare).
 	struct SelfServePlan;
 	[[nodiscard]] bool SelfServe(uint64_t vaddr, uint64_t size, bool serve, SelfServePlan& plan);
 	void               SelfServeCompare(SelfServePlan& plan, bool plant);
-	// S299 (ARCH_SELF_SERVE, value 1): the serves made, posted under the region's lock, for the GPU thread to retire
+	// S299 (KYTY_SELF_SERVE, value 1): the serves made, posted under the region's lock, for the GPU thread to retire
 	// (DrainSelfServed): their bytes taken out of m_gpu_modified_ranges, then the reads marked for result snapshots
 	// (`marks` false: held for the next retire that marks, m_self_served_marks).
 	// - Until retired the ranges hold bytes of pages already given back. Code that takes "in the ranges" for "GPU-owned"
@@ -652,9 +652,9 @@ private:
 	std::vector<std::pair<uint64_t, uint64_t>>     m_self_served_marks; // (the GPU thread's)
 	void                                           DrainSelfServed(bool marks = true);
 	void                                           SelfServeBetweenPacketsSlow();
-	std::atomic<int64_t>*                          m_self_serve_switch = nullptr; // ARCH_SELF_SERVE (live self_serve)
+	std::atomic<int64_t>*                          m_self_serve_switch = nullptr; // KYTY_SELF_SERVE (live self_serve)
 	bool                                           m_self_serve_on     = false;   // (armed by the last packet's look)
-	// S299 (ARCH_SELF_SERVE) guard 1: per tracker region (4 MiB, hashed into SelfServeRegions counters), the write-backs
+	// S299 (KYTY_SELF_SERVE) guard 1: per tracker region (4 MiB, hashed into SelfServeRegions counters), the write-backs
 	// between their ownership check and their write (WriteBackGpuOwned, any thread; ServiceFreedReadback's). A game
 	// thread that gives pages back under the region's lock declines while its region's count isn't zero: a write-back
 	// that checked first and writes later would land GPU bytes over what the game writes once the pages are its own
@@ -684,7 +684,7 @@ private:
 		return sum;
 	}
 	struct WriteBackInFlight;
-	// ARCH_EAGER_FEEDBACK: the snapshots scheduled, in tick order.
+	// KYTY_EAGER_FEEDBACK: the snapshots scheduled, in tick order.
 	struct EagerFeedback {
 		size_t   slot;
 		uint64_t address, size, tick;
@@ -692,14 +692,14 @@ private:
 	std::deque<EagerFeedback> m_eager_feedback;
 	uint64_t                  m_eager_verify_count = 0;
 	[[nodiscard]] bool        VerifyEagerFeedback(const EagerFeedback& entry);
-	// ARCH_FEEDBACK_BATCH: the open buffer's copy-feedback snapshots, recorded together as it closes (FlushFeedbackBatch).
+	// KYTY_FEEDBACK_BATCH: the open buffer's copy-feedback snapshots, recorded together as it closes (FlushFeedbackBatch).
 	struct FeedbackCopy {
 		vk::Buffer source;
 		uint64_t   source_offset, destination_offset, size;
 	};
 	std::vector<FeedbackCopy> m_feedback_batch;
 	void                      FlushFeedbackBatch(CommandBuffer& command);
-	// ARCH_RESULT_SNAPSHOTS: the switches (made in the constructor, so a `set` reaches them from the start), the tables
+	// KYTY_RESULT_SNAPSHOTS: the switches (made in the constructor, so a `set` reaches them from the start), the tables
 	// and ring (made at the first non-zero value, kept after), and the state the hooks test (plain members, GPU thread).
 	std::atomic<int64_t>*            m_snap_switch = nullptr;
 	std::atomic<int64_t>*            m_snap_verify = nullptr;
@@ -793,7 +793,7 @@ private:
 	std::array<WriteMemo, 4096> m_write_memo {};
 	MemoryTracker                                     m_memory_tracker;
 	StreamBuffer                                      m_staging_buffer;
-	// ObtainBufferForImage (ARCH_ASYNC_UPLOAD=2): the backing pieces of an image upload.
+	// ObtainBufferForImage (KYTY_ASYNC_UPLOAD=2): the backing pieces of an image upload.
 	std::vector<std::pair<const uint8_t*, uint64_t>>  m_backing_pieces;
 	// The upload worker's copies of guest [vaddr, vaddr + size) to `staging`; false when it reads the mapped parts
 	// only (a partly unmapped range: the rest is zeros).
@@ -827,12 +827,12 @@ private:
 	uint64_t m_gc_tick            = 0;
 	TickClock m_tick_clock;                // RetireStaleBuffers counts idleness in time
 	bool      m_retire_pressure = false; // the video memory in use at the critical level
-	bool      m_table_make_held = false; // ARCH_TABLE_UPLOAD: no buffer made, from a pressure reading to one under trigger
+	bool      m_table_make_held = false; // KYTY_TABLE_UPLOAD: no buffer made, from a pressure reading to one under trigger
 	// The registered game buffers in system memory and the room those in use need (MoveSpilledBufferBack).
 	std::vector<BufferId> m_spilled;
 	uint64_t              m_spilled_room = 0;
 
-	// ARCH_READBACK_QUEUE: GPU writes that may still be in flight, oldest first. An entry's
+	// KYTY_READBACK_QUEUE: GPU writes that may still be in flight, oldest first. An entry's
 	// tick is set at the next point between commands (every write noted by then is recorded
 	// at or before the current tick: m_gpu_write_stamps); entries the GPU completed are dropped
 	// from the front.

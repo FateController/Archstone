@@ -1,6 +1,6 @@
 #ifndef EMULATOR_SRC_LOCAL_FRAME_GEN_H_
 #define EMULATOR_SRC_LOCAL_FRAME_GEN_H_
-// DLSS Frame Generation through NVIDIA Streamline (ARCH_FRAMEGEN=<generated frames, 1..5>), for
+// DLSS Frame Generation through NVIDIA Streamline (KYTY_FRAMEGEN=<generated frames, 1..5>), for
 // Demon's Souls PPSA01341 01.007.000 and 01.005.000. The inputs come from the game's own passes, found by frame
 // capture (docs/RE-DEMONS-SOULS.md): the G-buffer vertex shaders' constants hold the camera
 // (world->clip matrix, the previous frame's, and the TAA jitter), the TAA dispatch reads the depth
@@ -25,7 +25,7 @@ class TextureCache;
 namespace FrameGen {
 
 // The TAA compute shader, and the G-buffer vertex shaders sharing the constant layout below (flattened SRT
-// words), of 01.007.000 and of 01.005.000: the same shaders recompiled (ARCH_SHADER_DUMP: the same resources,
+// words), of 01.007.000 and of 01.005.000: the same shaders recompiled (KYTY_SHADER_DUMP: the same resources,
 // the vertex shaders the same translated program; the TAA images are what is read from its dispatch).
 constexpr std::array<uint64_t, 2> TaaShaders {0xa44e580f4f0cfb2bULL, 0x934a6e1197b99148ULL};
 constexpr std::array<uint64_t, 6> GbufferVertexShaders {0xf4d2e78cd1769fc7ULL, 0x08e16923875aa8e9ULL, 0x0ffcbf08be26e74eULL,
@@ -53,7 +53,7 @@ struct Camera {
 	bool                  valid = false;
 };
 
-// ARCH_FG_HUDLESS (frame-gen-hudless.h): a frame's game image without its HUD, its pixels as the frame image's
+// KYTY_FG_HUDLESS (frame-gen-hudless.h): a frame's game image without its HUD, its pixels as the frame image's
 // (`image`), and that laid out as the backbuffer (`display`, the present's: DLSS-G's HUD-less color).
 struct HudlessImages {
 	std::unique_ptr<VulkanImage> image;
@@ -70,18 +70,18 @@ struct FrameInputs {
 	Camera        camera;
 	uint64_t      guest_frame = 0;
 	bool          motion_attachment = false; // the motion copy is a color attachment too
-	HudlessImages hudless;                   // ARCH_FG_HUDLESS
+	HudlessImages hudless;                   // KYTY_FG_HUDLESS
 	bool          valid       = false;
 	// The game started its upscaler's history again in this frame (a camera cut: NoteCut): no frame is generated across
 	// it, which would blend the two views.
 	bool          cut         = false;
-	// ARCH_FRAMEGEN_BACKEND=fsr: a copy of the game's interface canvas (its alpha: where the HUD is), when known.
+	// KYTY_FRAMEGEN_BACKEND=fsr: a copy of the game's interface canvas (its alpha: where the HUD is), when known.
 	VulkanImage   ui;
 	vk::ImageView ui_view  = nullptr;
 	bool          ui_valid = false;
 };
 
-// Process start, before the window: loads Streamline when ARCH_FRAMEGEN or ARCH_UPSCALER=dlss is set (it then
+// Process start, before the window: loads Streamline when KYTY_FRAMEGEN or KYTY_UPSCALER=dlss is set (it then
 // becomes SDL's Vulkan loader, and so the proxy of instance, device and swapchain calls).
 void Initialize();
 // After Initialize: Streamline is loaded (device creation then adds what it relies on but does
@@ -94,7 +94,7 @@ void Initialize();
 // A refused device's advice when this process runs without bottom-up ASLR (issue #45: forcing it on for the emulator in
 // Windows' Exploit protection let the driver make the device); empty otherwise.
 [[nodiscard]] std::string RefusedDeviceAdvice();
-// Linux (ARCH_UPSCALER=dlss through NVIDIA's NGX, the bridge libarch_dlss.so, arch-dlss-bridge.h): the Vulkan extensions
+// Linux (KYTY_UPSCALER=dlss through NVIDIA's NGX, the bridge libkyty_dlss.so, kyty-dlss-bridge.h): the Vulkan extensions
 // NGX needs, added to `extensions` before the instance and before the device are made (DLSS off when `available` lacks
 // one). Elsewhere, and without the bridge, nothing.
 void AddInstanceExtensions(const std::vector<vk::ExtensionProperties>& available, std::vector<const char*>& extensions);
@@ -122,13 +122,13 @@ void SwapchainChanging();
 // Any thread: a frame with inputs was left unshown (the presenter kept a newer one): the next one resets DLSS-G's history.
 void NoteDroppedFrame();
 // Present thread: the frames DLSS-G showed per presented frame (1 without generation), as last
-// queried (about once a second), for the ARCH_FPS_HUD panel.
+// queried (about once a second), for the KYTY_FPS_HUD panel.
 [[nodiscard]] uint32_t PresentedFrames();
-// ARCH_FPS_HUD: the panel's rectangle, normalized to the game image. Its motion vectors are
+// KYTY_FPS_HUD: the panel's rectangle, normalized to the game image. Its motion vectors are
 // zeroed so generated frames keep the panel in place.
 void SetStaticRect(float x0, float y0, float x1, float y1);
 
-// ARCH_FRAMEGEN_BACKEND=fsr: AMD FidelityFX FSR 3.1 frame generation instead of Streamline's DLSS-G, any GPU: one
+// KYTY_FRAMEGEN_BACKEND=fsr: AMD FidelityFX FSR 3.1 frame generation instead of Streamline's DLSS-G, any GPU: one
 // generated frame per frame (2x), from the same inputs. amd_fidelityfx_vk.dll (AMD's signed runtime, next to the
 // emulator) makes the window's swapchain (its frame generation swapchain: it interpolates and paces the presents on
 // queues of its own, GraphicContext::fsr_*), so the swapchain's calls go through it.
@@ -136,7 +136,7 @@ void SetStaticRect(float x0, float y0, float x1, float y1);
 [[nodiscard]] bool UsesFsr();
 // FSR generates frames, by the Windows backend or built in (Linux): the interface canvas is looked for (NoteUiCanvas).
 [[nodiscard]] bool FsrMarksHud();
-// FSR's frame generation as the ARCH_FPS_HUD panel names it: "FSR 4" once AMD's runtime generates with FSR 4 (FSR SDK 2
+// FSR's frame generation as the KYTY_FPS_HUD panel names it: "FSR 4" once AMD's runtime generates with FSR 4 (FSR SDK 2
 // on a Radeon RX 9000), else "FSR 3".
 [[nodiscard]] const char* FsrName();
 // The video memory frame generation and super resolution take beside the game's (FSR's or NGX's allocations, outside
@@ -176,13 +176,13 @@ void NoteUiCanvas(uint64_t address);
 void RecordHudless(GraphicContext& graphics, vk::CommandBuffer command, const FrameInputs* inputs, vk::Image backbuffer,
                    vk::Extent2D extent, vk::Rect2D region, vk::Format format);
 
-// Renderer thread (Arch.Gpu).
+// Renderer thread (Kyty.Gpu).
 // The guest frame ran the TAA pass: the game's 3D view (play, or a cutscene in the engine), not a movie, a menu or a
 // loading screen; with or without frame generation, by the normal or the table way (a speculation's thread's table
 // dispatch: at the commit of its segment, Speculation::After, in order before the flip). The guest flip takes it
 // (Presenter::PrepareFrame): above 60 Hz the other frames keep 60 (videoOut.cpp).
 void NoteScene();
-// Renderer thread (Arch.Gpu), a speculation's commit (ARCH_SPECULATE, Speculation::After): `count` indexed draw packets
+// Renderer thread (Kyty.Gpu), a speculation's commit (KYTY_SPECULATE, Speculation::After): `count` indexed draw packets
 // a speculation's thread translated, in the segment committed (LiveCounters::AddPm4 counts only the packets the render
 // thread runs). TakeScene counts them with those.
 void NoteIndexedDraws(uint64_t count);
@@ -195,7 +195,7 @@ void NoteCut();
 [[nodiscard]] bool SceneNoted();
 // The guest flips taken so far (TakeScene).
 [[nodiscard]] uint64_t GuestFlips();
-// Renderer thread (Arch.Gpu), hud-anchor.h (MenuBars: the wide output with ARCH_PRESENT_ASPECT=fit): the guest frame drew
+// Renderer thread (Kyty.Gpu), hud-anchor.h (MenuBars: the wide output with KYTY_PRESENT_ASPECT=fit): the guest frame drew
 // one of the game's menus (NoteMenu), and its interface went to the middle of the wide output at 16:9 (NoteCentred).
 // The guest flip takes them (Presenter::PrepareFrame): whether that frame's interface is in the middle, the part the
 // presenter shows between black bars.
@@ -229,7 +229,7 @@ void Configure(GraphicContext& graphics, VulkanImage& image, vk::ImageView& view
 void Transition(vk::CommandBuffer command, VulkanImage& image, vk::ImageAspectFlags aspect, vk::ImageLayout layout,
                 vk::AccessFlags2 access, vk::PipelineStageFlags2 stage);
 
-// DLSS super resolution (ARCH_UPSCALER=dlss) in place of Sony's PS5 Pro upscaler the game dispatches
+// DLSS super resolution (KYTY_UPSCALER=dlss) in place of Sony's PS5 Pro upscaler the game dispatches
 // (graphics/guest_gpu/superResolution.h, renderer/renderSuperResolution.cpp).
 struct UpscaleImage {
 	vk::Image           image  = nullptr;
@@ -257,20 +257,20 @@ struct UpscaleInputs {
 // Windows, AMD's FSR SDK 2 runtime next to the emulator (amd_fidelityfx_loader_vk.dll and its effect DLLs, frame-gen.cpp
 // FsrLoadRuntime): records AMD's upscaling of `inputs` into `command`, as fsr-native.h's Upscale takes them: FSR 4 on
 // the Radeon cards AMD lists for it (RX 7000 and 9000; from FSR 4.1.2 RX 6000 too), FSR 3.1 on the others. False without
-// that runtime, or once it failed (FSR 3 built in then). ARCH_FSR_RUNTIME=0: never.
+// that runtime, or once it failed (FSR 3 built in then). KYTY_FSR_RUNTIME=0: never.
 [[nodiscard]] bool UpscaleWithAmdRuntime(GraphicContext& graphics, vk::CommandBuffer command, const UpscaleInputs& inputs);
 // Streamline offers DLSS super resolution on this device.
 [[nodiscard]] bool UpscalerReady();
 // Streamline's DLSS super resolution without frame generation (Windows): every frame the game rendered goes to the
 // present, where Streamline does its bookkeeping once per rendered frame. Frames the presenter replaced never got there,
-// and on an RTX 2080 Ti its present call grew to 140 ms over minutes (issue #129). ARCH_PRESENT_EVERY_FRAME=0/1 overrides.
+// and on an RTX 2080 Ti its present call grew to 140 ms over minutes (issue #129). KYTY_PRESENT_EVERY_FRAME=0/1 overrides.
 [[nodiscard]] bool PresentEveryFrame();
 // Records DLSS into `command` (outside a render pass; the images in their `layout`s, left so): false when it could not.
 // `dispatch` records the commands DLSS needs around it (the recording worker's when it replays).
 [[nodiscard]] bool Upscale(vk::CommandBuffer command, const UpscaleInputs& inputs,
                            const vk::detail::DispatchLoaderDynamic& dispatch = VULKAN_HPP_DEFAULT_DISPATCHER);
 
-// Linux (NVIDIA NGX, arch-dlss-bridge.h, or FSR 3 built in, fsr-native.h): Streamline makes and shows the generated
+// Linux (NVIDIA NGX, kyty-dlss-bridge.h, or FSR 3 built in, fsr-native.h): Streamline makes and shows the generated
 // frames inside vkQueuePresentKHR on Windows; here the presenter shows them itself (swapchain.cpp). True once DLSS-G or
 // FSR 3 is ready that way.
 [[nodiscard]] bool PresenterGenerates();

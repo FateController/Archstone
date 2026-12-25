@@ -13,7 +13,7 @@
 extern "C" {
 // 1: Add returns early for a range already covered, and lookups first try the
 // interval the previous lookup found (valid until the set changes).
-extern volatile std::atomic<uint32_t> arch_local_range_set_fast_mode;
+extern volatile std::atomic<uint32_t> kyty_local_range_set_fast_mode;
 }
 
 namespace Libs::Graphics {
@@ -216,7 +216,7 @@ public:
 
 private:
 	[[nodiscard]] bool Fast() const {
-		return m_fast_eligible && arch_local_range_set_fast_mode.load(std::memory_order_relaxed) != 0;
+		return m_fast_eligible && kyty_local_range_set_fast_mode.load(std::memory_order_relaxed) != 0;
 	}
 
 	// [address, end) lies inside one interval; remembers that interval. An interval found at

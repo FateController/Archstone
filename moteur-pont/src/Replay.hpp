@@ -1,5 +1,5 @@
-#ifndef CORE_LIBS_PRX_LIBSCEAGCDRIVER_ARCHSHIM_SRC_REPLAY_HPP
-#define CORE_LIBS_PRX_LIBSCEAGCDRIVER_ARCHSHIM_SRC_REPLAY_HPP
+#ifndef CORE_LIBS_PRX_LIBSCEAGCDRIVER_KYTYSHIM_SRC_REPLAY_HPP
+#define CORE_LIBS_PRX_LIBSCEAGCDRIVER_KYTYSHIM_SRC_REPLAY_HPP
 
 #include "prx/libSceAgcDriver/Execution/include/DisplayBuffer.hpp"
 
@@ -10,19 +10,19 @@ class GuestGpu;
 struct ImageInfo;
 }
 
-namespace ArchShim::Entry {
+namespace KytyShim::Entry {
 
 std::uint64_t* SerialLabels();
 
 }
 
-namespace ArchShim::Present {
+namespace KytyShim::Present {
 
 Libs::Graphics::ImageInfo DisplayBufferImage(const AgcDriver::DisplayBuffer& buffer);
 
 }
 
-namespace ArchShim::Replay {
+namespace KytyShim::Replay {
 
 inline constexpr std::size_t SerialQueues = 1 + 7 * 8;
 

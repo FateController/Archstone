@@ -1,5 +1,5 @@
 #pragma once
-// [greffe2] Verrous de Windows (SRWLOCK, CONDITION_VARIABLE), comme la version Windows de ArchGPU-DSW.
+// [greffe2] Verrous de Windows (SRWLOCK, CONDITION_VARIABLE), comme la version Windows de KytyPS5-DSW.
 // Ceux de notre compilateur passent par winpthread : semaphore et evenement noyau a chaque attente disputee.
 #include <chrono>
 #include <condition_variable>

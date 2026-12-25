@@ -14,7 +14,7 @@
 // the ring offsets as dynamic offsets, pushes the push data and draws from
 // GPU-side indirect arguments.
 //
-// Runtime (ARCH_NATIVE_XPR=1): the command processor offers every
+// Runtime (KYTY_NATIVE_XPR=1): the command processor offers every
 // DRAW_INDEX_INDIRECT run (consecutive packets differing only in the argument
 // offset share one object). A record is proven current once per frame:
 //  * every guest word its SRT evaluation read still has the logged value, read
@@ -29,70 +29,70 @@
 // record, state or pipeline, a failed proof - falls back to the normal path,
 // which stores again (reads logged through ShaderReadObserver).
 //
-// Verification (ARCH_NATIVE_XPR=2): a draw the native path would emit takes the
+// Verification (KYTY_NATIVE_XPR=2): a draw the native path would emit takes the
 // normal path instead, which compares what it prepared with the record
 // (NativeXprVerify). The offline replay (xpr_replay_tests --native) checks the
 // emission pixel by pixel against the normal path.
 
 extern "C" {
 // (speculation.cpp) Speculative translations going on and results unfinished: the catalog sweeps wait for none.
-extern volatile std::atomic_uint32_t arch_local_speculations_live;
+extern volatile std::atomic_uint32_t kyty_local_speculations_live;
 // (speculation.cpp, pipelineCache.cpp) EvictIdlePipelines destroying handles, and weave workers recording a strand's
 // secondary (weave-worker.inc WeaveSecondary), for which it destroys none.
-extern volatile std::atomic_uint32_t arch_local_pipelines_evicting;
-extern volatile std::atomic_uint32_t arch_local_pipeline_recordings;
+extern volatile std::atomic_uint32_t kyty_local_pipelines_evicting;
+extern volatile std::atomic_uint32_t kyty_local_pipeline_recordings;
 // 0 off, 1 native XPR draws, 2 verification.
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_native_xpr_mode {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_native_xpr_mode {1};
 // Negative controls for the offline replay only: bit 0 zeroes the vertex
 // stage's flattened SRT in the upload, bit 1 skips the draw call.
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_native_xpr_debug {0};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_native_xpr_debug {0};
 // 1: objects are drawn in last frame's order, so the record that followed this
 // one last frame is prefetched while this draw runs.
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_native_xpr_predict_mode {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_native_xpr_predict_mode {1};
 // 1: native image proofs check the image's own registration (see NativeXprValidateResources).
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_native_image_proof_mode {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_native_image_proof_mode {1};
 // 1: a store whose pipeline variant is not compiled yet hands it to the compile workers and
 // is skipped; the draw takes the normal path until a later store finds the variant ready.
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_async_xpr_pipelines_mode {1};
-// ARCH_TABLE_GATHER_MEMO (TableGather): a V# whose four words equal the ones gathered last at its index (the previous
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_async_xpr_pipelines_mode {1};
+// KYTY_TABLE_GATHER_MEMO (TableGather): a V# whose four words equal the ones gathered last at its index (the previous
 // draw's, of this pair or another: the same words hash to the same resolved entry) keeps its entry pointer without the
 // hash and the prefetch. Consecutive draws share most of their buffers. On by default (0 for an A/B): 1-1 bench start
 // on an RTX 5090, ~11,000 kept a frame of ~9,530 table draws, render thread 13.21 -> 12.69 ms (off/on/on/off).
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_table_gather_memo {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_table_gather_memo {1};
 // 1: relocation. Objects whose user data points at a new copy of the same tables every frame (a ring)
 // had keys new every frame, so no record; the pointer words (user data pairs the SRT reads through and
 // uses for nothing else) leave the key, and the record reads the same offsets from the new base.
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_native_xpr_relocate_mode {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_native_xpr_relocate_mode {1};
 // N > 0: at most N store requests a frame. Walking brings hundreds of meshes and LODs
 // into view at once; storing them all in one frame (about 16 us each) made it a hitch. The others ask again
 // in later frames (their draws take the normal path until then).
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_native_xpr_store_budget {256};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_native_xpr_store_budget {256};
 // N > 2: records stay N frames unused (2 before: a turn of the camera dropped every record behind it, and
 // turning back stored them all again within the store budget, thousands of normal draws a frame for seconds).
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_native_xpr_keep_frames {600};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_native_xpr_keep_frames {600};
 // 1: a relocated key holds the object's descriptor bases (read through the draw's pointers) before its use in
 // the frame: the instances of one mesh keep their records when the frame draws them in another order (a culled
 // instance shifted every later use onto another instance's record, which rebound its descriptors).
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_native_xpr_instance_mode {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_native_xpr_instance_mode {1};
 // 1: table draws (src/local/table-xpr.inc) for the pairs that allow them.
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_table_xpr_mode {2};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_table_xpr_mode {2};
 // 1: table dispatches (src/local/table-xpr.inc) for the compute shaders that allow them.
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_table_dispatch_mode {1};
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_table_indirect_mode {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_table_dispatch_mode {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_table_indirect_mode {1};
 // N > 0: at most N table store requests a frame (each takes its draw to the normal path; the others draw from native
 // records meanwhile); 0: no limit. A new area brings hundreds of pairs whose programs and pipelines compile in the
 // background. A limit (32 until 10-10) made the draws past it store native records instead: walking into new parts of
 // Boletarian Palace 1-3, ~500 table store requests a slow frame, 32 taken, the others normal draws storing ~150-250
 // native records (each traced and sorted). Without one, three boots each: 1% low walking 33.3 -> 37.7, p99 20.7 ->
 // 19.6 ms, the slowest frame 44 -> 40 ms; the slow frames' render-thread time 118 -> 86 ms, native stores 699 -> 214.
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_table_store_budget {0};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_table_store_budget {0};
 // 1: a table set's image uses proven once are checked again only when their image or the registrations over their
 // pages changed (TableValidateSet); 2: all of them checked, those a proof held for that failed counted.
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_table_set_proofs {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_table_set_proofs {1};
 // Table lookups that ask the last answer first (bits): 1 the pair cache's 4096 entries (else 256), 2 the pair's variant
 // found last, 4 the pair's image set before the last (TableTry, TableSet).
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_table_mru {7};
-// ARCH_TABLE_SERIALS (live table_serials, default 0): 1: a table draw's targets and set images are checked
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_table_mru {7};
+// KYTY_TABLE_SERIALS (live table_serials, default 0): 1: a table draw's targets and set images are checked
 // (NativeXprEmitTargets, TableTransit) only when the sum of their image serials (ImageSerials) moved since the state's or
 // set's last emission, not whenever any image changed; 2: checked as before, the checks the sums would have skipped that
 // changed something counted (serials_unsafe: the verify). A change of the switch moves the unattributed serial, so no
@@ -107,7 +107,7 @@ static uint32_t TableSerialsMode() {
 	}
 	return static_cast<uint32_t>(now);
 }
-// ARCH_TABLE_MEMO (live table_memo, default off): a table draw takes the variant, the draw
+// KYTY_TABLE_MEMO (live table_memo, default off): a table draw takes the variant, the draw
 // state and the image set its pair and state key drew with last (TableXpr::memo), not the variant find, the states find
 // and the set lookup; the set's validation still runs. (Live: an entry holds only while memo_epoch does, which moves on
 // or off.)
@@ -115,7 +115,7 @@ static bool TableMemoOn() {
 	static auto& on = LiveSwitch::Find("table_memo", 0);
 	return on.load(std::memory_order_relaxed) != 0;
 }
-// ARCH_TABLE_MEMO_VERIFY (live table_memo_verify N, default 0): every Nth memo hit (TableTry), the variant and the draw
+// KYTY_TABLE_MEMO_VERIFY (live table_memo_verify N, default 0): every Nth memo hit (TableTry), the variant and the draw
 // state the full path finds, and the image set the words' lookup finds (TableSet), looked up beside the memo's, read
 // only; a difference counted (table_memo_mismatch, a TABLE_MEMO_MISMATCH line each, the first 8) and the full path's
 // answer taken, the memo's entry dropped.
@@ -127,15 +127,15 @@ static int64_t TableMemoVerifyEvery() {
 // pass, the decals' G-buffer), in its attachment layout with shader access added, as the normal path's CommitBindings
 // transits it; 0: such sets are refused, their draws take the normal path (holes in a speculation: ~360 draws a frame at
 // the stone arch, 11-01).
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_table_target_read {0};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_table_target_read {0};
 // 1: NativeXprStateKey hashes the context and the user configuration again only after a change of their registers;
 // 0: at every call; 2: as 1, each key checked against the full hash (STATE-KEY MISMATCH lines, counter
 // shortcut_mismatches).
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_state_key_cache {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_state_key_cache {1};
 // 1: NativeXprTargetsCurrent looks up no target slot while no image was erased, and proves the targets from the
 // registration log over their span; 0: every target looked up and proven again after each resolution epoch move; 2: as
 // 1, each shortcut checked against the full lookups (TARGETS-SHORTCUT MISMATCH lines, counter shortcut_mismatches).
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_targets_shortcut {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_targets_shortcut {1};
 }
 // Keys that are XXH3 hashes already: their own bucket index (std::hash<uint64_t> is FNV-1a over the bytes on MSVC).
 struct HashedKey {
@@ -296,7 +296,7 @@ struct RenderExecutor::NativeXprDrawState {
 	// TextureCache::ImagesEpoch after the main executor's last table draw emitted the targets (UINT64_MAX: none): they
 	// stay in place while it does not move (RenderExecutor::TableDraw).
 	mutable uint64_t                 emitted_epoch = UINT64_MAX;
-	// The sum of its targets' image serials then (ARCH_TABLE_SERIALS; UINT64_MAX: none).
+	// The sum of its targets' image serials then (KYTY_TABLE_SERIALS; UINT64_MAX: none).
 	mutable uint64_t                 emitted_serials = UINT64_MAX;
 	// Unique per capture: a state captured again at its address is another (a set's transit under it does not hold).
 	uint64_t                         capture_id      = 0;
@@ -351,7 +351,7 @@ struct RenderExecutor::NativeXprDrawState {
 	};
 	std::shared_ptr<Virtual>               virtual_targets;
 	[[nodiscard]] static constexpr ImageId VirtualId() noexcept { return ImageId {ImageId::INVALID_INDEX - 1u, 0u}; }
-	// ARCH_WEAVE_SECONDARIES: its pass's formats and samples as a secondary inherits them, noted where a draw state is
+	// KYTY_WEAVE_SECONDARIES: its pass's formats and samples as a secondary inherits them, noted where a draw state is
 	// made (NativeXprCaptureState, WorkerCaptureTargets); `known` false when they don't agree, and its strands replay.
 	struct Inherit {
 		std::array<vk::Format, RENDER_COLOR_ATTACHMENTS_MAX> colors {};
@@ -936,7 +936,7 @@ struct RenderExecutor::NativeXprCache {
 	uint64_t                  last_state_key = 0; // the latest states lookup (entries never move)
 	const NativeXprDrawState* last_state     = nullptr;
 	uint64_t collected_frame = UINT64_MAX;
-	// Store requests in store_frame (arch_local_native_xpr_store_budget).
+	// Store requests in store_frame (kyty_local_native_xpr_store_budget).
 	uint64_t store_frame    = UINT64_MAX;
 	uint32_t store_requests = 0;
 	size_t   reported_records = 0;
@@ -1037,7 +1037,7 @@ uint64_t RenderExecutor::NativeXprStateKey(CommandBuffer& buffer) const {
 	thread_local Held held;
 	auto&      shadow  = DrawStateObserver::g_shadow;
 	const auto changes = std::exchange(shadow.key_changes, 0u);
-	const auto mode    = arch_local_state_key_cache.load(std::memory_order_relaxed);
+	const auto mode    = kyty_local_state_key_cache.load(std::memory_order_relaxed);
 	if (mode == 0) held = {};
 	if (held.ctx != &ctx || (changes & 1u) != 0) {
 		held.ctx      = &ctx;
@@ -1080,7 +1080,7 @@ vk::DescriptorSet RenderExecutor::NativeXprAllocateSet(vk::DescriptorSetLayout l
 	const auto device = cache.device;
 	// (spec_worker_sets: a speculation's thread allocates here too: under mode 4 only, the only mode with worker sets.)
 	std::unique_lock<verrous::mutex> alloc_lock(cache.alloc_mutex, std::defer_lock);
-	if (::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4) alloc_lock.lock();
+	if (::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4) alloc_lock.lock();
 	if (const auto found = cache.free_sets.find(static_cast<VkDescriptorSetLayout>(layout));
 	    found != cache.free_sets.end() && !found->second.empty()) {
 		const auto item = found->second.back();
@@ -1184,14 +1184,14 @@ void RenderExecutor::ResolvePendingTicks(uint64_t pending, uint64_t tick) {
 
 // The draw states no draw used for StateKeepFrames leave. What holds one by its address forgets it: this executor's
 // emission and lookup, its table's last draw and its image sets' transits (TableXpr::epoch moves). Not while a
-// speculation translates or has a result unfinished (arch_local_speculations_live): it holds them across draws too; the
+// speculation translates or has a result unfinished (kyty_local_speculations_live): it holds them across draws too; the
 // next translation drops what it held (ForgetStaleCatalog). False: put off for that, tried again at the next call.
 bool RenderExecutor::NativeXprSweepStates(NativeXprCache& cache, uint64_t frame) {
 	if (Role() != 0 || cache.states.size() <= NativeXprCache::StatesKept) return true;
-	if (arch_local_speculations_live.load(std::memory_order_seq_cst) != 0) return false;
+	if (kyty_local_speculations_live.load(std::memory_order_seq_cst) != 0) return false;
 	const auto write = CatalogWrite();
 	// (Under the lock: a translation counted after this reads the catalog after the sweep, and sees its epoch.)
-	if (arch_local_speculations_live.load(std::memory_order_seq_cst) != 0) return false;
+	if (kyty_local_speculations_live.load(std::memory_order_seq_cst) != 0) return false;
 	const Weave::Hold hold; // (the draw states a weave worker finds states in)
 	const size_t before = cache.states.size();
 	std::erase_if(cache.states, [&](const auto& item) {
@@ -1231,7 +1231,7 @@ void RenderExecutor::NativeXprCollect() {
 		cache.swept_frame = frame;
 		const uint64_t keep = cache.records.size() > NativeXprCache::RecordsSoftCap
 		                          ? 2
-		                          : std::max(2u, arch_local_native_xpr_keep_frames.load(std::memory_order_relaxed));
+		                          : std::max(2u, kyty_local_native_xpr_keep_frames.load(std::memory_order_relaxed));
 		if (SlowLog::HitchThreshold() > 0.0 && cache.records.size() / 4096 != cache.reported_records / 4096) {
 			std::printf("[tsc %llu] XPR records %zu\n", static_cast<unsigned long long>(__rdtsc()), cache.records.size());
 			cache.reported_records = cache.records.size();
@@ -1258,7 +1258,7 @@ void RenderExecutor::NativeXprCollect() {
 	cache.collected_frame = frame;
 	auto& scheduler       = m_context.GetCommandScheduler();
 	std::unique_lock<verrous::mutex> alloc_lock(cache.alloc_mutex, std::defer_lock); // (spec_worker_sets: mode 4 only, as above)
-	if (::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4) alloc_lock.lock();
+	if (::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4) alloc_lock.lock();
 	std::vector<NativeXprCache::RetiredSet> done;
 	std::erase_if(cache.retired, [&](const NativeXprCache::RetiredSet& item) {
 		if (!scheduler.IsFree(item.tick)) return false;
@@ -1960,7 +1960,7 @@ void RenderExecutor::NativeXprCaptureState(CommandBuffer& buffer, const DrawRend
 		                              {view.base_level, view.level_count, view.base_layer, view.layer_count},
 		                              metadata_of(desc), view.base_layer, image.serial, desc.info});
 	}
-	// (ARCH_WEAVE_SECONDARIES: the pass's formats and samples, as a secondary of a strand begun in it inherits them.)
+	// (KYTY_WEAVE_SECONDARIES: the pass's formats and samples, as a secondary of a strand begun in it inherits them.)
 	{
 		auto&      inherit = draw_state.inherit;
 		const auto& depth  = rendering.depth_stencil_attachment;
@@ -1988,11 +1988,11 @@ void RenderExecutor::NativeXprCaptureState(CommandBuffer& buffer, const DrawRend
 	draw_state.meta_epoch = 0;
 	draw_state.capture_id = g_xpr_captures.fetch_add(1, std::memory_order_relaxed) + 1;
 	for (const auto& target: draw_state.targets) {
-		textures.NoteMetaUse(target.metadata, target.id.index); // (ARCH_TABLE_SERIALS)
+		textures.NoteMetaUse(target.metadata, target.id.index); // (KYTY_TABLE_SERIALS)
 		draw_state.target_ids.push_back(target.id);
 	}
 	// (Mode 4: the dynamic state's padding zero (CaptureZeroed), so a worker's capture of the same draw is the same bytes.)
-	const bool mode4    = ::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	const bool mode4    = ::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 	const auto feedback = rendering.depth_stencil_attachment.image_layout == vk::ImageLayout::eAttachmentFeedbackLoopOptimalEXT
 	                          ? vk::ImageAspectFlags {vk::ImageAspectFlagBits::eDepth}
 	                          : vk::ImageAspectFlags {};
@@ -2080,7 +2080,7 @@ void RenderExecutor::NativeXprStore(CommandBuffer& buffer, const DrawRenderState
 	// from s8); the vertex tables a static vertex input reads (ShaderGetStaticInputInfoVS) stay.
 	std::vector<NativeXprRecord::Root>   roots;
 	std::vector<NativeXprRecord::Unread> unread;
-	if (arch_local_native_xpr_relocate_mode.load(std::memory_order_relaxed) != 0) {
+	if (kyty_local_native_xpr_relocate_mode.load(std::memory_order_relaxed) != 0) {
 		const auto&    key   = record->key;
 		const uint32_t hs    = key[4], gs = key[5 + hs], ps = key[6 + hs + gs];
 		const uint32_t shift = (buffer.GetRegisters().GetShaderStages() & 0x20u) != 0 ? 8 : 0;
@@ -2132,7 +2132,7 @@ void RenderExecutor::NativeXprStore(CommandBuffer& buffer, const DrawRenderState
 	}
 	const auto colors    = std::span {state.color_info, state.color_count};
 	const auto* pixel    = state.ps_active ? &state.ps_input_info : nullptr;
-	auto* const variant  = arch_local_async_xpr_pipelines_mode.load(std::memory_order_relaxed) != 0
+	auto* const variant  = kyty_local_async_xpr_pipelines_mode.load(std::memory_order_relaxed) != 0
 	                          ? pipelines.TryCreateGraphicsPipeline(colors, state.depth_info, state.vs_input_info,
 	                                                                buffer, pixel, topology, primitive_restart_enable,
 	                                                                state.programs.vertex, state.programs.pixel, true)
@@ -2814,7 +2814,7 @@ public:
 					if (!spec->ReadJournaled(address, count, out)) return Spec::Refuse("memory the processor writes");
 					return;
 				}
-				// (ARCH_WRITE_GUARD: a page a pending guest write guards, through the backing view: the bytes written.)
+				// (KYTY_WRITE_GUARD: a page a pending guest write guards, through the backing view: the bytes written.)
 				if (WriteGuard::g_count.load(std::memory_order_relaxed) != 0) {
 					if (const auto* backing = WriteGuard::GuardedBacking(address, bytes)) {
 						std::memcpy(out, backing, bytes);
@@ -3267,9 +3267,9 @@ bool RenderExecutor::NativeXprValidateResources(NativeXprRecord& record, uint64_
 	// Images: the same objects (views alive), registered with the same backing,
 	// contents current.
 	const bool registrations_moved = textures.ResolutionEpoch() != record.resolution_epoch;
-	// ARCH_NATIVE_IMAGE_PROOF: other images' registrations move the global epoch every
+	// KYTY_NATIVE_IMAGE_PROOF: other images' registrations move the global epoch every
 	// frame; an image still in the registration the proof saw passes the same checks.
-	const bool per_image = arch_local_native_image_proof_mode.load(std::memory_order_relaxed) != 0;
+	const bool per_image = kyty_local_native_image_proof_mode.load(std::memory_order_relaxed) != 0;
 	for (const auto& dep: record.images) {
 		auto* image = textures.m_slot_images.try_get(dep.id);
 		if (image == nullptr || image->serial != dep.serial) return rebind();
@@ -3536,7 +3536,7 @@ bool RenderExecutor::NativeXprEmitTargets(const NativeXprDrawState& draw_state, 
 	return true;
 }
 
-// ARCH_FG_HUDLESS: the game's composite into the flip image is drawn on the normal path (frame-gen-hudless.h).
+// KYTY_FG_HUDLESS: the game's composite into the flip image is drawn on the normal path (frame-gen-hudless.h).
 template <typename State>
 [[nodiscard]] static bool NativeXprHudlessTarget(const State& draw_state) {
 	if (FrameGen::HudlessCapturing())
@@ -3586,7 +3586,7 @@ bool RenderExecutor::NativeXprTargetsProve(const NativeXprDrawState& draw_state,
 	const auto checked  = textures.ResolutionEpoch();
 	// (A live id is the same object: an erase moves its slot's generation, which the id names. The image itself, a cold
 	// line per target, is not read; nor the slots while no image was erased since the last check.)
-	const auto mode     = arch_local_targets_shortcut.load(std::memory_order_relaxed);
+	const auto mode     = kyty_local_targets_shortcut.load(std::memory_order_relaxed);
 	const bool shortcut = mode != 0 && shortcut_allowed;
 	const auto erased   = textures.EraseEpoch();
 	const auto mismatch = [&](const char* what) {
@@ -3687,7 +3687,7 @@ bool RenderExecutor::NativeXprEmit(CommandBuffer& buffer, NativeXprRecord& recor
 	std::array<uint32_t, 4> offsets {};
 	uint32_t                offset_count = 0;
 	ShaderRecompiler::IR::PushData push_data;
-	const auto debug = arch_local_native_xpr_debug.load(std::memory_order_relaxed);
+	const auto debug = kyty_local_native_xpr_debug.load(std::memory_order_relaxed);
 	for (uint32_t i = 0; i < record.stage_count; ++i) {
 		const auto& stage = record.stages[i];
 		if (stage.srt_binding) {
@@ -3757,7 +3757,7 @@ bool RenderExecutor::NativeXprEmit(CommandBuffer& buffer, NativeXprRecord& recor
 			for (uint32_t layer = dep.range.base_layer; layer < dep.range.base_layer + dep.range.layer_count; ++layer)
 				if (layer >= 32 || textures.IsMetaCleared(dep.desc.info.metadata.range.address, layer)) return false;
 		}
-		// So is a depth image with an HTile clear pending (ARCH_SAMPLE_PENDING_HTILE_CLEAR).
+		// So is a depth image with an HTile clear pending (KYTY_SAMPLE_PENDING_HTILE_CLEAR).
 		if (image->info.IsDepth() && TextureCache::SampleHtileClearOn()) {
 			uint64_t meta    = 0;
 			bool     consume = false;
@@ -3815,9 +3815,9 @@ bool RenderExecutor::NativeXprEmit(CommandBuffer& buffer, NativeXprRecord& recor
 	emit.index_base  = index_base;
 	emit.index_bytes = index_bytes;
 	emit.index_type  = index_type;
-	// ARCH_FRAMEGEN: the camera, which the normal path's draw hook reads from the G-buffer vertex
+	// KYTY_FRAMEGEN: the camera, which the normal path's draw hook reads from the G-buffer vertex
 	// shader's SRT. Without it frames drawn from records had no generated frames (and were not
-	// capped by ARCH_FLIP_RATE).
+	// capped by KYTY_FLIP_RATE).
 	if (FrameGen::Enabled() && record.stage_count > 0 && record.stages[0].program != nullptr) {
 		FrameGen::OnDraw(record.stages[0].program->shader_hash, record.stages[0].flattened);
 	}
@@ -3861,10 +3861,10 @@ bool RenderExecutor::NativeXprTry(CommandBuffer& buffer, bool clean, std::span<c
                                   uint64_t index_base, uint64_t index_bytes, vk::IndexType index_type,
                                   const NativeXprDirectDraw* direct) {
 	auto& cache = NativeXprState();
-	// Store requests within the frame's budget (arch_local_native_xpr_store_budget); the others ask again
+	// Store requests within the frame's budget (kyty_local_native_xpr_store_budget); the others ask again
 	// in a later frame.
 	const auto request_store = [&] {
-		if (const auto budget = arch_local_native_xpr_store_budget.load(std::memory_order_relaxed); budget != 0) {
+		if (const auto budget = kyty_local_native_xpr_store_budget.load(std::memory_order_relaxed); budget != 0) {
 			if (cache.store_frame != m_context.FrameNumber()) {
 				cache.store_frame    = m_context.FrameNumber();
 				cache.store_requests = 0;
@@ -3901,7 +3901,7 @@ bool RenderExecutor::NativeXprTry(CommandBuffer& buffer, bool clean, std::span<c
 		cache.state_key       = NativeXprStateKey(buffer);
 		cache.state_key_valid = true;
 	}
-	if (arch_local_table_xpr_mode.load(std::memory_order_relaxed) != 0) {
+	if (kyty_local_table_xpr_mode.load(std::memory_order_relaxed) != 0) {
 		const auto table = TableTry(buffer, commands, index_base, index_bytes, index_type, direct);
 		if (table == TableResult::Drawn) return true;
 		if (table == TableResult::Store) return LiveCounters::Add(LiveCounters::TableStores), false;
@@ -3913,7 +3913,7 @@ bool RenderExecutor::NativeXprTry(CommandBuffer& buffer, bool clean, std::span<c
 	NativeXprKey(buffer, cache.key);
 	// Relocation: the pair's pointer words leave the key, and which use of the rest in the frame this
 	// is joins it.
-	const bool relocation = arch_local_native_xpr_relocate_mode.load(std::memory_order_relaxed) != 0;
+	const bool relocation = kyty_local_native_xpr_relocate_mode.load(std::memory_order_relaxed) != 0;
 	const bool relocating = relocation && direct != nullptr;
 	auto       pair       = relocating ? cache.pairs.find(NativeXprPairKey(cache.key)) : cache.pairs.end();
 	cache.tried_relocate  = 0;
@@ -3941,7 +3941,7 @@ bool RenderExecutor::NativeXprTry(CommandBuffer& buffer, bool clean, std::span<c
 		// share all of them differ in data words only, which a use patches). The key by use stays a second
 		// choice: an object whose descriptors move every frame keeps that record.
 		if (const auto& identity = pair->second.identity;
-		    !identity.empty() && arch_local_native_xpr_instance_mode.load(std::memory_order_relaxed) != 0) {
+		    !identity.empty() && kyty_local_native_xpr_instance_mode.load(std::memory_order_relaxed) != 0) {
 			if (cache.Rebound(cache.object_hash)) {
 				cache.use_key = cache.key;
 				cache.use_key.push_back(use);
@@ -4074,7 +4074,7 @@ bool RenderExecutor::NativeXprTry(CommandBuffer& buffer, bool clean, std::span<c
 	}
 	record.used_frame = m_context.FrameNumber();
 	++record.uses;
-	if (arch_local_native_xpr_predict_mode.load(std::memory_order_relaxed) != 0) {
+	if (kyty_local_native_xpr_predict_mode.load(std::memory_order_relaxed) != 0) {
 		// Learn the order, then fetch the fields of the predicted next record while
 		// this draw runs. Records are found through the index only (never a stale pointer).
 		if (cache.last_hash != 0 && cache.last_hash != hash) {
@@ -4141,7 +4141,7 @@ bool RenderExecutor::NativeXprTry(CommandBuffer& buffer, bool clean, std::span<c
 	// Every use reads the SRT words again: the guest may rewrite constants between
 	// two draws of one frame (the normal path reads them at each draw).
 	if (!NativeXprValidate(record, frame)) return drop();
-	if (arch_local_native_xpr_mode.load(std::memory_order_relaxed) == 2) {
+	if (kyty_local_native_xpr_mode.load(std::memory_order_relaxed) == 2) {
 		m_native_xpr_verify = {&record, &draw_state};
 		return false;
 	}
@@ -4216,7 +4216,7 @@ void RenderExecutor::NativeXprVerify(CommandBuffer& buffer, const DrawRenderStat
 	        ? vk::ImageAspectFlags {vk::ImageAspectFlagBits::eDepth}
 	        : vk::ImageAspectFlags {};
 	const auto dynamic =
-	    ::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4
+	    ::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4
 	        ? LocalDrawRecording::CaptureZeroed(buffer, state.vs_input_info, state.color_info, state.color_count,
 	                                            state.depth_info, m_context.GetGraphics().attachment_feedback_loop_enabled,
 	                                            verify_feedback)

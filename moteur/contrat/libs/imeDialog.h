@@ -100,15 +100,15 @@ using VisualState        = ImeCommon::VisualState;
 using HostSnapshot       = ImeCommon::HostSnapshot;
 using VisibilityCallback = ImeCommon::VisibilityCallback;
 
-int ARCH_SYSV_ABI ImeDialogGetPanelSize(const Param* param, uint32_t* width, uint32_t* height);
-int ARCH_SYSV_ABI ImeDialogGetPanelSizeExtended(const Param* param, const ExtendedParam* extended,
+int KYTY_SYSV_ABI ImeDialogGetPanelSize(const Param* param, uint32_t* width, uint32_t* height);
+int KYTY_SYSV_ABI ImeDialogGetPanelSizeExtended(const Param* param, const ExtendedParam* extended,
                                                 uint32_t* width, uint32_t* height);
-int ARCH_SYSV_ABI ImeDialogInit(const Param* param, const ExtendedParam* extended);
-int ARCH_SYSV_ABI ImeDialogGetStatus();
-int ARCH_SYSV_ABI ImeDialogAbort();
-int ARCH_SYSV_ABI ImeDialogGetResult(Result* result);
-int ARCH_SYSV_ABI ImeDialogTerm();
-int ARCH_SYSV_ABI ImeDialogGetPanelPositionAndForm(PositionAndForm* form);
+int KYTY_SYSV_ABI ImeDialogInit(const Param* param, const ExtendedParam* extended);
+int KYTY_SYSV_ABI ImeDialogGetStatus();
+int KYTY_SYSV_ABI ImeDialogAbort();
+int KYTY_SYSV_ABI ImeDialogGetResult(Result* result);
+int KYTY_SYSV_ABI ImeDialogTerm();
+int KYTY_SYSV_ABI ImeDialogGetPanelPositionAndForm(PositionAndForm* form);
 
 VisualState GetVisualState() noexcept;
 void        SetVisibilityCallback(VisibilityCallback callback) noexcept;

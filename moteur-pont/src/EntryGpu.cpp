@@ -55,7 +55,7 @@ constexpr int PROT_WRITE = 2;
 }
 #endif
 
-namespace ArchShim {
+namespace KytyShim {
 
 void StartRuntime();
 void ReportNativeRayTracing(const Libs::Graphics::GraphicContext& graphics);
@@ -65,13 +65,13 @@ void RemoveFaultChain();
 
 }
 
-namespace ArchShim::Present {
+namespace KytyShim::Present {
 
 void SubmitCpuFlip(Libs::Graphics::GuestGpu& gpu, const AgcDriver::FlipInfo& info);
 
 }
 
-namespace ArchShim::Entry {
+namespace KytyShim::Entry {
 
 namespace {
 
@@ -88,36 +88,36 @@ bool HostWriteWatched(std::uintptr_t address, std::size_t bytes) {
 extern "C" int ArchstoneCopieJeu();
 namespace Libs::Graphics {
 
-using ArchShim::Entry::g_renderer;
+using KytyShim::Entry::g_renderer;
 
 void Initialize() {
-    if (g_renderer != nullptr) throw std::runtime_error("arch GPU backend: Libs::Graphics::Initialize called twice");
-    ArchShim::InstallFaultChain();
-    GuestArena::GuestArenaSetHostWriteFilter_nid_no_patch(&ArchShim::Entry::HostWriteWatched);
+    if (g_renderer != nullptr) throw std::runtime_error("kyty GPU backend: Libs::Graphics::Initialize called twice");
+    KytyShim::InstallFaultChain();
+    GuestArena::GuestArenaSetHostWriteFilter_nid_no_patch(&KytyShim::Entry::HostWriteWatched);
     const auto width = Config::GetScreenWidth();
     const auto height = Config::GetScreenHeight();
     auto& presenter = WindowInit(width, height);
-    ArchShim::ReportNativeRayTracing(presenter.Renderer().GetGraphics());
+    KytyShim::ReportNativeRayTracing(presenter.Renderer().GetGraphics());
     auto& video_out = VideoOut::VideoOutInit(width, height, presenter);
     g_renderer = &presenter.Renderer();
     std::fprintf(stderr, "[greffe2] grandes copies du jeu : %s\n", ArchstoneCopieJeu() != 0 ? "posees" : "PAS posees"); std::fflush(stderr);
     g_renderer->InitializeGpu(&video_out);
-    ArchShim::RouteInterrupts(*g_renderer);
+    KytyShim::RouteInterrupts(*g_renderer);
 }
 
 void Shutdown() {
-    if (g_renderer == nullptr) throw std::runtime_error("arch GPU backend: Libs::Graphics::Shutdown without Initialize");
+    if (g_renderer == nullptr) throw std::runtime_error("kyty GPU backend: Libs::Graphics::Shutdown without Initialize");
     g_renderer->ShutdownGpu();
     VideoOut::VideoOutShutdown();
     WindowShutdown();
-    ArchShim::RemoveFaultChain();
+    KytyShim::RemoveFaultChain();
     GuestArena::GuestArenaSetHostWriteFilter_nid_no_patch(nullptr);
     g_renderer = nullptr;
 }
 
 }
 
-namespace ArchShim::Entry {
+namespace KytyShim::Entry {
 
 namespace {
 
@@ -216,7 +216,7 @@ void StopGpu() {
     std::lock_guard start(s.startMutex);
     if (s.renderer.load(std::memory_order_acquire) == nullptr) return;
     if (!exclusive) {
-        std::fprintf(stderr, "[arch] GPU shutdown: a submission was still inside the GPU 2 s into the shutdown; leaving the Arch GPU running until the process exits\n");
+        std::fprintf(stderr, "[kyty] GPU shutdown: a submission was still inside the GPU 2 s into the shutdown; leaving the Kyty GPU running until the process exits\n");
         std::fflush(stderr);
         return;
     }
@@ -258,10 +258,10 @@ void ReportPrestartFailure() {
         std::rethrow_exception(s.prestartFailure);
     } catch (const ProcessShutdown&) {
     } catch (const std::exception& error) {
-        std::fprintf(stderr, "[arch] GPU start failed: %s\n", error.what());
+        std::fprintf(stderr, "[kyty] GPU start failed: %s\n", error.what());
         std::fflush(stderr);
     } catch (...) {
-        std::fprintf(stderr, "[arch] GPU start failed\n");
+        std::fprintf(stderr, "[kyty] GPU start failed\n");
         std::fflush(stderr);
     }
 }
@@ -270,7 +270,7 @@ void StopGpuAtExit() {
     try {
         StopGpu();
     } catch (const std::exception& error) {
-        std::fprintf(stderr, "[arch] GPU shutdown failed: %s\n", error.what());
+        std::fprintf(stderr, "[kyty] GPU shutdown failed: %s\n", error.what());
         std::fflush(stderr);
     }
     ReportPrestartFailure();
@@ -330,7 +330,7 @@ bool Submit(std::span<const std::uint32_t> commands, std::uint32_t queue) {
             if (points.empty() && scan.firstIndirect < commands.size()) {
                 if (const auto inner = FindIndirectEopToken(commands.subspan(scan.firstIndirect), tokens)) {
                     char text[200];
-                    std::snprintf(text, sizeof(text), "arch GPU backend: the end-of-pipe release of EOP flip token 0x%08x is inside an indirect buffer; only releases in the submitted command buffer itself are supported", *inner);
+                    std::snprintf(text, sizeof(text), "kyty GPU backend: the end-of-pipe release of EOP flip token 0x%08x is inside an indirect buffer; only releases in the submitted command buffer itself are supported", *inner);
                     throw std::runtime_error(text);
                 }
             }
@@ -370,7 +370,7 @@ Libs::Graphics::RenderContext& Renderer() {
     Libs::Graphics::RenderContext* started = nullptr;
     auto thread = Libc::StartHostThread([&failure, &started] {
         try {
-            ArchShim::StartRuntime();
+            KytyShim::StartRuntime();
             Common::InitializeThreads();
             Libs::Graphics::Initialize();
             started = g_renderer;
@@ -398,10 +398,10 @@ bool GpuStarted() {
 namespace {
 
 bool PrestartEnabled() {
-    const char* value = std::getenv("ARCHPC_ARCH_PRESTART");
+    const char* value = std::getenv("ANYPS5_KYTY_PRESTART");
     if (value == nullptr || *value == '\0') return true;
     const std::string_view text(value);
-    if (text != "0" && text != "1") throw std::runtime_error(std::string("ArchShim: ARCHPC_ARCH_PRESTART=") + value + " is neither 0 nor 1");
+    if (text != "0" && text != "1") throw std::runtime_error(std::string("KytyShim: ANYPS5_KYTY_PRESTART=") + value + " is neither 0 nor 1");
     return text == "1";
 }
 
@@ -429,7 +429,7 @@ void JoinPrestart(bool rethrow) {
     auto& s = state();
     std::lock_guard lock(s.prestartMutex);
     if (s.prestart.joinable()) {
-        if (s.prestart.get_id() == std::this_thread::get_id()) throw std::runtime_error("arch GPU backend: the GPU start thread cannot wait for itself");
+        if (s.prestart.get_id() == std::this_thread::get_id()) throw std::runtime_error("kyty GPU backend: the GPU start thread cannot wait for itself");
         s.prestart.join();
     }
     if (rethrow && s.prestartFailure) std::rethrow_exception(s.prestartFailure);
@@ -464,7 +464,7 @@ void ReleaseFlipPacket(const std::uint32_t* packet) {
 
 }
 
-namespace ArchShim::Entry {
+namespace KytyShim::Entry {
 
 void CheckGuestRange(const void* pointer, std::size_t bytes, std::size_t alignment) {
     const auto address = reinterpret_cast<std::uintptr_t>(pointer);
@@ -478,7 +478,7 @@ bool SubmitDescriptor(const Packet& descriptor, std::uint32_t queue) {
     if (descriptor.flags != 0) throw std::runtime_error("nonzero submission flags are not implemented");
     if (queue != 0 && (queue < ComputeQueueBase || queue >= ComputeQueueBase + ComputeQueueCount)) {
         char text[160];
-        std::snprintf(text, sizeof(text), "arch GPU backend: queue 0x%x is outside Arch's graphics queue and its 56 compute queues (0x20-0x57)", queue);
+        std::snprintf(text, sizeof(text), "kyty GPU backend: queue 0x%x is outside Kyty's graphics queue and its 56 compute queues (0x20-0x57)", queue);
         throw std::runtime_error(text);
     }
     if (descriptor.dw_num == 0) return false;
@@ -495,8 +495,8 @@ namespace AgcDriver {
 
 void Submit(const Packet* packet, std::uint32_t queue) try {
     KernelNoteGpuSubmit_nid_no_patch();
-    ArchShim::Entry::CheckGuestRange(packet, sizeof(Packet), alignof(Packet));
-    ArchShim::Entry::SubmitDescriptor(*packet, queue);
+    KytyShim::Entry::CheckGuestRange(packet, sizeof(Packet), alignof(Packet));
+    KytyShim::Entry::SubmitDescriptor(*packet, queue);
 } catch (const ProcessShutdown&) {
     LibcAwaitExit_nid_postfix();
 }
@@ -506,17 +506,17 @@ void Submit(const Packet* packet, std::uint32_t queue) try {
 extern "C" void AgcDriverSubmitGraphics_nid_postfix(std::uint32_t* commands, std::uint32_t dwords) try {
     KernelNoteGpuSubmit_nid_no_patch();
     const Packet packet{commands, dwords, 0, {}};
-    ArchShim::Entry::SubmitDescriptor(packet, 0);
+    KytyShim::Entry::SubmitDescriptor(packet, 0);
 } catch (const ProcessShutdown&) {
     LibcAwaitExit_nid_postfix();
 }
 
 extern "C" void AgcDriverSuspendPoint_nid_postfix() try {
     const auto body = [] {
-        auto& s = ArchShim::Entry::state();
+        auto& s = KytyShim::Entry::state();
         std::shared_lock gate(s.gate);
-        ArchShim::Entry::CheckStopping();
-        auto& gpu = ArchShim::Entry::Gpu();
+        KytyShim::Entry::CheckStopping();
+        auto& gpu = KytyShim::Entry::Gpu();
         gpu.Done();   // [greffe2] chez eux, AgcSuspendPoint = fin d'image
     };
     body();
@@ -525,11 +525,11 @@ extern "C" void AgcDriverSuspendPoint_nid_postfix() try {
 }
 
 extern "C" void AgcDriverWaitIdle_nid_postfix() try {
-    auto& s = ArchShim::Entry::state();
+    auto& s = KytyShim::Entry::state();
     std::shared_lock gate(s.gate);
-    ArchShim::Entry::CheckStopping();
-    if (!ArchShim::Entry::GpuStarted()) return;
-    auto& renderer = ArchShim::Entry::Renderer();
+    KytyShim::Entry::CheckStopping();
+    if (!KytyShim::Entry::GpuStarted()) return;
+    auto& renderer = KytyShim::Entry::Renderer();
     auto& gpu = renderer.GetGpu();
     gpu.WaitForIdle();
     gpu.SendCommandSync([&renderer] {
@@ -541,36 +541,36 @@ extern "C" void AgcDriverWaitIdle_nid_postfix() try {
 }
 
 extern "C" void AgcDriverPrestartGpu_nid_postfix() try {
-    ArchShim::Entry::PrestartGpu();
+    KytyShim::Entry::PrestartGpu();
 } catch (const ProcessShutdown&) {
     LibcAwaitExit_nid_postfix();
 }
 
 extern "C" void AgcDriverShutdown_nid_postfix() {
-    ArchShim::Entry::StopGpu();
+    KytyShim::Entry::StopGpu();
 }
 
 extern "C" void AgcDriverSubmitFlip_nid_postfix(const AgcDriver::FlipInfo& info) try {
     const auto body = [&info] {
-        auto& s = ArchShim::Entry::state();
+        auto& s = KytyShim::Entry::state();
         std::shared_lock gate(s.gate);
-        ArchShim::Entry::CheckStopping();
-        ArchShim::Entry::RequireOutput(info.handle, "flip references an unregistered video output");
-        auto& gpu = ArchShim::Entry::Gpu();
-        ArchShim::Present::SubmitCpuFlip(gpu, info);
+        KytyShim::Entry::CheckStopping();
+        KytyShim::Entry::RequireOutput(info.handle, "flip references an unregistered video output");
+        auto& gpu = KytyShim::Entry::Gpu();
+        KytyShim::Present::SubmitCpuFlip(gpu, info);
     };
     body();
 } catch (const ProcessShutdown&) {
     LibcAwaitExit_nid_postfix();
 }
 
-static std::uint32_t ReserveEopFlipArch(const AgcDriver::FlipInfo& info) {
-    auto& s = ArchShim::Entry::state();
-    ArchShim::Entry::CheckStopping();
-    ArchShim::Entry::RequireOutput(info.handle, "EOP flip references an unregistered video output");
+static std::uint32_t ReserveEopFlipKyty(const AgcDriver::FlipInfo& info) {
+    auto& s = KytyShim::Entry::state();
+    KytyShim::Entry::CheckStopping();
+    KytyShim::Entry::RequireOutput(info.handle, "EOP flip references an unregistered video output");
     std::lock_guard lock(s.eopMutex);
-    if (s.eopFlips.size() >= ArchShim::Entry::PendingEopFlipLimit) return 0;
-    ArchShim::Entry::require(s.nextEopToken <= AgcDriver::EopFlipTokenLimit, "EOP flip token space exhausted");
+    if (s.eopFlips.size() >= KytyShim::Entry::PendingEopFlipLimit) return 0;
+    KytyShim::Entry::require(s.nextEopToken <= AgcDriver::EopFlipTokenLimit, "EOP flip token space exhausted");
     const auto token = s.nextEopToken++;
     s.eopFlips.push_back({token, info});
     s.eopPending.fetch_add(1, std::memory_order_release);
@@ -578,23 +578,23 @@ static std::uint32_t ReserveEopFlipArch(const AgcDriver::FlipInfo& info) {
 }
 
 extern "C" std::uint32_t AgcDriverReserveEopFlip_nid_postfix(const AgcDriver::FlipInfo& info) {
-    const auto token = ReserveEopFlipArch(info);
+    const auto token = ReserveEopFlipKyty(info);
     return token;
 }
 
 extern "C" std::uint32_t AgcDriverReserveEopFlipAt_nid_postfix(const AgcDriver::FlipInfo& info, std::uint32_t token) {
-    auto& s = ArchShim::Entry::state();
-    ArchShim::Entry::CheckStopping();
-    ArchShim::Entry::require(token >= AgcDriver::EopFlipTokenBase && token <= AgcDriver::EopFlipTokenLimit, "EOP flip token is out of range");
-    ArchShim::Entry::RequireOutput(info.handle, "EOP flip references an unregistered video output");
+    auto& s = KytyShim::Entry::state();
+    KytyShim::Entry::CheckStopping();
+    KytyShim::Entry::require(token >= AgcDriver::EopFlipTokenBase && token <= AgcDriver::EopFlipTokenLimit, "EOP flip token is out of range");
+    KytyShim::Entry::RequireOutput(info.handle, "EOP flip references an unregistered video output");
     std::lock_guard lock(s.eopMutex);
-    const auto found = std::find_if(s.eopFlips.begin(), s.eopFlips.end(), [token](const ArchShim::Entry::PendingEopFlip& flip) { return flip.token == token; });
+    const auto found = std::find_if(s.eopFlips.begin(), s.eopFlips.end(), [token](const KytyShim::Entry::PendingEopFlip& flip) { return flip.token == token; });
     if (found != s.eopFlips.end()) {
         const auto& reserved = found->info;
-        ArchShim::Entry::require(reserved.handle == info.handle && reserved.index == info.index && reserved.mode == info.mode && reserved.argument == info.argument, "EOP flip token is reserved for a different flip");
+        KytyShim::Entry::require(reserved.handle == info.handle && reserved.index == info.index && reserved.mode == info.mode && reserved.argument == info.argument, "EOP flip token is reserved for a different flip");
         throw AgcDriver::EopFlipAlreadyReserved{};
     }
-    if (s.eopFlips.size() >= ArchShim::Entry::PendingEopFlipLimit) return 0;
+    if (s.eopFlips.size() >= KytyShim::Entry::PendingEopFlipLimit) return 0;
     s.eopFlips.push_back({token, info});
     s.eopPending.fetch_add(1, std::memory_order_release);
     s.nextEopToken = std::max(s.nextEopToken, token + 1);
@@ -602,30 +602,30 @@ extern "C" std::uint32_t AgcDriverReserveEopFlipAt_nid_postfix(const AgcDriver::
 }
 
 extern "C" void AgcDriverRegisterVideoOutput_nid_postfix(std::uint32_t handle, const std::shared_ptr<AgcDriver::IVideoOutput>& output) {
-    ArchShim::Entry::require(output != nullptr, "null video output");
-    ArchShim::Entry::CheckStopping();
-    auto& s = ArchShim::Entry::state();
+    KytyShim::Entry::require(output != nullptr, "null video output");
+    KytyShim::Entry::CheckStopping();
+    auto& s = KytyShim::Entry::state();
     std::lock_guard lock(s.outputsMutex);
-    ArchShim::Entry::require(s.outputs.emplace(handle, output).second, "video output already registered");
+    KytyShim::Entry::require(s.outputs.emplace(handle, output).second, "video output already registered");
 }
 
 extern "C" void AgcDriverUnregisterVideoOutput_nid_postfix(std::uint32_t handle, const std::shared_ptr<AgcDriver::IVideoOutput>& output) {
-    auto& s = ArchShim::Entry::state();
+    auto& s = KytyShim::Entry::state();
     {
         std::lock_guard lock(s.outputsMutex);
         const auto found = s.outputs.find(handle);
-        ArchShim::Entry::require(found != s.outputs.end() && found->second == output, "video output registration mismatch");
+        KytyShim::Entry::require(found != s.outputs.end() && found->second == output, "video output registration mismatch");
         s.outputs.erase(found);
     }
     std::lock_guard lock(s.eopMutex);
     const auto pendingBefore = s.eopFlips.size();
-    std::erase_if(s.eopFlips, [handle](const ArchShim::Entry::PendingEopFlip& flip) { return flip.info.handle == handle; });
+    std::erase_if(s.eopFlips, [handle](const KytyShim::Entry::PendingEopFlip& flip) { return flip.info.handle == handle; });
     s.eopPending.fetch_sub(static_cast<std::uint32_t>(pendingBefore - s.eopFlips.size()), std::memory_order_release);
 }
 
 extern "C" void* AgcDriverStaticTable_nid_postfix() {
-    ArchShim::Entry::EnsureDriverMemory();
-    return reinterpret_cast<void*>(ArchShim::Entry::FsTableAddress);
+    KytyShim::Entry::EnsureDriverMemory();
+    return reinterpret_cast<void*>(KytyShim::Entry::FsTableAddress);
 }
 
 extern "C" void AgcDriverPrepareCommandWrite_nid_no_patch(std::uint64_t address, std::size_t bytes) {
@@ -634,7 +634,7 @@ extern "C" void AgcDriverPrepareCommandWrite_nid_no_patch(std::uint64_t address,
 }
 
 extern "C" void AgcDriverStoreGuestLabel_nid_postfix(std::uint64_t* pointer, std::uint64_t value) {
-    ArchShim::Entry::CheckMappedRange(pointer, sizeof(*pointer), std::atomic_ref<std::uint64_t>::required_alignment);
+    KytyShim::Entry::CheckMappedRange(pointer, sizeof(*pointer), std::atomic_ref<std::uint64_t>::required_alignment);
     const auto address = reinterpret_cast<std::uint64_t>(pointer);
     {
         const GuestArena::HostWrite prepared(pointer, sizeof(*pointer));
@@ -644,15 +644,15 @@ extern "C" void AgcDriverStoreGuestLabel_nid_postfix(std::uint64_t* pointer, std
 }
 
 extern "C" void AgcDriverLockVulkanLoader_nid_postfix() {
-    ArchShim::Entry::state().vulkanLoader.lock();
+    KytyShim::Entry::state().vulkanLoader.lock();
 }
 
 extern "C" void AgcDriverUnlockVulkanLoader_nid_postfix() {
-    ArchShim::Entry::state().vulkanLoader.unlock();
+    KytyShim::Entry::state().vulkanLoader.unlock();
 }
 
-// [rejeu-arch] jetons des flips de fin de pipeline encore en attente, pour l'enregistreur.
-namespace ArchShim::Entry {
+// [rejeu-kyty] jetons des flips de fin de pipeline encore en attente, pour l'enregistreur.
+namespace KytyShim::Entry {
 std::vector<std::uint32_t> PendingEopFlipTokens() {
     auto& s = state();
     std::lock_guard lock(s.eopMutex);

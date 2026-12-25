@@ -100,11 +100,12 @@ public:
 		const auto end = vaddr + size;
 		auto entry = first;
 		for (auto page = vaddr >> PageBits; page < end >> PageBits; ++page) {
-			auto& bucket = m_buckets[page / BucketPages];
+			const auto b = page / BucketPages;
+			auto& bucket = m_buckets[b];
 			auto* entries = bucket.load(std::memory_order_acquire);
 			if (entries == nullptr) {
 				if (first == 0) {
-					page = (page / BucketPages + 1u) * BucketPages - 1u;
+					page = (b + 1u) * BucketPages - 1u;
 					continue;
 				}
 				auto* created = new std::atomic<uint32_t>[BucketPages] {};
@@ -114,7 +115,22 @@ public:
 					delete[] created;
 				}
 			}
-			entries[page % BucketPages].store(entry, std::memory_order_relaxed);
+			auto& gbucket = m_granule_counts[b];
+			auto* counts = gbucket.load(std::memory_order_acquire);
+			if (counts == nullptr) {
+				auto* created = new std::atomic<uint16_t>[GranulesPerBucket] {};
+				if (gbucket.compare_exchange_strong(counts, created, std::memory_order_acq_rel)) {
+					counts = created;
+				} else {
+					delete[] created;
+				}
+			}
+			const auto idx = page % BucketPages;
+			const uint32_t prev = entries[idx].exchange(entry, std::memory_order_relaxed);
+			if ((prev == 0) != (entry == 0)) {
+				if (entry != 0) counts[idx / PagesPerGranule].fetch_add(1, std::memory_order_relaxed);
+				else counts[idx / PagesPerGranule].fetch_sub(1, std::memory_order_relaxed);
+			}
 			if (step) ++entry;
 		}
 	}
@@ -237,14 +253,33 @@ public:
 		if (open) run(start, (BucketCount * BucketPages << PageBits) - start);
 	}
 
+	// [Archstone vitesse] Collecte instantanee par compteur 2 Mio (512 uint16 = 1 Kio/bucket au lieu de 65536 uint32 = 256 Kio).
+	void CollectGranules2M(std::vector<uint32_t>* out) const {
+		out->clear();
+		constexpr uint64_t MaxGranule = uint64_t {1} << 19u;
+		for (uint64_t bucket = 0; bucket < BucketCount; ++bucket) {
+			const auto* counts = m_granule_counts[bucket].load(std::memory_order_acquire);
+			if (counts == nullptr) continue;
+			const uint64_t base_g = bucket * GranulesPerBucket;
+			if (base_g >= MaxGranule) break;
+			for (uint64_t g = 0; g < GranulesPerBucket && base_g + g < MaxGranule; ++g) {
+				if (counts[g].load(std::memory_order_relaxed) != 0)
+					out->push_back(static_cast<uint32_t>(base_g + g));
+			}
+		}
+	}
+
 private:
 	static constexpr uint8_t ProbeMask = 3;
+	static constexpr uint64_t PagesPerGranule   = uint64_t {1} << (21u - PageBits);
+	static constexpr uint64_t GranulesPerBucket = BucketPages / PagesPerGranule;
 
 	[[nodiscard]] static unsigned ProbeShift(uint64_t host) {
 		return static_cast<unsigned>(((host >> 12u) & 3u) * 2u);
 	}
 
 	std::array<std::atomic<std::atomic<uint32_t>*>, BucketCount> m_buckets {};
+	std::array<std::atomic<std::atomic<uint16_t>*>, BucketCount> m_granule_counts {};
 	std::array<std::atomic<std::atomic<uint8_t>*>, BucketCount> m_exec {};
 	std::array<std::atomic<std::atomic<uint8_t>*>, BucketCount> m_probe {};
 };
@@ -415,10 +450,10 @@ bool ValidRange(uint64_t vaddr, uint64_t size) {
 
 #ifndef _WIN32
 bool SparseReadsEnabled() {
-	const char* value = std::getenv("ARCHPC_ARCH_SPARSE_READS");
+	const char* value = std::getenv("ANYPS5_KYTY_SPARSE_READS");
 	if (value == nullptr || *value == '\0') return true;
 	const std::string_view text(value);
-	if (text != "0" && text != "1") Shim::Fail("ArchShim memory: ARCHPC_ARCH_SPARSE_READS=%s is neither 0 nor 1\n", value);
+	if (text != "0" && text != "1") Shim::Fail("KytyShim memory: ANYPS5_KYTY_SPARSE_READS=%s is neither 0 nor 1\n", value);
 	return text == "1";
 }
 #endif
@@ -523,7 +558,7 @@ void CopyReadable(uint64_t start, uint8_t* destination, uint64_t bytes) {
 size_t ReadOwnMemory(const iovec& local, const iovec* remote, size_t count) {
 	const auto read = ::process_vm_readv(State().pid, &local, 1, remote, count, 0);
 	if (read >= 0) return static_cast<size_t>(read);
-	if (errno != EFAULT) Shim::Fail("ArchShim memory: process_vm_readv on guest memory failed: %s\n", std::strerror(errno));
+	if (errno != EFAULT) Shim::Fail("KytyShim memory: process_vm_readv on guest memory failed: %s\n", std::strerror(errno));
 	return 0;
 }
 
@@ -667,7 +702,7 @@ int GuestProtectionBits(Common::VirtualMemory::Mode mode) {
 
 void OnViewChange(std::uintptr_t address, std::size_t bytes, std::uint64_t offset) {
 	if (((address | bytes) & PageMask) != 0) {
-		Shim::Fail("ArchShim memory: libkernel reported a view change 0x%016" PRIx64 "+0x%zx that is not 16 KiB aligned\n", static_cast<uint64_t>(address), bytes);
+		Shim::Fail("KytyShim memory: libkernel reported a view change 0x%016" PRIx64 "+0x%zx that is not 16 KiB aligned\n", static_cast<uint64_t>(address), bytes);
 	}
 	std::lock_guard lock(HookMutex());
 	auto& pages = Pages();
@@ -695,7 +730,7 @@ void OnViewChange(std::uintptr_t address, std::size_t bytes, std::uint64_t offse
 	bool step = false;
 	if (offset != DirectMemoryViewPrivate) {
 		if ((offset & PageMask) != 0 || (offset >> PageBits) + (bytes >> PageBits) >= PrivateEntry) {
-			Shim::Fail("ArchShim memory: libkernel reported view offset 0x%016" PRIx64 " for 0x%016" PRIx64 "+0x%zx\n", offset, static_cast<uint64_t>(address), bytes);
+			Shim::Fail("KytyShim memory: libkernel reported view offset 0x%016" PRIx64 " for 0x%016" PRIx64 "+0x%zx\n", offset, static_cast<uint64_t>(address), bytes);
 		}
 		first = static_cast<uint32_t>(offset >> PageBits) + 1u;
 		step = true;
@@ -708,7 +743,7 @@ void OnViewChange(std::uintptr_t address, std::size_t bytes, std::uint64_t offse
 
 void OnProtectionChange(std::uintptr_t address, std::size_t bytes, int protection) {
 	if (UINT64_MAX - address < bytes) {
-		Shim::Fail("ArchShim memory: libkernel reported a protection change 0x%016" PRIx64 "+0x%zx past the address space\n", static_cast<uint64_t>(address), bytes);
+		Shim::Fail("KytyShim memory: libkernel reported a protection change 0x%016" PRIx64 "+0x%zx past the address space\n", static_cast<uint64_t>(address), bytes);
 	}
 	Pages().StoreExecutable(address, address + bytes, protection >= 0 && (protection & 0x04) != 0);
 	ForgetProbes(address, bytes);
@@ -726,10 +761,10 @@ void EnableViewOnce() {
 	std::size_t view_bytes = 0;
 	try {
 		if (!DirectMemoryEnableView_nid_no_patch(&OnViewChange, &view, &guest_bytes, &view_bytes)) {
-			Shim::Fail("ArchShim memory: the guest arena is not available, so guest memory has no second view\n");
+			Shim::Fail("KytyShim memory: the guest arena is not available, so guest memory has no second view\n");
 		}
 	} catch (const std::exception& error) {
-		Shim::Fail("ArchShim memory: enabling the second view of guest memory failed: %s\n", error.what());
+		Shim::Fail("KytyShim memory: enabling the second view of guest memory failed: %s\n", error.what());
 	}
 	std::uintptr_t arena_base = 0;
 	std::size_t arena_bytes = 0;
@@ -742,13 +777,13 @@ void EnableViewOnce() {
 	state.base = view;
 	state.guest_bytes = guest_bytes;
 	state.view_bytes = view_bytes;
-	std::fprintf(stderr, "[arch] second view of guest memory at %p: guest range 0x%zx bytes, direct memory after it, 0x%zx bytes in all\n", static_cast<void*>(view), guest_bytes, view_bytes);
+	std::fprintf(stderr, "[kyty] second view of guest memory at %p: guest range 0x%zx bytes, direct memory after it, 0x%zx bytes in all\n", static_cast<void*>(view), guest_bytes, view_bytes);
 #ifndef _WIN32
 	if (SparseReadsEnabled()) {
 		int guest_file = -1;
 		int direct_file = -1;
 		if (!DirectMemoryViewFiles_nid_no_patch(&guest_file, &direct_file) || guest_file < 0 || direct_file < 0) {
-			Shim::Fail("ArchShim memory: libkernel did not give the files behind the second view of guest memory\n");
+			Shim::Fail("KytyShim memory: libkernel did not give the files behind the second view of guest memory\n");
 		}
 		state.guest_file = guest_file;
 		state.direct_file = direct_file;
@@ -925,12 +960,7 @@ uint64_t MappedRunEnd(uint64_t vaddr) {
 }
 
 void Granules2M(std::vector<uint32_t>* out) {
-	out->clear();
-	Pages().ForEachMappedRun([&](uint64_t start, uint64_t size) {
-		for (auto g = start >> 21u; g <= (start + size - 1u) >> 21u && g < (uint64_t {1} << 19u); ++g) {
-			if (out->empty() || out->back() < g) out->push_back(static_cast<uint32_t>(g));
-		}
-	});
+	Pages().CollectGranules2M(out);
 }
 
 void ViewBounds(uint64_t* base, uint64_t* size) {
@@ -1037,14 +1067,14 @@ bool IsFullyMapped(uint64_t vaddr, uint64_t size) {
 
 uint64_t ClampRangeSize(uint64_t vaddr, uint64_t size) {
 	if (!ValidRange(vaddr, size)) {
-		Shim::Fail("ArchShim memory: attempted to access invalid address 0x%016" PRIx64 " with size 0x%016" PRIx64 "\n", vaddr, size);
+		Shim::Fail("KytyShim memory: attempted to access invalid address 0x%016" PRIx64 " with size 0x%016" PRIx64 "\n", vaddr, size);
 	}
 	if (IsFullyMapped(vaddr, size)) return size;
 	const auto clamped = MappedPrefix(vaddr, size);
 	if (clamped == 0) {
-		Shim::Fail("ArchShim memory: attempted to access invalid address 0x%016" PRIx64 " with size 0x%016" PRIx64 "\n", vaddr, size);
+		Shim::Fail("KytyShim memory: attempted to access invalid address 0x%016" PRIx64 " with size 0x%016" PRIx64 "\n", vaddr, size);
 	}
-	if (FirstClamp(vaddr, size, clamped)) std::fprintf(stderr, "ArchShim memory: clamped buffer range addr=0x%016" PRIx64 " size=0x%016" PRIx64 " to 0x%016" PRIx64 "\n", vaddr, size, clamped);
+	if (FirstClamp(vaddr, size, clamped)) std::fprintf(stderr, "KytyShim memory: clamped buffer range addr=0x%016" PRIx64 " size=0x%016" PRIx64 " to 0x%016" PRIx64 "\n", vaddr, size, clamped);
 	return clamped;
 }
 
@@ -1077,13 +1107,13 @@ bool CopySparseMemory(uint64_t vaddr, void* data, uint64_t size) {
 	return CopySparse<true>(vaddr, data, size);
 }
 
-// [vp-arch] levier slot 15 (Tune.cpp) : bit 2 = un seul VirtualProtect par plage mappee.
+// [vp-kyty] levier slot 15 (Tune.cpp) : bit 2 = un seul VirtualProtect par plage mappee.
 extern "C" int Aps5TuneGet(int slot);
-// [vp-arch] compteur du repli du bit 4 : nombre d'appels uniques refuses (la boucle par granule
+// [vp-kyty] compteur du repli du bit 4 : nombre d'appels uniques refuses (la boucle par granule
 // reprend alors). Sans objet tant que le bit 4 est a 0 : le bloc n'est jamais atteint.
 namespace {
 std::atomic<uint64_t> g_vp1_echecs {0};
-// [vp-arch] compteur NOYAU : nombre d'appels VirtualProtect reellement emis par le shim.
+// [vp-kyty] compteur NOYAU : nombre d'appels VirtualProtect reellement emis par le shim.
 // C'est la seule mesure qui voit l'effet du bit 4 (le compteur du moteur, vprotect, est
 // inchange par construction : le bit 4 agit SOUS lui). A comparer aux fautes/image.
 std::atomic<uint64_t> g_vp_noyau {0};
@@ -1481,7 +1511,7 @@ bool ProtectGuestHostMemory(uint64_t vaddr, uint64_t size, Common::VirtualMemory
 	const auto host_first = vaddr & ~uint64_t {0xfff};
 	const auto host_end = (vaddr + size + 0xfff) & ~uint64_t {0xfff};
 	VpDiagSample(host_first, host_end, size, static_cast<int>(mode), reinterpret_cast<uint64_t>(__builtin_return_address(0)), mapped_pages);   // [vp-diag] inerte si slot 16 = 0
-	// [vp-arch] adapte de ArchGPU (GPL-2.0-only), commit 30f04f7b (bit 2 du levier slot 15) :
+	// [vp-kyty] adapte de KytyPS5 (GPL-2.0-only), commit 30f04f7b (bit 2 du levier slot 15) :
 	// une plage dont tous les granules sont mappes prend UN VirtualProtect au lieu d'un par
 	// granule. Si l'appel echoue (pages non commitees, regions distinctes), on retombe sur la
 	// boucle d'origine, inchangee.
@@ -1502,8 +1532,8 @@ bool ProtectGuestHostMemory(uint64_t vaddr, uint64_t size, Common::VirtualMemory
 		}
 	}
 #endif
-	bool     vp_arch_done  = false;
-	uint64_t vp_arch_pages = 0;
+	bool     vp_kyty_done  = false;
+	uint64_t vp_kyty_pages = 0;
 	if ((static_cast<uint32_t>(Aps5TuneGet(15)) & 4u) != 0 && host_first < host_end && !lev34_saute) {
 		bool all_mapped = true;
 		for (auto granule = host_first & ~PageMask; granule < host_end && all_mapped; granule += PageSize) {
@@ -1511,16 +1541,16 @@ bool ProtectGuestHostMemory(uint64_t vaddr, uint64_t size, Common::VirtualMemory
 		}
 		if (all_mapped) {
 			DWORD previous = 0;
-			vp_arch_done = Aps5ProtectTimed(reinterpret_cast<void*>(static_cast<std::uintptr_t>(host_first)),
+			vp_kyty_done = Aps5ProtectTimed(reinterpret_cast<void*>(static_cast<std::uintptr_t>(host_first)),
 			                                host_end - host_first, host_protection, &previous,
 			                                writable ? 1 : 0) != 0;
-			if (!vp_arch_done) {
+			if (!vp_kyty_done) {
 				Aps5Vp1EchecsAdd();
 			} else {
 				// [prot-coal] v2 : pages reellement couvertes par cet appel unique. C'est le
 				// chemin CHAUD depuis que le slot 15 vaut 4 (mode=4) : la boucle de granules
 				// ci-dessous ne s'execute alors jamais.
-				vp_arch_pages = (host_end - host_first) / PageSize;
+				vp_kyty_pages = (host_end - host_first) / PageSize;
 			}
 		}
 	}
@@ -1538,17 +1568,17 @@ bool ProtectGuestHostMemory(uint64_t vaddr, uint64_t size, Common::VirtualMemory
 		// [prot-coal] v2 : la requete traitee par le chemin bit 2 (UN VirtualProtect pour toute
 		// la plage) etait invisible : la boucle de granules ne s'execute pas, donc demandes
 		// restait a 0 et le rapport affichait pages/appel=0.00 alors que des milliers de pages
-		// etaient protegees. On la compte ici : 1 appel, vp_arch_pages pages.
+		// etaient protegees. On la compte ici : 1 appel, vp_kyty_pages pages.
 		// Les pages que levier 34 a sautees (protection deja en place) sont comptees a part :
 		// ce sont des pages DEMANDEES sans appel noyau, la seule marge restante du levier.
-		coal_pages += vp_arch_pages;
-		if (vp_arch_pages != 0) {
+		coal_pages += vp_kyty_pages;
+		if (vp_kyty_pages != 0) {
 			coal_appels += 1;
-			if (vp_arch_pages > 1) { coal_fusions += 1; }
+			if (vp_kyty_pages > 1) { coal_fusions += 1; }
 		}
 		if (lev34_saute) { coal_sautees += (host_end - host_first) / PageSize; }
 	}
-	for (auto start = vp_arch_done || lev34_saute ? host_end : host_first; start < host_end;) {
+	for (auto start = vp_kyty_done || lev34_saute ? host_end : host_first; start < host_end;) {
 		auto stop = std::min(host_end, (start | PageMask) + 1u);
 		if (mapped_pages.Load(start >> PageBits) != 0) {
 #ifdef _WIN32
@@ -1653,7 +1683,7 @@ uint64_t AllocateRuntimeMemory(uint64_t search_addr, uint64_t size, Common::Virt
 	try {
 		if (DoMapAnon_nid_no_patch(&address, (size + PageMask) & ~PageMask, GuestProtectionBits(mode), fixed ? GuestMapFixed : 0, PageSize, fixed) != 0) return 0;
 	} catch (const std::exception& error) {
-		std::fprintf(stderr, "ArchShim memory: runtime memory \"%s\" of 0x%" PRIx64 " bytes not mapped: %s\n", name, size, error.what());
+		std::fprintf(stderr, "KytyShim memory: runtime memory \"%s\" of 0x%" PRIx64 " bytes not mapped: %s\n", name, size, error.what());
 		return 0;
 	}
 	return reinterpret_cast<std::uintptr_t>(address);
@@ -1664,7 +1694,7 @@ bool FreeGuestMemory(uint64_t vaddr, uint64_t size) {
 	try {
 		return DoMunmap_nid_no_patch(reinterpret_cast<void*>(static_cast<std::uintptr_t>(vaddr)), (size + PageMask) & ~PageMask) == 0;
 	} catch (const std::exception& error) {
-		Shim::Fail("ArchShim memory: freeing runtime memory 0x%016" PRIx64 "+0x%" PRIx64 " failed: %s\n", vaddr, size, error.what());
+		Shim::Fail("KytyShim memory: freeing runtime memory 0x%016" PRIx64 "+0x%" PRIx64 " failed: %s\n", vaddr, size, error.what());
 	}
 }
 

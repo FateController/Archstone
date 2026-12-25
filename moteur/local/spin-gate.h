@@ -1,12 +1,12 @@
 #pragma once
-// Whether the hand-off workers (Arch.Record, Arch.Upload) may spin for new work before they block. A spin spares the
+// Whether the hand-off workers (Kyty.Record, Kyty.Upload) may spin for new work before they block. A spin spares the
 // producer, the render thread, a wake-up system call per hand-off (at the 1-1 bench 7 recording-worker sleeps a frame
 // instead of ~240: render thread ~0.25 ms a frame, 1-2% fps on the test PC's 22 CPUs) and burns ~1-1.3 CPUs between
 // hand-offs. Where the game's threads want the CPUs, that burn is taken from them, the more so in the bursts of its
 // job system: held to 6 of the test PC's cores, the 1-1 bench kept its fps but its 1% lows fell from 53-59 to 33-49 fps
 // spinning; held to 4, 43-50 fps with lows of 3-5 spinning, 57-63 not. So the workers spin while the processors this
 // process may run on keep three CPUs idle on average (measured every 250 ms, spinning included), and again from five
-// (more than the spins' own burn: no flapping). arch_local_spin_gate (ARCH_SPIN_GATE): 1 so, 0 always spin, 2 never.
+// (more than the spins' own burn: no flapping). kyty_local_spin_gate (KYTY_SPIN_GATE): 1 so, 0 always spin, 2 never.
 //
 // With 1, nothing spins while the weave runs beside the shader prefetch (Quiet): the prefetch translates on the
 // processors the spins, the scout and the weave's workers take. At the 1-1 bench without the prefetch cache, the
@@ -24,7 +24,7 @@
 #include <mutex>
 
 extern "C" {
-inline volatile std::atomic<uint32_t> arch_local_spin_gate {1};
+inline volatile std::atomic<uint32_t> kyty_local_spin_gate {1};
 }
 
 namespace SpinGate {
@@ -78,7 +78,7 @@ inline void Measure(int64_t now) {
 
 // A worker about to spin: whether it may (the recording worker measures: `measure`).
 inline bool Open(bool measure) {
-	if (const auto mode = arch_local_spin_gate.load(std::memory_order_relaxed); mode != 1) return mode == 0;
+	if (const auto mode = kyty_local_spin_gate.load(std::memory_order_relaxed); mode != 1) return mode == 0;
 	if (!measure) return g_open.load(std::memory_order_relaxed) && !Quieted();
 	const int64_t now =
 	    std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();

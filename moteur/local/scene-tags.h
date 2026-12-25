@@ -1,5 +1,5 @@
 #pragma once
-// Pipelines by scene (ARCH_SCENE_WARMUP, default on where the game reports its scenes): which recorded pipeline recipes
+// Pipelines by scene (KYTY_SCENE_WARMUP, default on where the game reports its scenes): which recorded pipeline recipes
 // (LocalShaderWarmup::RecipeKey) each scene of the game bound - a place the game loads as a whole, Demon's Souls' maps
 // (libAmpr: the map's .arealoadlist read) - kept beside the warmup recording (<recording>.scenes). The warmup then makes
 // the pipelines of the scene the game loads instead of every recorded one: each live pipeline holds ~220 KB of the NVIDIA
@@ -98,13 +98,13 @@ inline std::unordered_set<uint64_t> Recipes(uint32_t scene) {
 }
 
 // The file beside a warmup recording, tied to its identity line (another recording's recipe indices mean other recipes).
-// Layout: "ArchSceneTags1:" identity, XXH3 of the payload, payload = scene count, per scene: id, visits, recipe count,
+// Layout: "KytySceneTags1:" identity, XXH3 of the payload, payload = scene count, per scene: id, visits, recipe count,
 // recipes. A missing, foreign or damaged file starts empty.
 inline bool Load(const std::filesystem::path& path, const std::string& identity) {
 	auto&           s = Get();
 	std::lock_guard lock(s.mutex);
 	s.path     = path;
-	s.identity = "ArchSceneTags1:" + identity;
+	s.identity = "KytySceneTags1:" + identity;
 	s.tags.clear();
 	s.visits.clear();
 	std::ifstream file(path, std::ios::binary | std::ios::ate);

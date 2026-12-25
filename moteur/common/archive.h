@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_ARCHIVE_H_
-#define ARCH_COMMON_ARCHIVE_H_
+#ifndef KYTY_COMMON_ARCHIVE_H_
+#define KYTY_COMMON_ARCHIVE_H_
 
 #include "common/file.h"
 
@@ -24,7 +24,7 @@ public:
 	// A read at `offset` that leaves the position alone: any number of threads can share the file.
 	uint32_t ReadAt(uint64_t offset, void* data, uint32_t size) const;
 
-	ARCH_CLASS_NO_COPY(ArchiveFile);
+	KYTY_CLASS_NO_COPY(ArchiveFile);
 
 private:
 	struct Private;
@@ -50,4 +50,4 @@ private:
 
 } // namespace Common
 
-#endif /* ARCH_COMMON_ARCHIVE_H_ */
+#endif /* KYTY_COMMON_ARCHIVE_H_ */

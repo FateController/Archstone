@@ -5,7 +5,7 @@
 #include <optional>
 
 // Engine console variables for the game's own command-line file: Demon's Souls' defaults (gameArgs.cpp) and
-// ARCH_GAME_CONVARS="name=value;name=value" give a read-only open of the PackageCmdLineArgs.txt the game ships a copy
+// KYTY_GAME_CONVARS="name=value;name=value" give a read-only open of the PackageCmdLineArgs.txt the game ships a copy
 // with a "+name=value" line per entry added (Demon's Souls passes every line of that file to its console at boot),
 // so engine settings change without touching the game's files. With the game's super resolution path on
 // (loader/demonsSoulsSuperResolution.h), a read of RenderConfig_PS5_Perf.txt gets a copy whose r_Wants4K line asks

@@ -1,7 +1,7 @@
-#ifndef ARCH_LOCAL_WRITE_GUARD_H_
-#define ARCH_LOCAL_WRITE_GUARD_H_
+#ifndef KYTY_LOCAL_WRITE_GUARD_H_
+#define KYTY_LOCAL_WRITE_GUARD_H_
 
-// ARCH_WRITE_GUARD (1 on, 0 off; unset: on under ARCH_SPECULATE=4 only): a guest memory write of the command processor
+// KYTY_WRITE_GUARD (1 on, 0 off; unset: on under KYTY_SPECULATE=4 only): a guest memory write of the command processor
 // (WriteGuestMemory: WRITE_DATA, an end-of-pipe label, the reference clock) made while older upload jobs are pending
 // lands at once and is hidden from the game until those jobs are done, instead of waiting for them (AsyncUpload::Drain,
 // issue #196).
@@ -43,8 +43,8 @@
 #include <vector>
 
 extern "C" {
-extern volatile std::atomic_uint32_t arch_local_write_guard_mode;
-extern volatile std::atomic_uint32_t arch_local_speculate_mode; // ARCH_SPECULATE (performance-switches.h)
+extern volatile std::atomic_uint32_t kyty_local_write_guard_mode;
+extern volatile std::atomic_uint32_t kyty_local_speculate_mode; // KYTY_SPECULATE (performance-switches.h)
 }
 
 namespace Libs::LibKernel::Memory {
@@ -64,7 +64,7 @@ inline verrous::shared_mutex                   g_lock;
 inline std::unordered_map<uint64_t, Entry> g_pages;     // under g_lock
 inline uint64_t                            g_token = 0; // under g_lock
 inline std::atomic<uint32_t>               g_count {0}; // g_pages.size(), for the readers' fast path
-// Pages newly guarded so far (ARCH_WRITE_GUARD_SPEC: a speculation's thread, translating while the GPU thread writes,
+// Pages newly guarded so far (KYTY_WRITE_GUARD_SPEC: a speculation's thread, translating while the GPU thread writes,
 // rebases its command buffers when it moved: ProcessPm4).
 inline std::atomic<uint64_t>               g_arms {0};
 // The upload worker: it cannot wait for a lift its own queue holds (async-upload.h sets it).
@@ -73,12 +73,12 @@ inline thread_local bool t_no_wait = false;
 // for a second is a cycle (OnFault).
 inline uint64_t (*g_upload_done)() = nullptr;
 
-// ARCH_WRITE_GUARD: 1 on, 0 off; not set (2): on under ARCH_SPECULATE=4 only (graphicsRun.cpp).
+// KYTY_WRITE_GUARD: 1 on, 0 off; not set (2): on under KYTY_SPECULATE=4 only (graphicsRun.cpp).
 [[nodiscard]] inline bool Enabled() {
-	const auto mode = arch_local_write_guard_mode.load(std::memory_order_relaxed);
-	return mode == 1 || (mode == 2 && ::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4);
+	const auto mode = kyty_local_write_guard_mode.load(std::memory_order_relaxed);
+	return mode == 1 || (mode == 2 && ::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4);
 }
-// ARCH_WRITE_GUARD_SPEC (live write_guard_spec, on by default under ARCH_SPECULATE=4): the guard in mode 4 too: the
+// KYTY_WRITE_GUARD_SPEC (live write_guard_spec, on by default under KYTY_SPECULATE=4): the guard in mode 4 too: the
 // normal path's guest writes and a commit's (Speculation::After), instead of draining the upload queue before them.
 // The speculation's threads read a guarded page through the backing view (Spec::State::CopyGuest, GuardTable), the
 // bytes the GPU thread wrote, as its own reads do: a speculation reads the processor's writes, it does not release
@@ -86,14 +86,14 @@ inline uint64_t (*g_upload_done)() = nullptr;
 [[nodiscard]] inline bool InSpeculation() {
 	// (The lambda's type named: atoll's long long and ModeToggle::Default's int64_t, long on Linux, are two types there.)
 	static auto& on = LiveSwitch::Find("write_guard_spec", []() -> int64_t {
-		const char* value = std::getenv("ARCH_WRITE_GUARD_SPEC");
+		const char* value = std::getenv("KYTY_WRITE_GUARD_SPEC");
 		if (value != nullptr) return std::atoll(value);
 		return ModeToggle::Default("write_guard_spec");
 	}());
 	return on.load(std::memory_order_relaxed) != 0;
 }
 
-// ARCH_WRITE_GUARD_LOCKFREE (live write_guard_lockfree, default 1): the readers' check without g_lock first
+// KYTY_WRITE_GUARD_LOCKFREE (live write_guard_lockfree, default 1): the readers' check without g_lock first
 // (GuardedBacking: mode 4's threads spent 7-8.5 % of their time acquiring it shared, 4 Nov), and a speculation's thread
 // rebases its command buffers only for a page newly guarded inside them (ProcessPm4). 0: the lock at every check and a
 // rebase at every new guard, as before. The tables below are kept whatever the switch (it can be flipped live).
@@ -102,7 +102,7 @@ inline uint64_t (*g_upload_done)() = nullptr;
 	return on.load(std::memory_order_relaxed) != 0;
 }
 
-// ARCH_WRITE_GUARD_FAST (live write_guard_fast, default 0): the GPU thread's guarded writes and its reads of the pages
+// KYTY_WRITE_GUARD_FAST (live write_guard_fast, default 0): the GPU thread's guarded writes and its reads of the pages
 // they guarded without g_lock where they can (4 Nov: GuardedWrite was 7.2-7.7 % of the render thread, half of it
 // waiting for g_lock; its reads of the pages it had just guarded took the filter's maybe, the lock and a mapping
 // lookup each). A write probes the filter and takes the lock shared once, only on a maybe, for both of its lookups
@@ -113,7 +113,7 @@ inline uint64_t (*g_upload_done)() = nullptr;
 	return on.load(std::memory_order_relaxed) != 0;
 }
 
-// ARCH_WRITE_GUARD_WAIT_LOCKFREE (live write_guard_wait_lockfree, default 1): a fault's wait for its page's lift without
+// KYTY_WRITE_GUARD_WAIT_LOCKFREE (live write_guard_wait_lockfree, default 1): a fault's wait for its page's lift without
 // g_lock (OnFault). The page is out once its filter bucket counts none (the filter's exact "no"), and maybe out once a
 // page of its bucket left (its g_gone moved): only then the lock, shared, to ask g_pages. A fault on a page of a bucket
 // that counts none (the trackers' faults, most of them) goes on without the lock. 0: as before, the exclusive lock at
@@ -160,7 +160,7 @@ inline void                  NoteGone(uint64_t page) {
     g_gone[FilterIndex(page)].fetch_add(1, std::memory_order_release);
 }
 
-// (ARCH_WRITE_GUARD_FAST.) The arming thread's own guarded pages (only GuardedWrite arms, on the GPU thread): a page,
+// (KYTY_WRITE_GUARD_FAST.) The arming thread's own guarded pages (only GuardedWrite arms, on the GPU thread): a page,
 // its backing view when one mapping covers it, and its bucket's g_gone when it was armed. Direct-mapped by the filter's
 // index (a collision overwrites: a miss). Made on the thread's first fast arm; null on every other thread, which then
 // asks g_pages as before.
@@ -196,7 +196,7 @@ inline void OwnNote(uint64_t page, const uint8_t* backing) {
 	if (t_own == nullptr) t_own = new Own[OwnSlots] {}; // (the GPU thread's, for the process's life)
 	OwnSlot(t_own, page) = Own {page, backing, g_gone[FilterIndex(page)].load(std::memory_order_relaxed)};
 }
-// (ARCH_WRITE_GUARD_FAST.) The backing view of [vaddr, vaddr + size) when each of its pages is one this thread guarded
+// (KYTY_WRITE_GUARD_FAST.) The backing view of [vaddr, vaddr + size) when each of its pages is one this thread guarded
 // and still is (their backing contiguous), from its own table: no lock, no mapping lookup. Null: not known here (the
 // caller asks g_pages, as before). A lift racing this check is the race GuardedBacking's lock had too (the answer of
 // a check just before the lift): the backing view of a page still mapped holds the guest view's bytes. An unmap drops
@@ -258,10 +258,10 @@ template <typename InRange>
 // the bytes it wrote are there).
 [[nodiscard]] inline const void* GuardedBacking(uint64_t vaddr, uint64_t size) {
 	if (g_count.load(std::memory_order_acquire) == 0) return nullptr;
-	// (ARCH_WRITE_GUARD_FAST: the GPU thread's reads of the pages it guarded from its own table.)
+	// (KYTY_WRITE_GUARD_FAST: the GPU thread's reads of the pages it guarded from its own table.)
 	if (Fast())
 		if (const void* own = OwnBacking(vaddr, size)) return own;
-	// (ARCH_WRITE_GUARD_LOCKFREE: the lock only on a maybe, and the answer then from g_pages, as before: a lift since
+	// (KYTY_WRITE_GUARD_LOCKFREE: the lock only on a maybe, and the answer then from g_pages, as before: a lift since
 	// the probe leaves the page out of it, its protection restored.)
 	if (LockFree() && !MayBeGuarded(vaddr, size)) return nullptr;
 	{
@@ -337,7 +337,7 @@ inline void Lift(uint64_t page, uint64_t token) {
 	if (auto it = g_pages.find(page); it != g_pages.end() && it->second.token == token) LiftLocked(it);
 }
 
-// ARCH_GUARD_HONOUR_UNLOCKED (live guard_honour_unlocked; -1, the default: on under ARCH_SPECULATE=4; 1 on, 0 off):
+// KYTY_GUARD_HONOUR_UNLOCKED (live guard_honour_unlocked; -1, the default: on under KYTY_SPECULATE=4; 1 on, 0 off):
 // Honour's protection change over a range with no guarded page is made outside g_lock (before, it held g_lock shared
 // across the protect, and
 // the GPU thread's arm waits behind it: 1.1 / 2.3 / 1.7 ms a frame held by the GPU thread / upload worker / others).
@@ -361,7 +361,7 @@ inline std::atomic<int64_t>& HonourUnlockedSwitch() {
 }
 [[nodiscard]] inline bool HonourUnlockedOn() {
 	const auto v = HonourUnlockedSwitch().load(std::memory_order_relaxed);
-	return v > 0 || (v < 0 && ::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4);
+	return v > 0 || (v < 0 && ::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4);
 }
 // (Shared g_lock, no guarded page in [vaddr, vaddr + size).) A slot holding the range, or null (all in use).
 [[nodiscard]] inline HonourSlot* ClaimHonourSlot(uint64_t vaddr, uint64_t size) {
@@ -400,15 +400,15 @@ inline void SpinPause() {
 #endif
 }
 
-// The GPU thread's exclusive take for an arm (GuardedWrite, CommitGuardedWriteRun, graphicsRun.cpp). ARCH_GUARD_SPIN (live
-// guard_spin; -1, the default: 20 under ARCH_SPECULATE=4, 0 otherwise; 0 off): a contended take tries again with a
+// The GPU thread's exclusive take for an arm (GuardedWrite, CommitGuardedWriteRun, graphicsRun.cpp). KYTY_GUARD_SPIN (live
+// guard_spin; -1, the default: 20 under KYTY_SPECULATE=4, 0 otherwise; 0 off): a contended take tries again with a
 // pause between tries for up
 // to N us (1: 20 us) before it blocks, so a shared holder that lets go within that time costs no sleep and wake (the
 // arm's wait 0.79 -> 0.24 ms a frame). The same lock, held as before.
 [[nodiscard]] inline std::unique_lock<verrous::shared_mutex> TakeArmLock() {
 	static auto&  spin     = LiveSwitch::Find("guard_spin", -1);
 	const int64_t spin_set = spin.load(std::memory_order_relaxed);
-	const int64_t spin_us  = spin_set >= 0 ? spin_set : ::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 ? 20 : 0;
+	const int64_t spin_us  = spin_set >= 0 ? spin_set : ::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 ? 20 : 0;
 	if (spin_us <= 0) return std::unique_lock<verrous::shared_mutex>(g_lock);
 	std::unique_lock<verrous::shared_mutex> lock(g_lock, std::try_to_lock);
 	if (lock.owns_lock()) return lock;
@@ -422,7 +422,7 @@ inline void SpinPause() {
 	return lock;
 }
 
-// The arm's take for the pages [first, end) (ARCH_GUARD_HONOUR_UNLOCKED): held exclusively with no unlocked Honour over
+// The arm's take for the pages [first, end) (KYTY_GUARD_HONOUR_UNLOCKED): held exclusively with no unlocked Honour over
 // them in flight. One that is: the lock let go, its slot waited for, the lock taken again (a new one over them can start
 // only after this take ends, and it then finds the armed pages guarded: the locked path).
 [[nodiscard]] inline std::unique_lock<verrous::shared_mutex> TakeArm(uint64_t first, uint64_t end) {
@@ -445,7 +445,7 @@ template <typename Protect>
 [[nodiscard]] inline bool Honour(uint64_t vaddr, uint64_t size, Common::VirtualMemory::Mode mode, Protect&& protect) {
 	if (!Enabled()) return protect(vaddr, size);
 	{
-		// (A guard armed meanwhile waits for this lock: the change cannot undo it. ARCH_GUARD_HONOUR_UNLOCKED: or for the
+		// (A guard armed meanwhile waits for this lock: the change cannot undo it. KYTY_GUARD_HONOUR_UNLOCKED: or for the
 		// range's slot, the protect made after the lock is let go.)
 		std::shared_lock lock(g_lock);
 		if (!AnyIn(vaddr, size)) {
@@ -563,4 +563,4 @@ inline void Drop(uint64_t vaddr, uint64_t size) {
 
 } // namespace WriteGuard
 
-#endif // ARCH_LOCAL_WRITE_GUARD_H_
+#endif // KYTY_LOCAL_WRITE_GUARD_H_

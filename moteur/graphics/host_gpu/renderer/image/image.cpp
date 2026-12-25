@@ -22,18 +22,18 @@
 #include <xxhash.h>
 
 extern "C" {
-extern volatile std::atomic_uint32_t arch_local_speculate_mode; // ARCH_SPECULATE (graphics/guest_gpu/speculation.cpp)
+extern volatile std::atomic_uint32_t kyty_local_speculate_mode; // KYTY_SPECULATE (graphics/guest_gpu/speculation.cpp)
 }
 
 extern "C" {
 // 1: drop a repeated-write barrier that repeats an identical transition of the
 // same image inside one transit group.
-volatile std::atomic<uint32_t> arch_local_image_barrier_dedupe {1};
-// ARCH_DRAW_READ_AFTER_WRITE=1: a draw that reads an image it writes keeps the barrier after the last draw's write
+volatile std::atomic<uint32_t> kyty_local_image_barrier_dedupe {1};
+// KYTY_DRAW_READ_AFTER_WRITE=1: a draw that reads an image it writes keeps the barrier after the last draw's write
 // (Image::GetBarriers; TableDraw transits its set every time), so overlapping deferred decals keep all their pixels
 // (issue #315). Off by default: ~750 barriers a frame at Boletaria, 72.9 -> 61.1 fps on an RTX 5090 without the 60 fps
 // cap (a framebuffer-local barrier inside the render pass cost the same: the fragment work drains either way).
-volatile std::atomic<uint32_t> arch_local_draw_read_after_write {0};
+volatile std::atomic<uint32_t> kyty_local_draw_read_after_write {0};
 }
 
 namespace Libs::Graphics {
@@ -50,7 +50,7 @@ std::atomic<uint64_t> g_image_serial_next {1};
 std::atomic<uint64_t> g_image_state_epoch {1};
 
 [[nodiscard]] inline bool DedupeTransitGroups() {
-	return arch_local_image_barrier_dedupe.load(std::memory_order_relaxed) != 0;
+	return kyty_local_image_barrier_dedupe.load(std::memory_order_relaxed) != 0;
 }
 
 [[nodiscard]] vk::ImageType HostImageType(Prospero::ImageType type) {
@@ -220,8 +220,8 @@ const Image::Barriers& Image::GetBarriers(vk::ImageLayout                      d
                                    vk::AccessFlags2                     destination_access,
                                    vk::PipelineStageFlags2              destination_stage,
                                    std::optional<ImageSubresourceRange> range, bool read_after_write) {
-	// (Behind a plain global: ARCH_SPECULATE unset, no call and no thread-local read per barrier.)
-	auto* const entry = ::arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 ? SpeculativeEntry() : nullptr;
+	// (Behind a plain global: KYTY_SPECULATE unset, no call and no thread-local read per barrier.)
+	auto* const entry = ::kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 ? SpeculativeEntry() : nullptr;
 	if (range && info.IsVolume()) {
 		range->base_layer  = 0;
 		range->layer_count = 1;
@@ -299,13 +299,13 @@ const Image::Barriers& Image::GetBarriers(vk::ImageLayout                      d
 	// the console, where nothing else orders the storage writes of consecutive draws: no barrier between them
 	// (each was also a render pass break: ~800 per frame in the deferred decal pass). A repeated write after
 	// any other access (an upload, a copy, the emulator's own compute) keeps its barrier.
-	// `read_after_write` (with ARCH_DRAW_READ_AFTER_WRITE=1): a draw that reads the image it writes (bound both as a
+	// `read_after_write` (with KYTY_DRAW_READ_AFTER_WRITE=1): a draw that reads the image it writes (bound both as a
 	// texture and as storage: the deferred decals' G-buffer, each decal reading what it blends into) keeps it too.
 	// The game puts no barrier between its decals; on the console the pixels of consecutive draws run nearly in order
 	// and an overlapping decal read what the one before it wrote, while a PC GPU runs them together: a decal reads the
 	// G-buffer from before the last one's write and writes it back over it, which loses that decal's pixels in 2x2
 	// blocks (the Nexus candles' wax, castle walls in 1-3: issue #315). A draw's own bindings share one barrier.
-	read_after_write = read_after_write && arch_local_draw_read_after_write.load(std::memory_order_relaxed) != 0;
+	read_after_write = read_after_write && kyty_local_draw_read_after_write.load(std::memory_order_relaxed) != 0;
 	const bool     guest        = g_transit_group != 0;
 	constexpr auto write_access = vk::AccessFlagBits2::eTransferWrite | vk::AccessFlagBits2::eShaderWrite |
 	                              vk::AccessFlagBits2::eMemoryWrite;
@@ -449,7 +449,7 @@ const Image::Barriers& Image::GetBarriers(vk::ImageLayout                      d
 }
 
 const VulkanImageState& Image::CurrentState() const {
-	if (const auto* spec = ::arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 ? Spec::Current() : nullptr) {
+	if (const auto* spec = ::kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 ? Spec::Current() : nullptr) {
 		if (const auto found = spec->overlay_index.find(this);
 		    found != spec->overlay_index.end() && spec->overlay[found->second].serial == serial) // (this image's only)
 			return spec->overlay[found->second].state;
@@ -552,12 +552,12 @@ void EndTransitGroup() noexcept {
 // undefined): an image leaving the undefined layout as a whole is cleared to zero first (block-compressed images, always
 // uploaded, are left as they are). Demon's Souls at 1080p FSR with the 43:18 squeeze read its first frame's history of a
 // new image and, with garbage there, kept NaN (the 3D green) or huge red in it for the whole session.
-// ARCH_ZERO_NEW_IMAGES=0: left undefined, as before.
+// KYTY_ZERO_NEW_IMAGES=0: left undefined, as before.
 static bool ZeroNewImages() {
 	static const bool on = [] {
-		const char* value = std::getenv("ARCH_ZERO_NEW_IMAGES");
+		const char* value = std::getenv("KYTY_ZERO_NEW_IMAGES");
 		const bool  zero  = value == nullptr || value[0] != '0';
-		if (!zero) std::printf("Zero new images: off (ARCH_ZERO_NEW_IMAGES=0)\n");
+		if (!zero) std::printf("Zero new images: off (KYTY_ZERO_NEW_IMAGES=0)\n");
 		return zero;
 	}();
 	return on;
@@ -604,7 +604,7 @@ void Image::Transit(vk::ImageLayout destination_layout, vk::AccessFlags2 destina
 	// thread writes, is neither read nor written here. The segment's commands then hold the clear exactly where the
 	// in-order Transit makes it when the commit finds the image as the segment found it (Speculation::Before stops the
 	// segment otherwise). Without a speculation: the backing's, as before.
-	auto* const       zero_spec  = ::arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 ? Spec::Current() : nullptr;
+	auto* const       zero_spec  = ::kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 ? Spec::Current() : nullptr;
 	Spec::ImageEntry* zero_entry = nullptr;
 	if (zero_spec != nullptr && destination_layout != vk::ImageLayout::eUndefined && backing.image && ZeroNewImages() &&
 	    vk::blockExtent(info.pixel_format)[0] == 1) {
@@ -1092,7 +1092,7 @@ Prospero::BufferFormat RenderTargetTransferFormat(uint32_t bytes_per_element) {
 Image::Image(GraphicContext& graphics, CommandScheduler& scheduler, const ImageInfo& image_info, bool may_fail)
     : serial(g_image_serial_next.fetch_add(1, std::memory_order_relaxed)), info(image_info),
       m_graphics(graphics), m_scheduler(scheduler) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	ImageOps::Validate(info);
 	m_cpu_dirty =
 	    !info.data.Empty() && info.metadata.compression == VideoOutCompression::Uncompressed;
@@ -1141,9 +1141,9 @@ Image::Image(GraphicContext& graphics, CommandScheduler& scheduler, const ImageI
 	                           create.extent.height <= properties.maxExtent.height &&
 	                           create.extent.depth <= properties.maxExtent.depth &&
 	                           info.data.size <= properties.maxResourceSize;
-	// ARCH_TEST_IMAGE_FAIL_MB=<n>: those that may fail fail past n MiB (a GPU out of memory: null textures, no exit).
+	// KYTY_TEST_IMAGE_FAIL_MB=<n>: those that may fail fail past n MiB (a GPU out of memory: null textures, no exit).
 	static const uint64_t test_fail_above = [] {
-		const char* value = std::getenv("ARCH_TEST_IMAGE_FAIL_MB");
+		const char* value = std::getenv("KYTY_TEST_IMAGE_FAIL_MB");
 		return value != nullptr ? std::strtoull(value, nullptr, 10) << 20u : 0;
 	}();
 	const bool test_fail = test_fail_above != 0 && info.data.size > test_fail_above;
@@ -1172,6 +1172,7 @@ void Image::PrepareReuse(const ImageInfo& image_info) {
 	m_buffer_modified  = false;
 	m_stencil_modified = false;
 	m_partial_dirty    = false;
+	button_icon_id     = -1;
 	m_dirty_ranges.clear();
 	usage               = {};
 	binding             = {};
@@ -1210,7 +1211,7 @@ uint64_t Image::HashGuestEdges() const {
 }
 
 Image::~Image() {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	for (const auto& cached: views) {
 		if (cached.view != nullptr) {
 			m_graphics.device.destroyImageView(cached.view, nullptr);

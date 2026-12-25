@@ -22,7 +22,7 @@
 #include <unordered_set>
 
 extern "C" {
-volatile std::atomic<uint32_t> arch_local_specialization_guard_mode {1};
+volatile std::atomic<uint32_t> kyty_local_specialization_guard_mode {1};
 }
 
 namespace Libs::Graphics::ShaderRecompiler::IR {
@@ -926,7 +926,7 @@ bool EnumerateDense(const DescriptorSource::IndirectImage& probe, const ImageRes
 	return true;
 }
 
-// ARCH_SPEC_PAIR_DENSE_INDIRECT (TableIndirectForm's `multiple_roots`): a specialization with several indirect roots
+// KYTY_SPEC_PAIR_DENSE_INDIRECT (TableIndirectForm's `multiple_roots`): a specialization with several indirect roots
 // (a vertex or pixel program's dense tables), each root's group of candidates padded to TablePlan::IndirectCapacity
 // elements as the one root's is (copies of its last candidate; the snapshot's with null descriptors). The groups follow
 // every other image in the order of their roots (BuildResourceSpecialization appends them table by table, the tables in
@@ -1522,7 +1522,7 @@ static bool BuildResourceSpecialization(const ResourcePlan& program, Materialize
 			next_snapshot.samplers.push_back(next_snapshot.samplers[index]);
 		}
 	}
-	if (arch_local_preparation_trim_mode.load(std::memory_order_relaxed)) {
+	if (kyty_local_preparation_trim_mode.load(std::memory_order_relaxed)) {
 		// Runtime snapshots only need stable compaction. The compiler still
 		// builds the full index remap when rewriting IR resource references.
 		EXIT_IF(next_snapshot.images.size() != next_specialization.images.size());
@@ -2038,7 +2038,7 @@ bool MaterializeResources(const ResourcePlan& program, const SrtRuntime& runtime
 		return false;
 	}
 	if (shape_guard != nullptr &&
-	    arch_local_specialization_guard_mode.load(std::memory_order_relaxed) != 0) {
+	    kyty_local_specialization_guard_mode.load(std::memory_order_relaxed) != 0) {
 		if (MatchesSpecializationGuard(program, workspace.materialized, *shape_guard)) {
 			ApplySpecializationGuard(*shape_guard, workspace.materialized.resources);
 			if (borrowed_specialization != nullptr) {

@@ -52,7 +52,7 @@ PipelineBinaries::Key KeyOf(const VkPipelineBinaryKeyKHR& key) {
 }
 
 #if defined(__linux__) && defined(__x86_64__)
-// ARCH_PIPELINE_KEY_THUNK (default 1, 0: a direct call): vkGetPipelineKeyKHR through a thunk that keeps the callee-saved
+// KYTY_PIPELINE_KEY_THUNK (default 1, 0: a direct call): vkGetPipelineKeyKHR through a thunk that keeps the callee-saved
 // registers in its own frame. NVIDIA 620.70.06 builds the global key (no create info) from 27 words in a stack buffer with
 // room for 26: the 27th, a 0/1 flag, lands on its own saved rbx, so the caller's rbx came back with its low 32 bits replaced
 // (Signature kept its result there: a SIGSEGV ~1 s into every boot, this = 0x7ffd00000000; PR #308). The thunk restores
@@ -86,7 +86,7 @@ PipelineBinaries::Key KeyOf(const VkPipelineBinaryKeyKHR& key) {
 
 bool UseKeyThunk() {
 	static const bool on = [] {
-		const char* value = std::getenv("ARCH_PIPELINE_KEY_THUNK");
+		const char* value = std::getenv("KYTY_PIPELINE_KEY_THUNK");
 		return value == nullptr || value[0] != '0';
 	}();
 	return on;
@@ -116,7 +116,7 @@ PipelineBinaries::Handles::~Handles() {
 }
 
 std::string PipelineBinaries::SignatureOfDevice(const std::string& device_signature) {
-	return "ArchPipelineBinaries1" + device_signature + ":";
+	return "KytyPipelineBinaries1" + device_signature + ":";
 }
 
 std::string PipelineBinaries::Signature(vk::Device device, const std::string& device_signature, PFN_vkGetPipelineKeyKHR get_key) {
@@ -326,7 +326,7 @@ static bool IsDictionary(const PipelineBinaries::Key& key) {
 }
 
 PipelineBinaryWriter::PipelineBinaryWriter(vk::Device device): m_device(device) {
-	if (const char* claims = std::getenv("ARCH_PRECOMPILE_CLAIMS"); claims != nullptr && *claims != 0) {
+	if (const char* claims = std::getenv("KYTY_PRECOMPILE_CLAIMS"); claims != nullptr && *claims != 0) {
 		m_claims = claims;
 		std::error_code error;
 		std::filesystem::create_directories(m_claims, error);

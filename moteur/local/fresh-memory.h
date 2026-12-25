@@ -1,5 +1,5 @@
 #pragma once
-// Fresh memory (ARCH_FRESH_MEMORY=0 turns it off): the 64 KiB granules of the guest backing store nothing wrote since
+// Fresh memory (KYTY_FRESH_MEMORY=0 turns it off): the 64 KiB granules of the guest backing store nothing wrote since
 // the emulator started, whose bytes are zeros. An upload of such bytes fills its staging with zeros instead of reading
 // them: the read through the guest view made the pages resident (1-1 on a 16 GB PC: ~0.75 GB of zero pages under images
 // only the GPU writes - render targets, a 180 MiB volume, video outs - read by the async upload worker when they were
@@ -29,7 +29,7 @@ constexpr uint64_t Granule     = uint64_t {1} << GranuleBits;
 
 inline bool Enabled() {
 	static const bool on = [] {
-		const char* value = std::getenv("ARCH_FRESH_MEMORY");
+		const char* value = std::getenv("KYTY_FRESH_MEMORY");
 		return value == nullptr || std::string_view(value) != "0";
 	}();
 	return on;
@@ -60,7 +60,7 @@ inline State* Get() {
 		state.written  = new std::atomic<uint64_t>[(state.granules + 63) / 64]();
 		state.armed    = new std::atomic<uint64_t>[(state.granules + 63) / 64]();
 		ready.store(true, std::memory_order_release);
-		std::printf("Fresh memory: on (ARCH_FRESH_MEMORY=0 turns it off), %llu MiB of guest backing store in %llu KiB "
+		std::printf("Fresh memory: on (KYTY_FRESH_MEMORY=0 turns it off), %llu MiB of guest backing store in %llu KiB "
 		            "granules\n",
 		            static_cast<unsigned long long>(size >> 20u), static_cast<unsigned long long>(Granule >> 10u));
 	}

@@ -1,4 +1,4 @@
-// ARCH_LIGHT_AHEAD (src/local/light-ahead.h): the level's baked lighting gets its buffers when the game finishes loading
+// KYTY_LIGHT_AHEAD (src/local/light-ahead.h): the level's baked lighting gets its buffers when the game finishes loading
 // it, and keeps them until they are first used. The GPU thread's side, once a flip, from BufferCache::RunGarbageCollector.
 // (A unit of its own: nothing the PGO profile covers is in it.)
 #include "graphics/host_gpu/renderer/cache/bufferCache.h"
@@ -24,7 +24,7 @@
 #include <vector>
 
 extern "C" {
-extern volatile std::atomic_uint32_t arch_local_speculate_mode; // ARCH_SPECULATE (graphics/guest_gpu/speculation.cpp)
+extern volatile std::atomic_uint32_t kyty_local_speculate_mode; // KYTY_SPECULATE (graphics/guest_gpu/speculation.cpp)
 }
 
 namespace LightAhead {
@@ -152,7 +152,7 @@ void BufferCache::LightAheadFlip(uint64_t tick) {
 	if (m_light_ahead == nullptr) m_light_ahead = std::make_shared<Table>();
 	auto&         light = *m_light_ahead;
 	const int64_t value = m_light_ahead_switch->load(std::memory_order_relaxed);
-	const int64_t mode  = value != 0 && ::arch_local_speculate_mode.load(std::memory_order_relaxed) == 0 ? value == 2 ? 2 : 1 : 0;
+	const int64_t mode  = value != 0 && ::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 0 ? value == 2 ? 2 : 1 : 0;
 	if (LightAhead::g_posted.Any()) LightAheadLearn(light);
 	if (mode != light.mode) {
 		// (Held runs are kept alive only while it is on: those whose buffer went meanwhile wait again.)
@@ -678,7 +678,7 @@ uint64_t BufferCache::LightAheadCopy(Table& light, const Asset& asset, Run& run,
 }
 
 // Value 2: whether GPU work wrote the 64 KiB around `address` after the first `writes` writes noted, or may have
-// (NoteGpuWrite's log, kept only with ARCH_READBACK_QUEUE and a transfer queue; its counters are hashed).
+// (NoteGpuWrite's log, kept only with KYTY_READBACK_QUEUE and a transfer queue; its counters are hashed).
 bool BufferCache::LightAheadWrittenSince(uint64_t address, uint64_t writes) const {
 	if (!m_gpu_writes_on) return true;
 	if (m_gpu_write_last[GpuWriteCounter(address >> GpuWriteGranuleBits)] > writes) return true;

@@ -49,7 +49,7 @@ std::string EfficiencyCpu(const char* avoid);
 // Windows: "" (not done).
 std::string SpareCpu(const char* avoid);
 // The logical CPUs of the performance cores (the highest efficiency class; all of them where every core is alike) the
-// process may run on; 0 where that is not known (Linux). ARCH_SIMULATE_PCORES=<n> stands in for it (a test).
+// process may run on; 0 where that is not known (Linux). KYTY_SIMULATE_PCORES=<n> stands in for it (a test).
 uint32_t PerformanceLogicalCpus();
 // "1,2,3" or "0,8-15" -> bit mask of CPUs 0..63; 0 for an empty or invalid list (local-platform.cpp).
 uint64_t CpuListMask(const char* list);
@@ -95,7 +95,7 @@ bool     ProcessRunning(uint32_t id);
 
 // A read-only host file kept open (one handle a path) and its size, for positional reads from any thread
 // (ReadOpenFileAt) until the call's DoneKeptReadFile; once unread for a while it is closed (Windows: 10 s,
-// ARCH_FILE_IDLE_CLOSE=<seconds>, 0 never) and a later call opens it again. 0: it cannot be opened, or (Linux) none are
+// KYTY_FILE_IDLE_CLOSE=<seconds>, 0 never) and a later call opens it again. 0: it cannot be opened, or (Linux) none are
 // kept: open it for each read.
 uint64_t OpenKeptReadFile(const std::string& path, uint64_t* size);
 // Up to `size` bytes at `offset` of a kept file; the bytes read (0 at the end or on an error).
@@ -105,7 +105,7 @@ void DoneKeptReadFile(const std::string& path);
 // A kept file read whole once, in the background (the first call for the path; Windows only): its later reads come from
 // the system file cache.
 void PrefetchKeptFile(const std::string& path);
-// The game's file opens followed (Windows; once, ARCH_FILE_FOLLOW=0: not): `recording` lists the files OpenKeptReadFile
+// The game's file opens followed (Windows; once, KYTY_FILE_FOLLOW=0: not): `recording` lists the files OpenKeptReadFile
 // opened in earlier sessions in the order first opened (one a line, relative to `root` where under it; this session's
 // new ones appended). Each one the game opens, or first reads after it was opened here, has the 1024 recorded after it
 // opened on threads of their own, ahead of the game's reads.
@@ -118,42 +118,42 @@ bool CurrentThreadStack(uint64_t* low, uint64_t* high);
 // the caller's stores (the slow side of an asymmetric lock, RenderMutex). False where the host has no such call.
 bool FlushProcessWriteBuffers();
 
-// The calling thread kept off the CPUs of a list (ARCH_RENDER_CPUS; null or empty: any CPU) and off the core
+// The calling thread kept off the CPUs of a list (KYTY_RENDER_CPUS; null or empty: any CPU) and off the core
 // KeepRenderCoreAlone keeps (Linux: and off the CPUs KeepThreadAloneOnCpu keeps for other threads); with below-normal
 // priority too: background work that must not hold up the game's threads.
 void AvoidCpuList(const char* avoid_cpus);
 void MakeBackgroundThread(const char* avoid_cpus);
-// The render thread (ARCH_RENDER_CORE=<cpu>, or auto: the lowest-numbered core of the performance class other than
+// The render thread (KYTY_RENDER_CORE=<cpu>, or auto: the lowest-numbered core of the performance class other than
 // CPU 0's, which takes most interrupts; 0 or off: not; default on the Steam Deck build: 2): the calling thread on that
 // CPU (Windows: on both CPUs of its core) and the core it is on (its SMT siblings) kept for it alone, every other
 // thread of the process, the game's included, kept off that core. Linux: they are moved off it now and every 250 ms
 // (a thread of its own; new threads inherit their creator's CPUs). Windows: the process's default CPU set is every
 // other CPU of the process, which every thread without a CPU set or mask of its own takes, those made later too. On a
 // 4-core CPU the game's ten job workers shared the render thread's core: its work per frame 31.5 ms with them, 28.4 ms
-// alone. `fallback` stands for an unset ARCH_RENDER_CORE (a caller's default, such as "auto"; null: unset); with
-// ARCH_RENDER_CPUS set it is not taken (the thread is placed). Returns the CPU (-1: not done).
+// alone. `fallback` stands for an unset KYTY_RENDER_CORE (a caller's default, such as "auto"; null: unset); with
+// KYTY_RENDER_CPUS set it is not taken (the thread is placed). Returns the CPU (-1: not done).
 int KeepRenderCoreAlone(const char* fallback = nullptr);
 // The core KeepRenderCoreAlone kept because of its caller's `fallback` let go, on the thread it placed, as if it had
 // never been kept (a weave that could not start: the run goes on in mode 0). Windows: the default CPU set every CPU,
 // the thread's mask the process's, and every thread AvoidCpuList kept off the core given it back. Linux: the keeper
 // stopped, the thread on the process's CPUs, and every thread kept off the core (and off KeepThreadAloneOnCpu's CPUs)
-// given them back. A core ARCH_RENDER_CORE asked for, or the Steam Deck build's default, stays.
+// given them back. A core KYTY_RENDER_CORE asked for, or the Steam Deck build's default, stays.
 void ReleaseRenderCore();
 #if defined(__linux__)
-// Linux: the calling thread pinned to the CPU that the environment variable `name` gives (ARCH_LINUX_UPLOAD_CPU), and
-// that CPU kept for it alone: Arch.CoreKeeper (KeepRenderCoreAlone, while it runs) moves every other thread of the
+// Linux: the calling thread pinned to the CPU that the environment variable `name` gives (KYTY_LINUX_UPLOAD_CPU), and
+// that CPU kept for it alone: Kyty.CoreKeeper (KeepRenderCoreAlone, while it runs) moves every other thread of the
 // process off it as it does off the render core, every 250 ms, and AvoidCpuList and SpareCpu avoid it (a thread the
 // caller makes later is born on its CPU and leaves it at its AvoidCpuList). A thread woken onto a CPU that another
 // thread holds waits there for its turn; alone on its CPU it runs at once. A number: that CPU. "auto": the first CPU
 // of the next core of the performance class after the render thread's (its kept core, else the cores of
-// ARCH_RENDER_CPUS), skipping CPU 0's core, a core already kept and the core of the CPU that took most of the GPU's
+// KYTY_RENDER_CPUS), skipping CPU 0's core, a core already kept and the core of the CPU that took most of the GPU's
 // interrupts (beside the GPU thread where cores sit in clusters). Unset or empty: auto when `auto_by_default` (the
-// caller's: the upload worker passes Weave::UploadCpuFallback() unless ARCH_RECORDING_CPUS placed it) and
-// Arch.CoreKeeper runs; else nothing. No count of CPUs is checked: the caller's condition, or the user who sets a
+// caller's: the upload worker passes Weave::UploadCpuFallback() unless KYTY_RECORDING_CPUS placed it) and
+// Kyty.CoreKeeper runs; else nothing. No count of CPUs is checked: the caller's condition, or the user who sets a
 // value, answers for it. "0" or "off": nothing. Refused, with a line: a CPU that is not a number the process may run
 // on, the render thread's (as for auto), one already kept, auto finding no core, or sched_setaffinity refusing it.
 // ReleaseRenderCore lets go the threads the unset default kept, and the other threads get the kept CPUs back; a CPU
-// named by hand stays pinned, as without the keeper. Where ReleaseRenderCore keeps the render core (ARCH_RENDER_CORE
+// named by hand stays pinned, as without the keeper. Where ReleaseRenderCore keeps the render core (KYTY_RENDER_CORE
 // named it, or the Steam Deck build's), every kept thread stays kept.
 // Returns the CPU (-1: not done).
 int KeepThreadAloneOnCpu(const char* name, bool auto_by_default = false);
@@ -163,7 +163,7 @@ int KeepThreadAloneOnCpu(const char* name, bool auto_by_default = false);
 // sysfs topology, the class from /sys/devices/cpu_core/cpus where there is one). 0s where not known.
 void CoreCounts(uint32_t& performance_cores, uint32_t& performance_logical, uint32_t& logical);
 // The calling thread above the normal priority of the game's threads (Windows: THREAD_PRIORITY_HIGHEST; Linux:
-// nice -10 where the nice limit allows, unless ARCH_LINUX_FAST_LOCKS=0): the render thread, which every frame waits for, is not time-sliced against them on its CPUs.
+// nice -10 where the nice limit allows, unless KYTY_LINUX_FAST_LOCKS=0): the render thread, which every frame waits for, is not time-sliced against them on its CPUs.
 void MakeCriticalThread();
 // The calling thread above the game's threads but below the render thread (Windows: THREAD_PRIORITY_ABOVE_NORMAL; Linux:
 // unchanged, not measured there): the upload worker, which holds the guest address space's lock while it protects pages.
@@ -188,9 +188,9 @@ int DisplayRefreshHz(void* window);
 // IDXGIOutput6::GetDesc1: the display's EDID, or the Windows HDR Calibration app's values once it was run). Values
 // are as reported, unchecked. False when unknown (not Windows, no DXGI 1.6, the window's display not found).
 bool DisplayHdrLuminance(void* window, float* max_nits, float* max_full_frame_nits, float* min_nits);
-// ARCH_RETURN_FOCUS=<window handle> (the launcher's --play: the window that had the focus as it started, Steam's Big
+// KYTY_RETURN_FOCUS=<window handle> (the launcher's --play: the window that had the focus as it started, Steam's Big
 // Picture when Steam starts the game): the focus handed to that window and `window` (the game's, its HWND) hidden, as
-// the game quits (issue #217). That window gone or hidden: the largest of ARCH_RETURN_FOCUS_PID=<process> (the
+// the game quits (issue #217). That window gone or hidden: the largest of KYTY_RETURN_FOCUS_PID=<process> (the
 // launcher's parent) or of a process it started. Windows only.
 void ReturnFocus(void* window);
 // Vertical blanks of that display, counted by a thread of their own that waits for each (Windows:
@@ -208,12 +208,12 @@ uint64_t OpenScratchFile();
 bool     WriteScratchFile(uint64_t file, uint64_t offset, const void* data, size_t size);
 bool     ReadScratchFile(uint64_t file, uint64_t offset, void* data, size_t size);
 void     CloseScratchFile(uint64_t file);
-// ARCH_PLAN_HEAP (Windows; on with the weave by default, =0 off and =1 on either way): a heap of the shader IR's own
+// KYTY_PLAN_HEAP (Windows; on with the weave by default, =0 off and =1 on either way): a heap of the shader IR's own
 // (IR::PlanStorageAllocate), made at the first call (growable, its low-fragmentation front end as the process heap's)
 // with one line, and kept for the process; null when it is off and on Linux (a line there if the variable is 1).
 // PlanHeapAllocate: null when the heap cannot. Its default (SetPlanHeapDefault): main passes the weave's predicted
 // start (Weave::Predicted) before any IR is made; false until then, as in the IR's test programs. No plan heap either
-// when mimalloc is the process's heap (ARCH_MIMALLOC=1, or ARCH_SPECULATE=4: main.cpp), whose threads have arenas of
+// when mimalloc is the process's heap (KYTY_MIMALLOC=1, or KYTY_SPECULATE=4: main.cpp), whose threads have arenas of
 // their own: main notes its choice first (NoteMimallocHeap), before any IR is made.
 void* PlanHeap();
 void* PlanHeapAllocate(void* heap, size_t bytes);
@@ -237,7 +237,7 @@ std::string ExecutablePath();
 std::string FileSystemName(const std::string& path);
 
 // The process's committed private memory and resident working set, and the machine's physical memory, in
-// bytes (0 where the host cannot tell; ARCH_SIMULATE_RAM_MB=<n> reports n MiB of physical memory, for tests).
+// bytes (0 where the host cannot tell; KYTY_SIMULATE_RAM_MB=<n> reports n MiB of physical memory, for tests).
 struct MemoryUse {
 	uint64_t private_bytes = 0;
 	uint64_t working_set   = 0;
@@ -246,7 +246,7 @@ MemoryUse ProcessMemory();
 uint64_t  PhysicalMemory();
 // The physical memory the system can still give without paging (free and standby; Linux: MemAvailable). 0: unknown.
 uint64_t AvailablePhysicalMemory();
-// The RAM the emulator has: the PC's (PhysicalMemory, so ARCH_SIMULATE_RAM_MB counts) less what other programs held when
+// The RAM the emulator has: the PC's (PhysicalMemory, so KYTY_SIMULATE_RAM_MB counts) less what other programs held when
 // it started, i.e. what the system could give without paging then plus the emulator's own working set (taken at the
 // first call, made before main; logged once). The memory savings of PCs short of RAM go by it, not by the PC's RAM
 // (issue #228: a 24 GB PC whose other programs held 10 GB ran out of memory at a world load, its savings off). 0: unknown.
@@ -258,7 +258,7 @@ struct CommitState {
 	uint64_t limit     = 0;
 };
 CommitState SystemCommit();
-// ARCH_HEAP_TRIM=1 (off by default): the heap's free pages go back to the system on a thread of its
+// KYTY_HEAP_TRIM=1 (off by default): the heap's free pages go back to the system on a thread of its
 // own, checked every 30 s, after 64 MiB of growth since the last trim; the first 10 are told.
 // Linux (glibc): malloc_trim (in Demon's Souls 130-150 MiB of its 1 GB of arenas were free chunks
 // still in RAM). Windows 8.1 and later: HeapOptimizeResources on the process heap (the CRT's).
@@ -286,7 +286,7 @@ bool QuerySharedGpuMemory(uint64_t* usage);
 // The file's Authenticode signature is valid (no network: revocation not checked) and its signer is NVIDIA
 // Corporation: NVIDIA's DLLs the emulator loads (Streamline for frame generation, DLSS). false elsewhere.
 bool IsNvidiaSigned(const std::wstring& path);
-// The same for AMD's (Advanced Micro Devices: the FidelityFX runtime, ARCH_FRAMEGEN_BACKEND=fsr).
+// The same for AMD's (Advanced Micro Devices: the FidelityFX runtime, KYTY_FRAMEGEN_BACKEND=fsr).
 bool IsAmdSigned(const std::wstring& path);
 
 #if defined(_WIN32)

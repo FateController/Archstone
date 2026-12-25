@@ -21,7 +21,7 @@ struct Event;
 
 using Keycode           = ImeCommon::Keycode;
 using TextFilter        = ImeCommon::TextFilter;
-using EventHandler      = void(ARCH_SYSV_ABI*)(void* arg, const Event* event);
+using EventHandler      = void(KYTY_SYSV_ABI*)(void* arg, const Event* event);
 using ExtKeyboardFilter = ImeCommon::ExtKeyboardFilter;
 using Color             = ImeCommon::Color;
 
@@ -146,19 +146,19 @@ using VisualState        = ImeCommon::VisualState;
 using HostSnapshot       = ImeCommon::HostSnapshot;
 using VisibilityCallback = ImeCommon::VisibilityCallback;
 
-void ARCH_SYSV_ABI ImeParamInit(Param* param);
-int ARCH_SYSV_ABI  ImeGetPanelSize(const Param* param, uint32_t* width, uint32_t* height);
-int ARCH_SYSV_ABI  ImeOpen(const Param* param, const ExtendedParam* extended);
-int ARCH_SYSV_ABI  ImeUpdate(EventHandler handler);
-int ARCH_SYSV_ABI  ImeClose();
-int ARCH_SYSV_ABI  ImeSetText(const char16_t* text, uint32_t length);
-int ARCH_SYSV_ABI  ImeSetCaret(const Caret* caret);
-int ARCH_SYSV_ABI  ImeSetTextGeometry(TextAreaMode mode, const TextGeometry* geometry);
-int ARCH_SYSV_ABI  ImeKeyboardOpen(int32_t user_id, const KeyboardParam* param);
-int ARCH_SYSV_ABI  ImeKeyboardClose(int32_t user_id);
-int ARCH_SYSV_ABI  ImeKeyboardGetResourceId(int32_t user_id, KeyboardResourceIdArray* resource_ids);
-int ARCH_SYSV_ABI  ImeKeyboardGetInfo(uint32_t resource_id, KeyboardInfo* info);
-int ARCH_SYSV_ABI  ImeKeyboardSetMode(int32_t user_id, uint32_t mode);
+void KYTY_SYSV_ABI ImeParamInit(Param* param);
+int KYTY_SYSV_ABI  ImeGetPanelSize(const Param* param, uint32_t* width, uint32_t* height);
+int KYTY_SYSV_ABI  ImeOpen(const Param* param, const ExtendedParam* extended);
+int KYTY_SYSV_ABI  ImeUpdate(EventHandler handler);
+int KYTY_SYSV_ABI  ImeClose();
+int KYTY_SYSV_ABI  ImeSetText(const char16_t* text, uint32_t length);
+int KYTY_SYSV_ABI  ImeSetCaret(const Caret* caret);
+int KYTY_SYSV_ABI  ImeSetTextGeometry(TextAreaMode mode, const TextGeometry* geometry);
+int KYTY_SYSV_ABI  ImeKeyboardOpen(int32_t user_id, const KeyboardParam* param);
+int KYTY_SYSV_ABI  ImeKeyboardClose(int32_t user_id);
+int KYTY_SYSV_ABI  ImeKeyboardGetResourceId(int32_t user_id, KeyboardResourceIdArray* resource_ids);
+int KYTY_SYSV_ABI  ImeKeyboardGetInfo(uint32_t resource_id, KeyboardInfo* info);
+int KYTY_SYSV_ABI  ImeKeyboardSetMode(int32_t user_id, uint32_t mode);
 
 VisualState GetVisualState() noexcept;
 void        SetVisibilityCallback(VisibilityCallback callback) noexcept;

@@ -19,10 +19,10 @@ struct Elf64_Sym;
 struct Elf64_Rela;
 class RuntimeLinker;
 
-using module_func_t                          = ARCH_SYSV_ABI int (*)(size_t args, const void* argp);
-using application_heap_free_func_t           = ARCH_SYSV_ABI void (*)(void*);
-using application_heap_malloc_func_t         = ARCH_SYSV_ABI void* (*)(uint64_t);
-using application_heap_posix_memalign_func_t = ARCH_SYSV_ABI int (*)(void**, uint64_t, uint64_t);
+using module_func_t                          = KYTY_SYSV_ABI int (*)(size_t args, const void* argp);
+using application_heap_free_func_t           = KYTY_SYSV_ABI void (*)(void*);
+using application_heap_malloc_func_t         = KYTY_SYSV_ABI void* (*)(uint64_t);
+using application_heap_posix_memalign_func_t = KYTY_SYSV_ABI int (*)(void**, uint64_t, uint64_t);
 
 struct ModuleId {
 	bool operator==(const ModuleId& other) const {
@@ -123,7 +123,7 @@ struct Program {
 	uint64_t                     base_size         = 0;
 	uint64_t                     base_size_aligned = 0;
 	uint64_t                     mapped_size       = 0;
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 	uint64_t red_zone_trampoline_vaddr = 0;
 	uint64_t red_zone_trampoline_size  = 0;
 #endif
@@ -144,7 +144,7 @@ public:
 	virtual ~RuntimeLinker();
 	void Clear();
 
-	ARCH_CLASS_NO_COPY(RuntimeLinker);
+	KYTY_CLASS_NO_COPY(RuntimeLinker);
 
 	void DbgDump(const std::string& folder);
 
@@ -209,7 +209,7 @@ private:
 	application_heap_posix_memalign_func_t m_application_heap_posix_memalign = nullptr;
 };
 
-#if defined(ARCH_VIRTUAL_MEMORY_ALLOCATION_TESTS)
+#if defined(KYTY_VIRTUAL_MEMORY_ALLOCATION_TESTS)
 bool TestMainEntryUsesGuestStack();
 bool TestModuleRelocationUsesWritableHostMapping();
 #endif

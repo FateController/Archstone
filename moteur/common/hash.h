@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_HASH_H_
-#define ARCH_COMMON_HASH_H_
+#ifndef KYTY_COMMON_HASH_H_
+#define KYTY_COMMON_HASH_H_
 
 #include "common/common.h"
 
@@ -153,4 +153,4 @@ inline uint32_t hash64(uint64_t key) {
 
 } // namespace Common
 
-#endif /* ARCH_COMMON_HASH_H_ */
+#endif /* KYTY_COMMON_HASH_H_ */

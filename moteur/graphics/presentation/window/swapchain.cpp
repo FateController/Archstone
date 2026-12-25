@@ -18,7 +18,7 @@
 #include "graphics/presentation/window/windowInternal.h"
 #include "loader/demonsSoulsRenderSize.h"
 #include "loader/demonsSoulsWarp.h"
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 #include "vulkan-recording.h"
 #endif
 #include "frame-gen.h"
@@ -55,8 +55,8 @@
 
 // IWYU pragma: no_include <intrin.h>
 
-#define ARCH_ENABLE_DEBUG_PRINTF
-#define ARCH_DBG_INPUT
+#define KYTY_ENABLE_DEBUG_PRINTF
+#define KYTY_DBG_INPUT
 
 namespace Libs::Graphics {
 
@@ -80,7 +80,7 @@ struct PresentStage {
 		g_present_stage.store(what, std::memory_order_release);
 	}
 	~PresentStage() noexcept { g_present_stage.store(nullptr, std::memory_order_release); }
-	ARCH_CLASS_NO_COPY(PresentStage);
+	KYTY_CLASS_NO_COPY(PresentStage);
 };
 
 // (The GPU thread, at a flip: one load while the presenting thread is not inside such a call.)
@@ -103,7 +103,7 @@ void ReportPresentStage() noexcept {
 struct Presenter::Frame {
 	VulkanImage            image;
 	vk::ImageView          view = nullptr; // `image` sampled (the dithered copy, Swapchain::RecordDitheredCopy)
-	FrameGen::FrameInputs  fg; // frame generation inputs (ARCH_FRAMEGEN)
+	FrameGen::FrameInputs  fg; // frame generation inputs (KYTY_FRAMEGEN)
 	uint64_t               present_tick = 0;
 	bool                   busy         = false;
 	bool                   reusing_last = false;
@@ -134,7 +134,7 @@ public:
 		}
 		FrameGen::DestroyHudless(m_window.graphic_ctx);
 	}
-	ARCH_CLASS_NO_COPY(FramePool);
+	KYTY_CLASS_NO_COPY(FramePool);
 
 	void Initialize(uint32_t count, vk::Format format) {
 		if (count == 0 || format == vk::Format::eUndefined) {
@@ -375,7 +375,7 @@ public:
 
 	explicit Swapchain(WindowContext& window): m_window(window) {}
 	~Swapchain();
-	ARCH_CLASS_NO_COPY(Swapchain);
+	KYTY_CLASS_NO_COPY(Swapchain);
 
 	void                 Create();
 	void                 Recreate(bool surface_lost = false);
@@ -383,7 +383,7 @@ public:
 	[[nodiscard]] bool   PrepareSystemOverlay(SystemOverlayHud* hud = nullptr);
 	// `source_view`: `source` sampled (the dithered copy), or null.
 	// `scene`: the frame shows the game's 3D view (Presenter::IsSceneFrame); `menu`: a menu at 16:9 in the middle of the
-	// wide output (FrameGen::TakeMenu), shown alone between black bars with ARCH_PRESENT_ASPECT=fit.
+	// wide output (FrameGen::TakeMenu), shown alone between black bars with KYTY_PRESENT_ASPECT=fit.
 	// `fsr_inputs`: the frame's inputs for FSR's HUD-less image (FrameGen::RecordHudless), or null.
 	// `target` (Linux frame generation): the frame finished into that image (the swapchain's size and format; its
 	// `target_view` for the system overlay) instead of the acquired swapchain image, left in the general layout.
@@ -499,7 +499,7 @@ struct Presenter::Impl {
 	CommandScheduler      present_scheduler;
 	FramePool             frames;
 	std::atomic<uint64_t> presented_overlay_revision {0};
-	// ARCH_FPS_HUD: the frame rate panel, its numbers refreshed once a second (the emulator's own frame rate: the
+	// KYTY_FPS_HUD: the frame rate panel, its numbers refreshed once a second (the emulator's own frame rate: the
 	// game's flips; with frame generation the frames presented, generated ones too, and the game's rate below), its
 	// frame-time graph with every present; 2: the GPU, processor and memory rows too (PerfOverlay's sampling thread).
 	SystemOverlayHud                      hud;
@@ -616,7 +616,7 @@ struct Presenter::Impl {
 		hud.notice = Loader::DemonsSoulsWarp::HudText();
 		AddCompileNote(now, level);
 		if (now.time_since_epoch().count() < present_wait_until.load(std::memory_order_relaxed)) {
-			const char* text = "Presents held by the driver: NVIDIA Low Latency Mode Ultra?\nSet it to Off or On for arch_emulator.exe";
+			const char* text = "Presents held by the driver: NVIDIA Low Latency Mode Ultra?\nSet it to Off or On for kyty_emulator.exe";
 			hud.notice += hud.notice.empty() ? std::string(text) : std::string("\n") + text;
 		}
 		if (level < 2) {
@@ -739,7 +739,7 @@ struct Presenter::Impl {
 		    renderer.GetGraphics().GetPhysicalDeviceProperties().vendorID == 0x10de) {
 			present_wait_noted = true;
 			std::printf("Presenter: each present waited %.1f ms on average with VSync off: NVIDIA's Low Latency Mode Ultra does "
-			            "that (frames are lost); set Low Latency Mode to Off or On for arch_emulator.exe in the NVIDIA "
+			            "that (frames are lost); set Low Latency Mode to Off or On for kyty_emulator.exe in the NVIDIA "
 			            "Control Panel (issue #129)\n",
 			            average_ms);
 			present_wait_until.store((now + std::chrono::seconds(20)).time_since_epoch().count(), std::memory_order_relaxed);
@@ -816,7 +816,7 @@ struct Presenter::Impl {
 		}
 	}
 
-#if defined(__linux__) || defined(ARCH_FRAMEGEN_NGX)
+#if defined(__linux__) || defined(KYTY_FRAMEGEN_NGX)
 	// Linux frame generation (FrameGen::PresenterGenerates; Streamline does this inside vkQueuePresentKHR on Windows): the
 	// frame finished at the swapchain's size with its system overlay (`composed`), and the frames NGX makes between two
 	// such frames (`generated`), shown before it, evenly spaced over the time between the game's frames.
@@ -1281,7 +1281,7 @@ void Swapchain::Create() {
 	m_fifo.store(create_info.presentMode == vk::PresentModeKHR::eFifo, std::memory_order_relaxed);
 	create_info.clipped          = VK_TRUE;
 #if defined(_WIN32)
-	// ARCH_FULLSCREEN_EXCLUSIVE (GraphicContext::full_screen_exclusive, issue #166): exclusive fullscreen disallowed or
+	// KYTY_FULLSCREEN_EXCLUSIVE (GraphicContext::full_screen_exclusive, issue #166): exclusive fullscreen disallowed or
 	// allowed. (VkSurfaceFullScreenExclusiveInfoEXT is vulkan_win32.h's, not included here: its layout.) The AMD default
 	// stays out of FSR's frame generation swapchain, which makes its own from this description.
 	struct {
@@ -1295,7 +1295,7 @@ void Swapchain::Create() {
 		create_info.pNext               = &exclusive;
 	}
 #endif
-	// ARCH_FRAMEGEN_BACKEND=fsr: FSR's frame generation swapchain, made and used through its own functions.
+	// KYTY_FRAMEGEN_BACKEND=fsr: FSR's frame generation swapchain, made and used through its own functions.
 	if (FrameGen::OwnsSwapchain()) {
 		RequireVulkanSuccess(FrameGen::CreateSwapchain(graphics, create_info, &m_handle), "FSR frame generation swapchain");
 	} else {
@@ -1477,10 +1477,10 @@ bool Swapchain::PrepareSystemOverlay(SystemOverlayHud* hud) {
 	return m_system_overlay->PrepareFrame(m_extent, m_format, ImageCount(), hud);
 }
 
-// ARCH_PRESENT_DITHER=0: a 10-bit frame blitted into an 8-bit swapchain image as before, each pixel rounded (issue #234).
+// KYTY_PRESENT_DITHER=0: a 10-bit frame blitted into an 8-bit swapchain image as before, each pixel rounded (issue #234).
 static bool PresentDither() {
 	static const bool on = [] {
-		const char* value = std::getenv("ARCH_PRESENT_DITHER");
+		const char* value = std::getenv("KYTY_PRESENT_DITHER");
 		return value == nullptr || value[0] != '0';
 	}();
 	return on;
@@ -1617,7 +1617,7 @@ bool Swapchain::RecordDitheredCopy(vk::CommandBuffer command, VulkanImage& sourc
 			            "shown as they are)\n",
 			            tonemap.source_nits, tonemap.target_nits);
 		} else {
-			std::printf("Presenter: 10-bit frames dithered into the 8-bit swapchain image (ARCH_PRESENT_DITHER=0: rounded)\n");
+			std::printf("Presenter: 10-bit frames dithered into the 8-bit swapchain image (KYTY_PRESENT_DITHER=0: rounded)\n");
 		}
 		std::fflush(stdout);
 	}
@@ -1733,19 +1733,19 @@ void Swapchain::RecordPresentCommands(CommandBuffer& command, VulkanImage& sourc
 	                           vk::PipelineStageFlagBits::eTransfer, vk::DependencyFlags {}, 0,
 	                           nullptr, 0, nullptr, 1, &to_transfer);
 
-	// ARCH_PRESENT_ASPECT=fit: keep the frame's aspect ratio (black bars) instead of stretching
+	// KYTY_PRESENT_ASPECT=fit: keep the frame's aspect ratio (black bars) instead of stretching
 	// it over the window; a 3840x2160 frame on a 5120x2160 screen is then copied 1:1.
 	static const bool aspect_fit = [] {
-		const char* value = std::getenv("ARCH_PRESENT_ASPECT");
+		const char* value = std::getenv("KYTY_PRESENT_ASPECT");
 		return value != nullptr && std::string_view(value) == "fit";
 	}();
-	// ARCH_RENDER_ASPECT: the game's 3D was rendered wider and squeezed into its 16:9 output; every frame is shown at that
+	// KYTY_RENDER_ASPECT: the game's 3D was rendered wider and squeezed into its 16:9 output; every frame is shown at that
 	// aspect, fitted to the window (within 2% of the window's aspect: filling it): the 3D as it was rendered, the others
 	// (movies, menus, loading screens) stretched from their 16:9 (the user, 10-19: the opening movie filling the screen),
-	// or with ARCH_PRESENT_ASPECT=fit kept at their 16:9 (black bars at the sides; issue #97).
+	// or with KYTY_PRESENT_ASPECT=fit kept at their 16:9 (black bars at the sides; issue #97).
 	// With the wide output (DemonsSoulsRenderSize::WideOutputWidth) the game's frames are as wide as the 3D; one without
 	// it (movies, menus, loading screens) holds its 16:9 picture at the left: that part is shown, stretched or fitted. A
-	// menu over the 3D view with ARCH_PRESENT_ASPECT=fit (`menu`: hud-anchor put it at 16:9 in the middle) shows that
+	// menu over the 3D view with KYTY_PRESENT_ASPECT=fit (`menu`: hud-anchor put it at 16:9 in the middle) shows that
 	// middle part alone at 16:9, between black bars (issue #250): the wide output's 16:9 part, or with the 3D squeezed
 	// into the game's own 16:9 output the middle 16:9-over-the-aspect of it, widened back (the menu squeezed as much).
 	int          dst_x = 0, dst_y = 0;
@@ -1811,7 +1811,7 @@ void Swapchain::RecordPresentCommands(CommandBuffer& command, VulkanImage& sourc
 		vk_command.blitImage(source.image, vk::ImageLayout::eTransferSrcOptimal, dst_image,
 		                     vk::ImageLayout::eTransferDstOptimal, 1, &region, vk::Filter::eLinear);
 	}
-	// ARCH_FRAMEGEN_BACKEND=fsr: the HUD-less image from this, before the system overlay (which counts as HUD then); the
+	// KYTY_FRAMEGEN_BACKEND=fsr: the HUD-less image from this, before the system overlay (which counts as HUD then); the
 	// Windows backend's of the swapchain image, FSR 3 built in's of the composed frame (`target`).
 	if (fsr_inputs != nullptr && (FrameGen::OwnsSwapchain() ? target == nullptr : target != nullptr)) {
 		FrameGen::RecordHudless(m_window.graphic_ctx, vk_command, fsr_inputs, dst_image, m_extent,
@@ -1976,7 +1976,7 @@ Presenter::~Presenter() {
 }
 
 Presenter::Frame& Presenter::PrepareFrame(CommandBuffer& buffer, const ImageInfo& info, bool hdr) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	EXIT_IF(buffer.IsInvalid());
 	auto*             frame = m_impl->frames.Acquire();
 	frame->hdr              = hdr;
@@ -2013,7 +2013,7 @@ Presenter::Frame& Presenter::PrepareFrame(CommandBuffer& buffer, const ImageInfo
 
 Presenter::Frame& Presenter::PrepareBlankFrame(uint32_t width, uint32_t height, bool opaque,
                                                CommandBuffer* producer) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	EXIT_IF(producer == nullptr || producer->IsInvalid());
 	auto*           frame = m_impl->frames.Acquire();
 	RenderLockGuard render_lock(m_impl->renderer.GetMutex());
@@ -2025,7 +2025,7 @@ Presenter::Frame* Presenter::PrepareLastFrame() {
 	return m_impl->frames.AcquireLast();
 }
 
-// ARCH_PRESENT_DIRECT=1 (a test for issue #37, a variable refresh rate that stopped engaging in v20261016b): each frame
+// KYTY_PRESENT_DIRECT=1 (a test for issue #37, a variable refresh rate that stopped engaging in v20261016b): each frame
 // is presented on the vblank thread as it is handed over, as before the presenter had a thread of its own (eadf554f).
 // Not with FSR 3's frame generation: the vblank thread then waits in its swapchain's presents (two a game frame), and the
 // game flipped at half the display's rate (at 60 Hz: 30.0 fps, done to flip 32 ms, against 60.2 and 16 ms on the
@@ -2034,14 +2034,14 @@ Presenter::Frame* Presenter::PrepareLastFrame() {
 // frame generation; issue #236).
 static bool PresentDirect() {
 	static const bool requested = [] {
-		const char* value = std::getenv("ARCH_PRESENT_DIRECT");
+		const char* value = std::getenv("KYTY_PRESENT_DIRECT");
 		return value != nullptr && value[0] == '1';
 	}();
 	if (!requested) return false;
 	if (FrameGen::UsesFsr() || FsrNative::InterpolationRequested()) {
 		static std::atomic_flag reported = ATOMIC_FLAG_INIT;
 		if (!reported.test_and_set()) {
-			std::printf("Presentation: ARCH_PRESENT_DIRECT off with FSR 3 frame generation (it held the game at half the "
+			std::printf("Presentation: KYTY_PRESENT_DIRECT off with FSR 3 frame generation (it held the game at half the "
 			            "display's rate; issue #236)\n");
 			std::fflush(stdout);
 		}
@@ -2079,7 +2079,7 @@ bool Presenter::PresentIdle() {
 }
 
 void Presenter::PresentLoop(std::stop_token token) {
-	LocalPlatform::SetThreadName("Arch.Present");
+	LocalPlatform::SetThreadName("Kyty.Present");
 	auto& impl = *m_impl;
 	for (;;) {
 		Impl::Waiting next;
@@ -2118,7 +2118,7 @@ void Presenter::PresentLoop(std::stop_token token) {
 uint32_t Presenter::DisplayVblanksPerTick(uint32_t vblank_hz) {
 #if defined(_WIN32)
 	static const bool enabled = [] {
-		const char* value = std::getenv("ARCH_VSYNC_LOCK");
+		const char* value = std::getenv("KYTY_VSYNC_LOCK");
 		return value == nullptr || std::atoi(value) != 0;
 	}();
 	if (!enabled || vblank_hz == 0 || !m_impl->swapchain.IsFifo() || m_impl->window.host_hwnd.load() == nullptr) return 0;
@@ -2171,9 +2171,9 @@ bool Presenter::GeneratesFrames() noexcept {
 }
 
 void Presenter::Present(Frame& frame, bool reuse) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	m_impl->frames.ValidateForPresent(&frame, reuse);
-#if defined(__linux__) || defined(ARCH_FRAMEGEN_NGX)
+#if defined(__linux__) || defined(KYTY_FRAMEGEN_NGX)
 	// Linux frame generation: a new frame, and those NGX makes before it (PresentGenerated). A cleared frame, or an HDR
 	// one for DLSS-G (FSR 3 built in takes PQ frames too), goes the normal way, and generation starts again after it; a
 	// last frame shown again (an idle refresh) is not new.
@@ -2185,7 +2185,7 @@ void Presenter::Present(Frame& frame, bool reuse) {
 		}
 	}
 	if (FrameGen::PresenterGenerates() && !reuse) {
-#if defined(ARCH_LOCAL_VULKAN_RECORDING)
+#if defined(KYTY_LOCAL_VULKAN_RECORDING)
 		LocalVulkanRecording::WaitDeferredSubmits(); // (la meme attente que plus bas, pour la meme raison)
 #endif
 		if (m_impl->recreate_requested.exchange(false, std::memory_order_acq_rel)) m_impl->RecoverSwapchain(Swapchain::Status::Recreate);
@@ -2205,15 +2205,15 @@ void Presenter::Present(Frame& frame, bool reuse) {
 		return;
 	}
 #endif
-	// ARCH_FRAMEGEN_BACKEND=fsr: the frame's inputs for FSR (none for an idle refresh of the last frame); a frame
+	// KYTY_FRAMEGEN_BACKEND=fsr: the frame's inputs for FSR (none for an idle refresh of the last frame); a frame
 	// without them between generated frames is not shown (FrameGen::SkipsFrame).
 	const FrameGen::FrameInputs* fsr_inputs = frame.fg.valid && !frame.reusing_last && !reuse ? &frame.fg : nullptr;
 	if (FrameGen::OwnsSwapchain() && FrameGen::SkipsFrame(fsr_inputs)) {
 		m_impl->frames.Release(&frame, true);
 		return;
 	}
-#if defined(ARCH_LOCAL_VULKAN_RECORDING) && defined(_WIN32)
-	// The frame's rendering may still sit in the recording worker's queue (ARCH_DEFERRED_SUBMIT).
+#if defined(KYTY_LOCAL_VULKAN_RECORDING) && defined(_WIN32)
+	// The frame's rendering may still sit in the recording worker's queue (KYTY_DEFERRED_SUBMIT).
 	// On Windows, presenting before it reaches the driver blocks vkQueuePresentKHR in the
 	// kernel while it holds the queue lock that submission needs: a deadlock. Wait (no locks
 	// held) until it has been submitted; this does not wait for the GPU.
@@ -2223,6 +2223,21 @@ void Presenter::Present(Frame& frame, bool reuse) {
 	}
 #endif
 
+	// [fondu-menu] (24/12) Fondu noir doux sur transitions hors scene 3D (Continuer -> brouillard) : jamais en gameplay (frame.scene==true).
+	{
+		static bool     prev_blank = false;
+		static bool     prev_reuse = false;
+		static uint64_t last_ms    = 0;
+		const uint64_t  now_ms     = ReglagesVif::HorlogeMs();
+		if (!frame.scene && !reuse) {
+			if ((prev_blank && !frame.blank) || (!frame.blank && !prev_reuse && last_ms != 0 && now_ms - last_ms > 80)) {
+				ReglagesVif::DeclencherFondu(280, 0);
+			}
+			last_ms = now_ms;
+		}
+		prev_blank = frame.blank;
+		prev_reuse = reuse;
+	}
 	const auto overlay_visual = GetSystemOverlayVisualState();
 	auto&      swapchain  = m_impl->swapchain;
 	auto*      hud        = m_impl->UpdateHud(reuse);
@@ -2292,7 +2307,7 @@ void Presenter::Present(Frame& frame, bool reuse) {
 			m_impl->present_scheduler.Wait(frame.present_tick);
 		}
 #endif
-		// ARCH_FRAMEGEN: Streamline takes the present (vkQueuePresentKHR is its hook) and adds
+		// KYTY_FRAMEGEN: Streamline takes the present (vkQueuePresentKHR is its hook) and adds
 		// the generated frames; an idle refresh of the last frame carries no new inputs.
 		const bool generate = FrameGen::Enabled();
 		if (generate) {

@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_GUARDED_COPY_H_
-#define ARCH_COMMON_GUARDED_COPY_H_
+#ifndef KYTY_COMMON_GUARDED_COPY_H_
+#define KYTY_COMMON_GUARDED_COPY_H_
 
 #include <cstdint>
 
@@ -24,4 +24,4 @@ bool ResumeGuardedCopyAtGuard(void* context, uint64_t address) noexcept;
 
 } // namespace Common
 
-#endif /* ARCH_COMMON_GUARDED_COPY_H_ */
+#endif /* KYTY_COMMON_GUARDED_COPY_H_ */

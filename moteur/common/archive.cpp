@@ -17,7 +17,7 @@
 // MSVC/ClangCL and MinGW's native Win32 threading backend do not use pthread waits.
 #if !defined(_WIN32) || defined(_GLIBCXX_GCC_GTHR_POSIX_H)
 #include <pthread.h>
-#define ARCH_ARCHIVE_PTHREAD_CANCELLATION
+#define KYTY_ARCHIVE_PTHREAD_CANCELLATION
 #endif
 
 namespace Common {
@@ -258,7 +258,7 @@ public:
 		return read;
 	}
 
-	ARCH_CLASS_NO_COPY(ArchiveIo);
+	KYTY_CLASS_NO_COPY(ArchiveIo);
 
 private:
 	static constexpr uint32_t chunk_size = 1u << 20u;
@@ -393,7 +393,7 @@ void ArchiveFile::Read(void* data, uint32_t size, uint32_t* bytes_read) {
 }
 
 uint32_t ArchiveFile::ReadAt(uint64_t offset, void* data, uint32_t size) const {
-#if defined(ARCH_ARCHIVE_PTHREAD_CANCELLATION)
+#if defined(KYTY_ARCHIVE_PTHREAD_CANCELLATION)
 	// A pending cancellation must not destroy the waiting request or its TLS buffer while the
 	// worker still uses them. Restore the caller's state only after the copy is complete.
 	int cancellation_state = PTHREAD_CANCEL_ENABLE;
@@ -404,7 +404,7 @@ uint32_t ArchiveFile::ReadAt(uint64_t offset, void* data, uint32_t size) const {
 		const auto requested = static_cast<uint32_t>(std::min<uint64_t>(size, Size() - offset));
 		read = ArchiveIo::Instance().Read(*m_p->reader, m_p->entry.id, offset, requested, static_cast<uint8_t*>(data));
 	}
-#if defined(ARCH_ARCHIVE_PTHREAD_CANCELLATION)
+#if defined(KYTY_ARCHIVE_PTHREAD_CANCELLATION)
 	pthread_setcancelstate(cancellation_state, nullptr);
 #endif
 	return read;

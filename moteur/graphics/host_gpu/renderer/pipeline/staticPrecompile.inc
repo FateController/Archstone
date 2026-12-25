@@ -1,4 +1,4 @@
-// Included by pipelineCache.cpp in the static precompile program only (ARCH_STATIC_PRECOMPILE).
+// Included by pipelineCache.cpp in the static precompile program only (KYTY_STATIC_PRECOMPILE).
 
 // The specializations a seed is compiled with: every resource bound to a plain descriptor of the kind
 // the shader declares (an image of the declared dimension and the numeric class its use suggests
@@ -188,7 +188,7 @@ struct PrecompilePlan {
 	static constexpr uint64_t Skipped = UINT64_MAX;
 	std::unordered_map<uint64_t, Owner> owners;
 
-	static constexpr std::string_view Magic = "ArchPrecompilePlan1\n";
+	static constexpr std::string_view Magic = "KytyPrecompilePlan1\n";
 	static constexpr size_t           Entry = 2 * sizeof(uint64_t) + sizeof(uint32_t);
 
 	// (A missing file is an empty plan.)
@@ -371,8 +371,8 @@ bool PipelineCache::WarmSeeds(const PrecompileOptions& args, size_t& left_out) {
 				    ShaderRecompiler::CompileProgram(std::move(translated), options, specialization, push_cursor);
 				const Spirv     spirv {XXH3_64bits(result.spirv.data(), result.spirv.size() * sizeof(uint32_t)),
 				                   result.spirv.size()};
-				// ARCH_SHADER_DUMP=<dir>: the module too, as <stage>_<hash>_<SPIR-V hash>.spv.
-				if (const char* dir = std::getenv("ARCH_SHADER_DUMP"); dir != nullptr && *dir != 0) {
+				// KYTY_SHADER_DUMP=<dir>: the module too, as <stage>_<hash>_<SPIR-V hash>.spv.
+				if (const char* dir = std::getenv("KYTY_SHADER_DUMP"); dir != nullptr && *dir != 0) {
 					const auto path = std::filesystem::path(dir) / fmt::format("{}_{:016x}_{:016x}.spv",
 					                                                           static_cast<uint32_t>(seed.stage),
 					                                                           seed.hash, spirv.hash);
@@ -654,10 +654,10 @@ bool PipelineCache::WarmSeeds(const PrecompileOptions& args, size_t& left_out) {
 	}
 	// NVIDIA trains its compression dictionary once a process has made a few hundred pipelines (230 to 319 here), and
 	// the captures after it are left out (PipelineBinaryWriter). A shard stops well before, after capture_cap captures
-	// (ARCH_PRECOMPILE_SHARD_CAP, default 160 on NVIDIA; 0: none), its other work items left to its halves (exit 3),
+	// (KYTY_PRECOMPILE_SHARD_CAP, default 160 on NVIDIA; 0: none), its other work items left to its halves (exit 3),
 	// instead of compiling pipelines it cannot keep.
 	const size_t capture_cap = [&]() -> size_t {
-		if (const char* value = std::getenv("ARCH_PRECOMPILE_SHARD_CAP"); value != nullptr && *value != 0)
+		if (const char* value = std::getenv("KYTY_PRECOMPILE_SHARD_CAP"); value != nullptr && *value != 0)
 			return std::strtoull(value, nullptr, 10);
 		constexpr uint32_t NvidiaVendor = 0x10DE;
 		return m_graphics.GetPhysicalDeviceProperties().vendorID == NvidiaVendor ? 160 : 0;
@@ -770,10 +770,10 @@ bool PipelineCache::WarmSeeds(const PrecompileOptions& args, size_t& left_out) {
 	const auto destroy = [&](Pipeline& pipeline) { m_graphics.device.destroyPipeline(pipeline.pipeline, nullptr); };
 	// The hang guard (issue #126: an RX 7800 XT's shards waited for hours on compiles its driver never finished, a thread
 	// of each still busy): the compiles in flight, looked at every 15 s. One running for 2 minutes is named in the log;
-	// one past ARCH_PRECOMPILE_STUCK_SECONDS (default 300; 0: no limit; a boss's death took ~75 s on an AMD GPU) is
+	// one past KYTY_PRECOMPILE_STUCK_SECONDS (default 300; 0: no limit; a boss's death took ~75 s on an AMD GPU) is
 	// slow, and the other threads go on. Only when every compile in flight is past twice the limit and none began for a
 	// minute (the threads all wait on the driver) is the shard stuck: it adds the stuck pipelines' keys to the file
-	// ARCH_PRECOMPILE_STUCK names (the scripts: the run's stuck-pipelines.txt, whose keys every shard leaves out), saves,
+	// KYTY_PRECOMPILE_STUCK names (the scripts: the run's stuck-pipelines.txt, whose keys every shard leaves out), saves,
 	// keeps its file as .part<k> (merged like the shards') and ends with exit code 4, for the script to start it again.
 	// (An RX 6600 took more than 300 s on a few compute pipelines that did finish: stopping there left no keys out, and
 	// every restart met them again.)
@@ -793,10 +793,10 @@ bool PipelineCache::WarmSeeds(const PrecompileOptions& args, size_t& left_out) {
 	auto                         last_begin       = std::chrono::steady_clock::now();
 	std::atomic<bool>            stop_new {false};
 	const uint64_t               stuck_seconds = [] {
-		const char* value = std::getenv("ARCH_PRECOMPILE_STUCK_SECONDS");
+		const char* value = std::getenv("KYTY_PRECOMPILE_STUCK_SECONDS");
 		return value != nullptr && *value != 0 ? std::strtoull(value, nullptr, 10) : uint64_t {300};
 	}();
-	const char*                  stuck_list = std::getenv("ARCH_PRECOMPILE_STUCK");
+	const char*                  stuck_list = std::getenv("KYTY_PRECOMPILE_STUCK");
 	std::unordered_set<uint64_t> stuck_keys;
 	if (stuck_list != nullptr && *stuck_list != 0) {
 		std::ifstream file {std::filesystem::path(stuck_list)};
@@ -873,7 +873,7 @@ bool PipelineCache::WarmSeeds(const PrecompileOptions& args, size_t& left_out) {
 				break;
 			}
 		}
-		std::printf("Shader precompile: stuck (exit 4: start the shard again; ARCH_PRECOMPILE_STUCK lists the pipelines it "
+		std::printf("Shader precompile: stuck (exit 4: start the shard again; KYTY_PRECOMPILE_STUCK lists the pipelines it "
 		            "leaves out)\n");
 		std::fflush(nullptr);
 		std::_Exit(4);
@@ -1073,12 +1073,12 @@ bool PipelineCache::WarmSeeds(const PrecompileOptions& args, size_t& left_out) {
 		if (!written) return false;
 	}
 	if (const auto stopped = capped.load(); stopped != 0)
-		PipelineCacheLog("Shader seeds: stopped after {} captured pipelines (ARCH_PRECOMPILE_SHARD_CAP), {} work items left "
+		PipelineCacheLog("Shader seeds: stopped after {} captured pipelines (KYTY_PRECOMPILE_SHARD_CAP), {} work items left "
 		                 "to a smaller shard",
 		                 writer->Captured(), stopped);
 	if (const auto stuck_out = stuck_left_out.load(); stuck_out != 0)
 		PipelineCacheLog("Shader seeds: {} pipelines left out: the driver never finished them in an earlier attempt "
-		                 "(ARCH_PRECOMPILE_STUCK)",
+		                 "(KYTY_PRECOMPILE_STUCK)",
 		                 stuck_out);
 	left_out = (writer != nullptr ? writer->LeftOut() : 0) + (blob_writer != nullptr ? blob_writer->LeftOut() : 0) +
 	           capped.load();
@@ -1288,7 +1288,7 @@ bool PipelineCache::StaticInputsCurrent(GraphicContext& graphics, const std::fil
 	const auto seeded = std::filesystem::last_write_time(seeds, error);
 	if (error || written < seeded ||
 	    LocalShaderWarmup::Cache::FileIdentity(path) !=
-	        "ArchShaderWarmup3:" + PipelineCacheTitleId() + ShaderInputDeviceSignature(graphics.GetPhysicalDeviceProperties()))
+	        "KytyShaderWarmup3:" + PipelineCacheTitleId() + ShaderInputDeviceSignature(graphics.GetPhysicalDeviceProperties()))
 		return false;
 	// A wave64 GPU's inputs made before 1ad4dccb hold no compute record (their static keys had the seeds' subgroup
 	// size): fewer records than the seed file (1.07: 11,676 for its 20,141, else 28,742), so they are made again.

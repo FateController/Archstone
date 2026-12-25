@@ -19,7 +19,7 @@ struct Program;
 //   voices 0x12001200, 0x8045400 (British English, French, German, Italian, Spanish), 0x80400, 0x200 (English),
 //          0x1a0c5600 (all 9)
 // Install gives every region the sets with every language, so a US game can show its menus and subtitles in Russian,
-// Japanese or Korean and speak Japanese or German. ARCH_ALL_LANGUAGES=0 keeps the region's. (A GoldHEN-style patch of
+// Japanese or Korean and speak Japanese or German. KYTY_ALL_LANGUAGES=0 keeps the region's. (A GoldHEN-style patch of
 // the Americas' text, 0x12001200 to 0x16001200, did the same for Russian alone in a user's US game: the menu offered
 // it, and the menus and subtitles were Russian.)
 namespace DemonsSoulsLanguages {

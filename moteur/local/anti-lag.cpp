@@ -20,9 +20,9 @@ std::atomic<uint64_t>  g_input_frame {0};           // the frame of the last inp
 std::atomic<uint64_t>  g_presented {0};             // the newest frame whose present was marked
 
 void Update(VkAntiLagStageAMD stage, uint64_t frame) {
-	// ARCH_ANTI_LAG_STAGES=input|present|none (a diagnostic): only those marks reach the driver.
+	// KYTY_ANTI_LAG_STAGES=input|present|none (a diagnostic): only those marks reach the driver.
 	static const int stages = [] {
-		const char* value = std::getenv("ARCH_ANTI_LAG_STAGES");
+		const char* value = std::getenv("KYTY_ANTI_LAG_STAGES");
 		if (value == nullptr) return 3;
 		return (std::strstr(value, "input") != nullptr ? 1 : 0) | (std::strstr(value, "present") != nullptr ? 2 : 0);
 	}();
@@ -39,11 +39,11 @@ void Update(VkAntiLagStageAMD stage, uint64_t frame) {
 	g_update(static_cast<VkDevice>(g_device), &data);
 }
 
-// ARCH_ANTI_LAG_INPUT=pad: the input mark at the guest's pad read (a guest thread, beside the submissions); default
+// KYTY_ANTI_LAG_INPUT=pad: the input mark at the guest's pad read (a guest thread, beside the submissions); default
 // "flip": at the guest flip on the GPU thread, before it records the next frame.
 bool MarkAtPad() {
 	static const bool pad = [] {
-		const char* value = std::getenv("ARCH_ANTI_LAG_INPUT");
+		const char* value = std::getenv("KYTY_ANTI_LAG_INPUT");
 		return value != nullptr && std::strcmp(value, "pad") == 0;
 	}();
 	return pad;
@@ -53,9 +53,9 @@ bool MarkAtPad() {
 
 bool Requested() {
 	static const bool requested = [] {
-		const char* low_latency = std::getenv("ARCH_LOW_LATENCY");
-		const char* anti_lag    = std::getenv("ARCH_ANTI_LAG");
-		const char* framegen    = std::getenv("ARCH_FRAMEGEN");
+		const char* low_latency = std::getenv("KYTY_LOW_LATENCY");
+		const char* anti_lag    = std::getenv("KYTY_ANTI_LAG");
+		const char* framegen    = std::getenv("KYTY_FRAMEGEN");
 		const bool  wanted      = low_latency != nullptr && std::atoi(low_latency) != 0 && anti_lag != nullptr && std::atoi(anti_lag) != 0;
 		// Not with frame generation (FSR 3's, on an AMD GPU): its swapchain paces the presents itself, and with Anti-Lag's
 		// waits on top an RX 6650 XT's menus held the game ~100 ms a frame, 1% lows of 5-6 fps (issue #252).

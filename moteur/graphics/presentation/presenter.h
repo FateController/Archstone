@@ -20,7 +20,7 @@ public:
 
 	explicit Presenter(WindowContext& window);
 	~Presenter();
-	ARCH_CLASS_NO_COPY(Presenter);
+	KYTY_CLASS_NO_COPY(Presenter);
 
 	// `hdr`: the guest buffer holds BT.2100 PQ pixels (shown on an HDR10 swapchain when there is one).
 	[[nodiscard]] Frame&         PrepareFrame(CommandBuffer& command, const ImageInfo& info,
@@ -28,7 +28,7 @@ public:
 	// `producer`: the GPU thread's command buffer (a guest flip of a blank buffer).
 	[[nodiscard]] Frame&         PrepareBlankFrame(uint32_t width, uint32_t height, bool opaque, CommandBuffer* producer);
 	[[nodiscard]] Frame*         PrepareLastFrame();
-	// The vblank thread hands a frame to the presenter's own thread ("Arch.Present"), which presents it once the display
+	// The vblank thread hands a frame to the presenter's own thread ("Kyty.Present"), which presents it once the display
 	// can take it: a present that waits for the display (VSync, a full queue, a driver's forced vertical sync) no longer
 	// holds up the guest's vblanks, and the game keeps its speed. The newest frame wins: one still waiting when a newer
 	// comes is not shown. `reuse`: the last frame again (PrepareLastFrame).
@@ -39,7 +39,7 @@ public:
 	// one) go only then, never in place of a guest frame.
 	[[nodiscard]] bool           PresentIdle();
 	// VSync (FIFO presents) on a display refreshing at a whole multiple of the guest's vblank rate: how many of the
-	// display's vblanks make one of the guest's (ARCH_VSYNC_LOCK=0: none), else 0. The vblank thread then takes its
+	// display's vblanks make one of the guest's (KYTY_VSYNC_LOCK=0: none), else 0. The vblank thread then takes its
 	// beat from the display (WaitForDisplayVblank) instead of its clock: a 59.94 Hz TV no longer drifts against 60 Hz
 	// vblanks (a frame dropped or doubled every 17 s).
 	[[nodiscard]] uint32_t       DisplayVblanksPerTick(uint32_t vblank_hz);
@@ -49,7 +49,7 @@ public:
 	[[nodiscard]] bool           IsHdrSupported() const noexcept;
 	[[nodiscard]] bool           NeedsSystemOverlayRefresh() const noexcept;
 	[[nodiscard]] RenderContext& Renderer() const noexcept;
-	// ARCH_FLIP_RATE caps the frame's flip: frames of the game's 3D view only (IsSceneFrame; with frame generation, the
+	// KYTY_FLIP_RATE caps the frame's flip: frames of the game's 3D view only (IsSceneFrame; with frame generation, the
 	// frames carrying its inputs), movies and menus keep a flip per vblank.
 	[[nodiscard]] static bool FlipRateApplies(const Frame& frame) noexcept;
 	// The frame shows the game's 3D view (its TAA pass ran): above 60 Hz the others (movies, menus, loading screens)

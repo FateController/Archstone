@@ -1,12 +1,12 @@
 // The weave's reader and a worker's walk of a parcel: CommandProcessor members off the GPU thread (weave.h). Included
-// by graphicsRun.cpp under ARCH_LOCAL_VULKAN_RECORDING, before ProcessPm4.
+// by graphicsRun.cpp under KYTY_LOCAL_VULKAN_RECORDING, before ProcessPm4.
 //
-// The reader (Arch.WeaveRead) is fed each queue-0 graphics submission as GuestGpu::Enqueue feeds the scout. It copies
+// The reader (Kyty.WeaveRead) is fed each queue-0 graphics submission as GuestGpu::Enqueue feeds the scout. It copies
 // the commands and walks the copy ahead of the GPU thread on a processor of its own, through the real register
 // handlers, drawing nothing. This is the one second walk of a command buffer besides ProcessPm4's loop: it runs ahead
 // of the GPU thread on a copy, so it can neither wait for the GPU nor draw. Each draw packet the table path's entries
 // take is a table call of a parcel (a row of DRAW_INDEX_INDIRECT that differ only in the argument offset is one call,
-// as TryNativeXprDraws takes it). A parcel ends at ARCH_WEAVE_CALLS calls, at the submission's end, and before any
+// as TryNativeXprDraws takes it). A parcel ends at KYTY_WEAVE_CALLS calls, at the submission's end, and before any
 // packet that is neither a register packet nor such a draw (an ender: only the GPU thread runs it). The reader reads on
 // past an ender whose effect on the registers it knows (a wait, a label, a dispatch, a draw a handler makes, a register
 // reset) and stops at one whose effect it doesn't know (a nested buffer, a rewind, a conditional, a predicate, the
@@ -14,7 +14,7 @@
 // or told so by the GPU thread, it is out of step: it asks for the GPU thread's registers, which the GPU thread posts
 // at its next draw packet no parcel covers (weave-order.inc), and reads on from there.
 //
-// A worker (Arch.Weave1 on) walks a parcel on a processor of its own, from the registers the reader noted at its first
+// A worker (Kyty.Weave1 on) walks a parcel on a processor of its own, from the registers the reader noted at its first
 // draw, through the same handlers, and gives each draw to the executor's worker draw (weave-worker.inc) with the
 // arguments the native entries decode (NativeXprDrawsArgs, NativeMultiDrawArgs, NativeDirectDrawArgs). It reads the
 // reader's copy and names each packet by its guest address. The registers at each made draw go into the parcel's
@@ -65,7 +65,7 @@ enum class WeavePacket : uint8_t { Ender, State, Draw };
 		case Pm4::IT_INDEX_TYPE:
 		case Pm4::IT_NUM_INSTANCES: return WeavePacket::State;
 		case Pm4::IT_NOP:
-			switch (ARCH_PM4_R(header)) {
+			switch (KYTY_PM4_R(header)) {
 				case Pm4::R_ZERO:
 					// A marker (CpOpMarker) sets nothing or the user-data marker; a flip's marker is an ender.
 					if ((packet[1] & 0xffff0000u) == 0x68750000u) {
@@ -84,7 +84,7 @@ enum class WeavePacket : uint8_t { Ender, State, Draw };
 // A NOP of a parcel whose handler changes something of the processor's: a marker (CpOpMarker). Its other NOPs change
 // nothing and are not run.
 [[nodiscard]] bool WeaveRunsNop(const uint32_t* packet) {
-	return ARCH_PM4_R(packet[0]) == Pm4::R_ZERO && (packet[1] & 0xffff0000u) == 0x68750000u;
+	return KYTY_PM4_R(packet[0]) == Pm4::R_ZERO && (packet[1] & 0xffff0000u) == 0x68750000u;
 }
 
 // A SET_*_REG_INDIRECT's register table: its address, and its bytes in `bytes` (0: not such a packet, or no entries).
@@ -186,7 +186,7 @@ void CommandProcessor::WeaveFeed(uint64_t sequence, std::span<const uint32_t> co
 	                       .reset    = reset});
 }
 
-// Arch.WeaveRead: the reader's loop (Weave::Bodies::read).
+// Kyty.WeaveRead: the reader's loop (Weave::Bodies::read).
 void CommandProcessor::WeaveRead() {
 	auto&    weave   = *g_weave;
 	auto&    reader  = *weave.reader;
@@ -290,7 +290,7 @@ bool CommandProcessor::WeaveReadFrom(uint64_t sequence, const uint32_t* guest,
                                      uint32_t& stopped_at) {
 	const auto* const base      = copy->data();
 	const auto        total     = static_cast<uint32_t>(copy->size());
-	const uint32_t    max_calls = arch_local_weave_calls.load(std::memory_order_relaxed);
+	const uint32_t    max_calls = kyty_local_weave_calls.load(std::memory_order_relaxed);
 	Weave::Parcel*    parcel    = nullptr;
 	// A row of DRAW_INDEX_INDIRECT the native entry takes as one call: its packets so far, the dword after its last,
 	// and the words its packets share.
@@ -338,7 +338,7 @@ bool CommandProcessor::WeaveReadFrom(uint64_t sequence, const uint32_t* guest,
 			++at;
 			continue;
 		}
-		const uint32_t length = ARCH_PM4_LEN(header);
+		const uint32_t length = KYTY_PM4_LEN(header);
 		if (total - at < 2 || (header >> 30u) != 3u || length > total - at) {
 			stop = true; // (malformed)
 			break;
@@ -430,9 +430,9 @@ bool CommandProcessor::WeaveReadFrom(uint64_t sequence, const uint32_t* guest,
 					stop = true;
 				break;
 			case Pm4::IT_NOP:
-				if (ARCH_PM4_R(header) == Pm4::R_CONTEXT_STATE)
+				if (KYTY_PM4_R(header) == Pm4::R_CONTEXT_STATE)
 					stop = !run(at, header, length);
-				else if (ARCH_PM4_R(header) == Pm4::R_DISPATCH_RESET)
+				else if (KYTY_PM4_R(header) == Pm4::R_DISPATCH_RESET)
 					Reset(); // (every register to its default, as CpOpDispatchReset)
 				break;
 			default:
@@ -478,8 +478,8 @@ namespace {
 
 // A weave worker's reads on Linux: two live switches its walk reads once a make (WeaveWalk). Unset, each is on. Only
 // the weave's workers read them, so they are the weave's default and a launch without the weave is unchanged; 0 turns
-// each off. ARCH_WEAVE_TABLE_READS (weave_table_reads): each register table read once, through the backing view,
-// instead of a pread of /proc/self/mem and a second read. ARCH_WEAVE_WORKER_READS (weave_worker_reads): the worker's
+// each off. KYTY_WEAVE_TABLE_READS (weave_table_reads): each register table read once, through the backing view,
+// instead of a pread of /proc/self/mem and a second read. KYTY_WEAVE_WORKER_READS (weave_worker_reads): the worker's
 // backing reads without the reader slot (Memory::TryReadBackingWorker).
 constexpr int64_t WeaveReadsDefault = 1;
 std::atomic<int64_t>& WeaveTableReads() {
@@ -500,8 +500,8 @@ void WeaveReadsLine() {
 		return std::string(variable) + "=" + std::to_string(now) +
 		       ((env == nullptr || *env == '\0') && now == WeaveReadsDefault ? " (the weave's default)" : "");
 	};
-	std::printf("Weave: %s, %s; =0 turns each off\n", shown("ARCH_WEAVE_TABLE_READS", WeaveTableReads()).c_str(),
-	            shown("ARCH_WEAVE_WORKER_READS", WeaveWorkerReads()).c_str());
+	std::printf("Weave: %s, %s; =0 turns each off\n", shown("KYTY_WEAVE_TABLE_READS", WeaveTableReads()).c_str(),
+	            shown("KYTY_WEAVE_WORKER_READS", WeaveWorkerReads()).c_str());
 	std::fflush(stdout);
 }
 
@@ -511,7 +511,7 @@ void WeaveReadsLine() {
 namespace {
 
 // The register log's compare (WeaveLogDelta): a live switch the walk reads once a make (WeaveWalk), 1 with the weave.
-// ARCH_WEAVE_LOG_BLOCKS (weave_log_blocks) compares each object's whole blocks at a fixed 64 bytes and its tail at its
+// KYTY_WEAVE_LOG_BLOCKS (weave_log_blocks) compares each object's whole blocks at a fixed 64 bytes and its tail at its
 // own fixed size, which the compiler compares in place, instead of a library call a block. The log is the same.
 std::atomic<int64_t>& WeaveLogBlocks() {
 	static auto& value = LiveSwitch::FindBase("weave_log_blocks");
@@ -521,9 +521,9 @@ std::atomic<int64_t>& WeaveLogBlocks() {
 // The weave's start line for it (WeaveStart): its value, and whether it is the default (its variable unset and no live
 // `set` to another value before the start).
 void WeaveLogBlocksLine() {
-	const char*   env = std::getenv("ARCH_WEAVE_LOG_BLOCKS");
+	const char*   env = std::getenv("KYTY_WEAVE_LOG_BLOCKS");
 	const int64_t now = WeaveLogBlocks().load(std::memory_order_relaxed);
-	std::printf("Weave: ARCH_WEAVE_LOG_BLOCKS=%lld%s; =0 turns it off\n", static_cast<long long>(now),
+	std::printf("Weave: KYTY_WEAVE_LOG_BLOCKS=%lld%s; =0 turns it off\n", static_cast<long long>(now),
 	            (env == nullptr || *env == '\0') && now == LiveSwitch::BaseDefault("weave_log_blocks") ? " (the default)" : "");
 	std::fflush(stdout);
 }
@@ -531,9 +531,9 @@ void WeaveLogBlocksLine() {
 // The turn's notes: their start line, as the register log's (`value`: RenderExecutor::WeaveTurnNotes, which WeaveStart
 // reads as the executor's friend).
 void WeaveTurnNotesLine(const std::atomic<int64_t>& value) {
-	const char*   env = std::getenv("ARCH_WEAVE_TURN_NOTES");
+	const char*   env = std::getenv("KYTY_WEAVE_TURN_NOTES");
 	const int64_t now = value.load(std::memory_order_relaxed);
-	std::printf("Weave: ARCH_WEAVE_TURN_NOTES=%lld%s; =0 turns it off\n", static_cast<long long>(now),
+	std::printf("Weave: KYTY_WEAVE_TURN_NOTES=%lld%s; =0 turns it off\n", static_cast<long long>(now),
 	            (env == nullptr || *env == '\0') && now == LiveSwitch::BaseDefault("weave_turn_notes") ? " (the default)" : "");
 	std::fflush(stdout);
 }
@@ -541,9 +541,9 @@ void WeaveTurnNotesLine(const std::atomic<int64_t>& value) {
 // The workers' page chains: their start line, as the register log's (`value`: RenderExecutor::WeavePageChains, which
 // WeaveStart reads as the executor's friend).
 void WeavePageChainsLine(const std::atomic<int64_t>& value) {
-	const char*   env = std::getenv("ARCH_WEAVE_PAGE_CHAINS");
+	const char*   env = std::getenv("KYTY_WEAVE_PAGE_CHAINS");
 	const int64_t now = value.load(std::memory_order_relaxed);
-	std::printf("Weave: ARCH_WEAVE_PAGE_CHAINS=%lld%s; =0 turns it off\n", static_cast<long long>(now),
+	std::printf("Weave: KYTY_WEAVE_PAGE_CHAINS=%lld%s; =0 turns it off\n", static_cast<long long>(now),
 	            (env == nullptr || *env == '\0') && now == LiveSwitch::BaseDefault("weave_page_chains") ? " (the default)" : "");
 	std::fflush(stdout);
 }
@@ -562,18 +562,18 @@ void CommandProcessor::WeaveWalk(uint32_t worker, Weave::Parcel& parcel) {
 	const auto        first    = static_cast<uint32_t>(parcel.first - parcel.guest);
 	const auto        end      = static_cast<uint32_t>(parcel.end - parcel.guest);
 #if !defined(_WIN32)
-	// ARCH_WEAVE_TABLE_READS (Linux, WeaveTableReads): each register table read once, through the backing view as
+	// KYTY_WEAVE_TABLE_READS (Linux, WeaveTableReads): each register table read once, through the backing view as
 	// GuardTable's Linux branch reads it, into the handler's keyed copy (t_indirect_table_copy), which GuardTable
 	// takes: no pread of /proc/self/mem for the observer (Common::GuardedCopy) and no second read in GuardTable. Read
 	// once a make. (No key is left from an earlier walk: a pooled command copy may hold another table's packet at the
 	// same address, and a handler that returns before GuardTable leaves its key.)
 	const bool table_reads       = WeaveTableReads().load(std::memory_order_relaxed) != 0;
 	t_indirect_table_copy.packet = nullptr;
-	// ARCH_WEAVE_WORKER_READS (Linux, WeaveWorkerReads): this worker's backing reads without the reader slot while the
+	// KYTY_WEAVE_WORKER_READS (Linux, WeaveWorkerReads): this worker's backing reads without the reader slot while the
 	// make runs (Memory::TryReadBackingWorker), the switch read here once a make, before any read of it.
 	Libs::LibKernel::Memory::t_weave_worker_reads = WeaveWorkerReads().load(std::memory_order_relaxed) != 0;
 #endif
-	// ARCH_WEAVE_LOG_BLOCKS (WeaveLogBlocks): the register log's blocks compared at fixed sizes, read once a make.
+	// KYTY_WEAVE_LOG_BLOCKS (WeaveLogBlocks): the register log's blocks compared at fixed sizes, read once a make.
 	const bool log_blocks = WeaveLogBlocks().load(std::memory_order_relaxed) != 0;
 	WeaveRestore(parcel.start);
 	// (Its registers were replaced: nothing the observer holds is known, and its first draw is not clean.)
@@ -585,10 +585,10 @@ void CommandProcessor::WeaveWalk(uint32_t worker, Weave::Parcel& parcel) {
 	}
 	// The register log, by made draw: the image's 64-byte blocks that changed since the last made draw's end (`at_last`
 	// holds the image there), the other packets before it by opcode, its own draw packets (the executor makes each
-	// block's next write at the parcel's end). None while the write guard is armed (ARCH_WRITE_GUARD=1): the GPU thread
+	// block's next write at the parcel's end). None while the write guard is armed (KYTY_WRITE_GUARD=1): the GPU thread
 	// reads the tables there through views of its own, and passes a spliced part's packets one by one.
 	auto& log = parcel.result->log;
-	log.on    = arch_local_write_guard_mode.load(std::memory_order_relaxed) != 1;
+	log.on    = kyty_local_write_guard_mode.load(std::memory_order_relaxed) != 1;
 	thread_local std::vector<uint8_t> at_last;
 	if (log.on) {
 		at_last.resize(WeaveLogBytes);
@@ -609,7 +609,7 @@ void CommandProcessor::WeaveWalk(uint32_t worker, Weave::Parcel& parcel) {
 			++at;
 			continue;
 		}
-		const uint32_t length = ARCH_PM4_LEN(header);
+		const uint32_t length = KYTY_PM4_LEN(header);
 		const uint32_t opcode = (header >> 8u) & 0xffu;
 		const auto*    packet = copy + at;
 		if (WeaveDrawPacket(opcode)) {
@@ -651,7 +651,7 @@ void CommandProcessor::WeaveWalk(uint32_t worker, Weave::Parcel& parcel) {
 				draw.draws      = header == 0xc0083800u ? packet[5] : draw.packets;
 				draw.opcode     = opcode;
 				draw.last       = identity(packet + (row ? taken - 5u : 0u));
-				// (Their sums, for ARCH_WEAVE_TURN_CUTS bit 8's skip: kept whatever the switch, so a live change finds
+				// (Their sums, for KYTY_WEAVE_TURN_CUTS bit 8's skip: kept whatever the switch, so a live change finds
 				// them.)
 				const auto* before = log.draws.size() > 1 ? &log.draws[log.draws.size() - 2] : nullptr;
 				draw.packets_sum   = (before != nullptr ? before->packets_sum : 0u) + draw.packets;
@@ -677,7 +677,7 @@ void CommandProcessor::WeaveWalk(uint32_t worker, Weave::Parcel& parcel) {
 		const auto table = WeaveTable(opcode, packet, length, bytes);
 #if !defined(_WIN32)
 		if (bytes != 0 && table_reads) {
-			// (ARCH_WEAVE_TABLE_READS: the same refusals, a watched page and an entry past its bank. Read as GuardTable
+			// (KYTY_WEAVE_TABLE_READS: the same refusals, a watched page and an entry past its bank. Read as GuardTable
 			// reads it: a guarded page's backing; else the backing view (spec_backing_reads 1, the default), the
 			// guarded copy only where that can't serve the read. The table's range is the parcel's, as its draws' reads
 			// are, so the turn's mapping and write-ring tests cover it.)
@@ -818,7 +818,7 @@ void WeaveLogFixed(uint8_t* at_last, uint32_t at, const void* live, Weave::Regis
 } // namespace
 
 // The blocks of the registers now that differ from `at_last` (the image at the last made draw's end), appended to the
-// parcel's log with their values, `at_last` brought up to date. `fixed` (ARCH_WEAVE_LOG_BLOCKS): the same blocks and
+// parcel's log with their values, `at_last` brought up to date. `fixed` (KYTY_WEAVE_LOG_BLOCKS): the same blocks and
 // bytes, compared at fixed sizes (WeaveLogFixed).
 void CommandProcessor::WeaveLogDelta(uint8_t* at_last, Weave::Parcel& parcel, bool fixed) const {
 	constexpr uint32_t block = Weave::LogBlockBytes;

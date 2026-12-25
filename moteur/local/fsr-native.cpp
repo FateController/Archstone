@@ -22,12 +22,12 @@
 // The FidelityFX sources are built on Linux and Windows (3rdparty/fidelityfx; macOS: none). Windows' FSR frame generation
 // stays AMD's runtime (frame-gen.cpp): InterpolationRequested below is Linux's alone.
 #if defined(__linux__) || defined(_WIN32)
-#define ARCH_FSR_NATIVE 1
+#define KYTY_FSR_NATIVE 1
 #else
-#define ARCH_FSR_NATIVE 0
+#define KYTY_FSR_NATIVE 0
 #endif
 
-#if ARCH_FSR_NATIVE
+#if KYTY_FSR_NATIVE
 #include <FidelityFX/host/backends/vk/ffx_vk.h>
 #include <FidelityFX/host/ffx_frameinterpolation.h>
 #include <FidelityFX/host/ffx_fsr3upscaler.h>
@@ -36,26 +36,26 @@
 // The FidelityFX Vulkan backend calls a few global Vulkan entry points. The emulator loads Vulkan at run time, so
 // ffx_linux_compat.h routes them here, to the emulator's dispatcher.
 extern "C" {
-void arch_ffx_vkGetPhysicalDeviceFeatures(VkPhysicalDevice device, VkPhysicalDeviceFeatures* features) {
+void kyty_ffx_vkGetPhysicalDeviceFeatures(VkPhysicalDevice device, VkPhysicalDeviceFeatures* features) {
 	VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceFeatures(device, features);
 }
-void arch_ffx_vkGetPhysicalDeviceFeatures2(VkPhysicalDevice device, VkPhysicalDeviceFeatures2* features) {
+void kyty_ffx_vkGetPhysicalDeviceFeatures2(VkPhysicalDevice device, VkPhysicalDeviceFeatures2* features) {
 	VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceFeatures2(device, features);
 }
-void arch_ffx_vkGetPhysicalDeviceProperties(VkPhysicalDevice device, VkPhysicalDeviceProperties* properties) {
+void kyty_ffx_vkGetPhysicalDeviceProperties(VkPhysicalDevice device, VkPhysicalDeviceProperties* properties) {
 	VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceProperties(device, properties);
 }
-void arch_ffx_vkGetPhysicalDeviceProperties2(VkPhysicalDevice device, VkPhysicalDeviceProperties2* properties) {
+void kyty_ffx_vkGetPhysicalDeviceProperties2(VkPhysicalDevice device, VkPhysicalDeviceProperties2* properties) {
 	VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceProperties2(device, properties);
 }
-void arch_ffx_vkGetPhysicalDeviceMemoryProperties(VkPhysicalDevice device, VkPhysicalDeviceMemoryProperties* properties) {
+void kyty_ffx_vkGetPhysicalDeviceMemoryProperties(VkPhysicalDevice device, VkPhysicalDeviceMemoryProperties* properties) {
 	VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceMemoryProperties(device, properties);
 }
-VkResult arch_ffx_vkEnumerateDeviceExtensionProperties(VkPhysicalDevice device, const char* layer, uint32_t* count,
+VkResult kyty_ffx_vkEnumerateDeviceExtensionProperties(VkPhysicalDevice device, const char* layer, uint32_t* count,
                                                        VkExtensionProperties* properties) {
 	return VULKAN_HPP_DEFAULT_DISPATCHER.vkEnumerateDeviceExtensionProperties(device, layer, count, properties);
 }
-PFN_vkVoidFunction arch_ffx_vkGetDeviceProcAddr(VkDevice device, const char* name) {
+PFN_vkVoidFunction kyty_ffx_vkGetDeviceProcAddr(VkDevice device, const char* name) {
 	return VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceProcAddr(device, name);
 }
 }
@@ -68,9 +68,9 @@ std::atomic<bool> g_instead_of_dlss {false}; // UpscaleInsteadOfDlss
 } // namespace
 
 bool UpscalerRequested() {
-#if ARCH_FSR_NATIVE
+#if KYTY_FSR_NATIVE
 	static const bool requested = [] {
-		const char* value = std::getenv("ARCH_UPSCALER");
+		const char* value = std::getenv("KYTY_UPSCALER");
 		return value != nullptr && std::string_view(value) == "fsr";
 	}();
 	if (const int choix = ReglagesVif::Choix(); choix >= 0) return choix == 1; // [f1-direct]
@@ -81,7 +81,7 @@ bool UpscalerRequested() {
 }
 
 bool UpscaleInsteadOfDlss() {
-#if ARCH_FSR_NATIVE
+#if KYTY_FSR_NATIVE
 	g_instead_of_dlss.store(true, std::memory_order_relaxed);
 	return true;
 #else
@@ -92,7 +92,7 @@ bool UpscaleInsteadOfDlss() {
 bool InterpolationRequested() {
 #if defined(__linux__)
 	static const bool requested = [] {
-		const char* value = std::getenv("ARCH_FRAMEGEN_BACKEND");
+		const char* value = std::getenv("KYTY_FRAMEGEN_BACKEND");
 		return value != nullptr && std::string_view(value) == "fsr";
 	}();
 	return requested;
@@ -103,7 +103,7 @@ bool InterpolationRequested() {
 #endif
 }
 
-#if ARCH_FSR_NATIVE
+#if KYTY_FSR_NATIVE
 namespace {
 
 void Report(const char* format, auto... args) {
@@ -182,16 +182,16 @@ float ElapsedMs(std::chrono::steady_clock::time_point& last) {
 	return ms > 0.0f && ms < 200.0f ? ms : 16.7f;
 }
 
-#define ARCH_FSR_CHECK(state, call)                                                                                    \
+#define KYTY_FSR_CHECK(state, call)                                                                                    \
 	do {                                                                                                               \
-		if (const FfxErrorCode arch_ffx_error = (call); arch_ffx_error != FFX_OK) {                                   \
-			Report("FSR 3: %s failed (0x%x); off\n", #call, static_cast<unsigned>(arch_ffx_error));                  \
+		if (const FfxErrorCode kyty_ffx_error = (call); kyty_ffx_error != FFX_OK) {                                   \
+			Report("FSR 3: %s failed (0x%x); off\n", #call, static_cast<unsigned>(kyty_ffx_error));                  \
 			(state).failed = true;                                                                                     \
 			return false;                                                                                              \
 		}                                                                                                              \
 	} while (false)
 
-// FSR 3 upscaling (ARCH_UPSCALER=fsr).
+// FSR 3 upscaling (KYTY_UPSCALER=fsr).
 struct Upscaler {
 	verrous::mutex             mutex;
 	Backend                backend;
@@ -219,21 +219,21 @@ struct Upscaler {
 		render  = render_size;
 		display = display_size;
 		flags   = context_flags;
-		ARCH_FSR_CHECK(*this, backend.Create(graphics, 2) ? FFX_OK : FFX_ERROR_BACKEND_API_ERROR);
+		KYTY_FSR_CHECK(*this, backend.Create(graphics, 2) ? FFX_OK : FFX_ERROR_BACKEND_API_ERROR);
 		FfxFsr3UpscalerContextDescription description {};
 		// The game's linear HDR scene before its tone mapping; reversed-Z with an infinite far plane.
 		description.flags            = flags;
 		description.maxRenderSize    = {render.width, render.height};
 		description.maxUpscaleSize   = {display.width, display.height};
 		description.backendInterface = backend.backend;
-		ARCH_FSR_CHECK(*this, ffxFsr3UpscalerContextCreate(&context, &description));
+		KYTY_FSR_CHECK(*this, ffxFsr3UpscalerContextCreate(&context, &description));
 		auto& b = backend.backend;
-		ARCH_FSR_CHECK(*this, b.fpCreateBackendContext(&b, FFX_EFFECT_SHAREDRESOURCES, nullptr, &shared_context));
+		KYTY_FSR_CHECK(*this, b.fpCreateBackendContext(&b, FFX_EFFECT_SHAREDRESOURCES, nullptr, &shared_context));
 		FfxFsr3UpscalerSharedResourceDescriptions shared {};
-		ARCH_FSR_CHECK(*this, ffxFsr3UpscalerGetSharedResourceDescriptions(&context, &shared));
-		ARCH_FSR_CHECK(*this, b.fpCreateResource(&b, &shared.reconstructedPrevNearestDepth, shared_context, &previous_depth));
-		ARCH_FSR_CHECK(*this, b.fpCreateResource(&b, &shared.dilatedDepth, shared_context, &dilated_depth));
-		ARCH_FSR_CHECK(*this, b.fpCreateResource(&b, &shared.dilatedMotionVectors, shared_context, &dilated_motion));
+		KYTY_FSR_CHECK(*this, ffxFsr3UpscalerGetSharedResourceDescriptions(&context, &shared));
+		KYTY_FSR_CHECK(*this, b.fpCreateResource(&b, &shared.reconstructedPrevNearestDepth, shared_context, &previous_depth));
+		KYTY_FSR_CHECK(*this, b.fpCreateResource(&b, &shared.dilatedDepth, shared_context, &dilated_depth));
+		KYTY_FSR_CHECK(*this, b.fpCreateResource(&b, &shared.dilatedMotionVectors, shared_context, &dilated_motion));
 		created = true;
 		reset   = true;
 		Report("Super resolution: FSR 3 %ux%u -> %ux%u (FidelityFX SDK 1.1.4, built in)\n", render.width, render.height,
@@ -275,13 +275,13 @@ struct Upscaler {
 		}
 
 		static const float sharpness = [] {
-			const char* value = std::getenv("ARCH_FSR_SHARPNESS");
+			const char* value = std::getenv("KYTY_FSR_SHARPNESS");
 			return value != nullptr ? std::clamp(std::strtof(value, nullptr), 0.0f, 1.0f) : 0.6f;
 		}();
-		// Live switches (live-switch.h; ARCH_FSR_JITTER_SIGN, ARCH_FSR_UPSCALE as their start values): fsr_jitter_sign -1
+		// Live switches (live-switch.h; KYTY_FSR_JITTER_SIGN, KYTY_FSR_UPSCALE as their start values): fsr_jitter_sign -1
 		// negates the jitter (a test of the convention), fsr_upscale 0 stretches instead (a comparison).
 		// fsr_jitter_mode (a test of the convention): 0 the game's jitter as DLSS takes it, 1 negated, 2 y negated, 3 x
-		// negated. fsr_sharpness_pct overrides ARCH_FSR_SHARPNESS (-1: not).
+		// negated. fsr_sharpness_pct overrides KYTY_FSR_SHARPNESS (-1: not).
 		static auto& jitter_switch    = LiveSwitch::Find("fsr_jitter_mode", 0);
 		static auto& upscale_switch   = LiveSwitch::Find("fsr_upscale", 1);
 		static auto& sharpness_switch = LiveSwitch::Find("fsr_sharpness_pct", -1);
@@ -296,12 +296,12 @@ struct Upscaler {
 		const auto list   = ffxGetCommandListVK(static_cast<VkCommandBuffer>(command));
 		FfxFsr3UpscalerDispatchDescription dispatch {};
 		dispatch.commandList   = list;
-		dispatch.color         = ToResource(inputs.color, L"ArchFsrColor", false);
-		dispatch.depth         = ToResource(inputs.depth, L"ArchFsrDepth", false);
-		dispatch.motionVectors = ToResource(inputs.motion, L"ArchFsrMotion", false);
-		dispatch.output        = ToResource(inputs.output, L"ArchFsrOutput", true);
+		dispatch.color         = ToResource(inputs.color, L"KytyFsrColor", false);
+		dispatch.depth         = ToResource(inputs.depth, L"KytyFsrDepth", false);
+		dispatch.motionVectors = ToResource(inputs.motion, L"KytyFsrMotion", false);
+		dispatch.output        = ToResource(inputs.output, L"KytyFsrOutput", true);
 		// (The game's reactive mask: the pixels taken from this frame rather than the history, issue #232.)
-		if (inputs.reactive.image) dispatch.reactive = ToResource(inputs.reactive, L"ArchFsrReactive", false);
+		if (inputs.reactive.image) dispatch.reactive = ToResource(inputs.reactive, L"KytyFsrReactive", false);
 		// (Render pixels, as DLSS takes them; the game's vectors times their scale: render pixels to the previous position.)
 		dispatch.jitterOffset      = {jitter_x * inputs.jitter_x, jitter_y * inputs.jitter_y};
 		// Live switch fsr_mv_mode (a diagnostic): 1 the vectors negated, 2 none (zero), 3 half the scale.
@@ -328,13 +328,13 @@ struct Upscaler {
 		// Live switch fsr_debug_view 1 (a diagnostic): FSR's own view of its inputs and history in the output.
 		static auto& debug_switch = LiveSwitch::Find("fsr_debug_view", 0);
 		if (debug_switch.load(std::memory_order_relaxed) != 0) dispatch.flags |= FFX_FSR3UPSCALER_DISPATCH_DRAW_DEBUG_VIEW;
-		ARCH_FSR_CHECK(*this, ffxFsr3UpscalerContextDispatch(&context, &dispatch));
+		KYTY_FSR_CHECK(*this, ffxFsr3UpscalerContextDispatch(&context, &dispatch));
 		reset = false;
 		return true;
 	}
 };
 
-// FSR 3 frame interpolation (ARCH_FRAMEGEN_BACKEND=fsr).
+// FSR 3 frame interpolation (KYTY_FRAMEGEN_BACKEND=fsr).
 struct Interpolator {
 	Backend                backend;
 	alignas(64) FfxOpticalflowContext        optical_flow {};
@@ -362,12 +362,12 @@ struct Interpolator {
 		display = inputs.backbuffer.extent;
 		render  = inputs.motion.extent;
 		format  = inputs.backbuffer.format;
-		ARCH_FSR_CHECK(*this, backend.Create(graphics, 3) ? FFX_OK : FFX_ERROR_BACKEND_API_ERROR);
+		KYTY_FSR_CHECK(*this, backend.Create(graphics, 3) ? FFX_OK : FFX_ERROR_BACKEND_API_ERROR);
 		auto& b = backend.backend;
 		FfxOpticalflowContextDescription flow {};
 		flow.backendInterface = b;
 		flow.resolution       = {display.width, display.height};
-		ARCH_FSR_CHECK(*this, ffxOpticalflowContextCreate(&optical_flow, &flow));
+		KYTY_FSR_CHECK(*this, ffxOpticalflowContextCreate(&optical_flow, &flow));
 		FfxFrameInterpolationContextDescription description {};
 		description.flags            = FFX_FRAMEINTERPOLATION_ENABLE_DEPTH_INVERTED | FFX_FRAMEINTERPOLATION_ENABLE_DEPTH_INFINITE;
 		description.maxRenderSize    = {render.width, render.height};
@@ -375,17 +375,17 @@ struct Interpolator {
 		description.backBufferFormat = ffxGetSurfaceFormatVK(static_cast<VkFormat>(format));
 		description.previousInterpolationSourceFormat = description.backBufferFormat;
 		description.backendInterface                  = b;
-		ARCH_FSR_CHECK(*this, ffxFrameInterpolationContextCreate(&interpolation, &description));
-		ARCH_FSR_CHECK(*this, b.fpCreateBackendContext(&b, FFX_EFFECT_SHAREDRESOURCES, nullptr, &shared_context));
+		KYTY_FSR_CHECK(*this, ffxFrameInterpolationContextCreate(&interpolation, &description));
+		KYTY_FSR_CHECK(*this, b.fpCreateBackendContext(&b, FFX_EFFECT_SHAREDRESOURCES, nullptr, &shared_context));
 		FfxOpticalflowSharedResourceDescriptions flow_resources {};
-		ARCH_FSR_CHECK(*this, ffxOpticalflowGetSharedResourceDescriptions(&optical_flow, &flow_resources));
-		ARCH_FSR_CHECK(*this, b.fpCreateResource(&b, &flow_resources.opticalFlowVector, shared_context, &flow_vectors));
-		ARCH_FSR_CHECK(*this, b.fpCreateResource(&b, &flow_resources.opticalFlowSCD, shared_context, &scene_change));
+		KYTY_FSR_CHECK(*this, ffxOpticalflowGetSharedResourceDescriptions(&optical_flow, &flow_resources));
+		KYTY_FSR_CHECK(*this, b.fpCreateResource(&b, &flow_resources.opticalFlowVector, shared_context, &flow_vectors));
+		KYTY_FSR_CHECK(*this, b.fpCreateResource(&b, &flow_resources.opticalFlowSCD, shared_context, &scene_change));
 		FfxFrameInterpolationSharedResourceDescriptions resources {};
-		ARCH_FSR_CHECK(*this, ffxFrameInterpolationGetSharedResourceDescriptions(&interpolation, &resources));
-		ARCH_FSR_CHECK(*this, b.fpCreateResource(&b, &resources.dilatedDepth, shared_context, &dilated_depth));
-		ARCH_FSR_CHECK(*this, b.fpCreateResource(&b, &resources.dilatedMotionVectors, shared_context, &dilated_motion));
-		ARCH_FSR_CHECK(*this, b.fpCreateResource(&b, &resources.reconstructedPrevNearestDepth, shared_context, &previous_depth));
+		KYTY_FSR_CHECK(*this, ffxFrameInterpolationGetSharedResourceDescriptions(&interpolation, &resources));
+		KYTY_FSR_CHECK(*this, b.fpCreateResource(&b, &resources.dilatedDepth, shared_context, &dilated_depth));
+		KYTY_FSR_CHECK(*this, b.fpCreateResource(&b, &resources.dilatedMotionVectors, shared_context, &dilated_motion));
+		KYTY_FSR_CHECK(*this, b.fpCreateResource(&b, &resources.reconstructedPrevNearestDepth, shared_context, &previous_depth));
 		created = true;
 		reset   = true;
 		Report("Frame generation: FSR 3 %ux%u, depth and motion %ux%u, 2x (FidelityFX SDK 1.1.4, built in)\n", display.width,
@@ -404,19 +404,19 @@ struct Interpolator {
 		// mastering metadata), as sRGB is taken over 0..1.
 		const auto                 transfer  = inputs.pq ? FFX_BACKBUFFER_TRANSFER_FUNCTION_PQ : FFX_BACKBUFFER_TRANSFER_FUNCTION_SRGB;
 		const std::array<float, 2> luminance = inputs.pq ? std::array<float, 2> {0.0f, 1000.0f} : std::array<float, 2> {0.0f, 1.0f};
-		// ARCH_FRAMEGEN_MV_SIGN=1 (a test): the game's vectors as they are. They point along the motion in UV units;
+		// KYTY_FRAMEGEN_MV_SIGN=1 (a test): the game's vectors as they are. They point along the motion in UV units;
 		// FSR wants render pixels towards the previous position.
 		static const float mv_sign = [] {
-			const char* value = std::getenv("ARCH_FRAMEGEN_MV_SIGN");
+			const char* value = std::getenv("KYTY_FRAMEGEN_MV_SIGN");
 			return value != nullptr && std::atof(value) > 0 ? 1.0f : -1.0f;
 		}();
 		auto&      b    = backend.backend;
 		const auto list = ffxGetCommandListVK(static_cast<VkCommandBuffer>(command));
-		const auto color  = ToResource(inputs.backbuffer, L"ArchFgColor", false);
+		const auto color  = ToResource(inputs.backbuffer, L"KytyFgColor", false);
 		// (With a HUD-less image FSR interpolates that and takes the pixels that differ, the HUD's, from this frame.)
 		const bool has_hudless = inputs.hudless.image != nullptr;
-		const auto hudless     = has_hudless ? ToResource(inputs.hudless, L"ArchFgHudless", false) : FfxResource {};
-		const auto target = ToResource(output, L"ArchFgOutput", true);
+		const auto hudless     = has_hudless ? ToResource(inputs.hudless, L"KytyFgHudless", false) : FfxResource {};
+		const auto target = ToResource(output, L"KytyFgOutput", true);
 		const auto flow_vector    = b.fpGetResource(&b, flow_vectors);
 		const auto flow_scd       = b.fpGetResource(&b, scene_change);
 		const auto depth_dilated  = b.fpGetResource(&b, dilated_depth);
@@ -433,13 +433,13 @@ struct Interpolator {
 		prepare.cameraFar               = FLT_MAX;
 		prepare.viewSpaceToMetersFactor = 1.0f;
 		prepare.cameraFovAngleVertical  = inputs.fov_y;
-		prepare.depth                   = ToResource(inputs.depth, L"ArchFgDepth", false);
-		prepare.motionVectors           = ToResource(inputs.motion, L"ArchFgMotion", false);
+		prepare.depth                   = ToResource(inputs.depth, L"KytyFgDepth", false);
+		prepare.motionVectors           = ToResource(inputs.motion, L"KytyFgMotion", false);
 		prepare.frameID                 = frame_id;
 		prepare.dilatedDepth            = depth_dilated;
 		prepare.dilatedMotionVectors    = motion_dilated;
 		prepare.reconstructedPrevDepth  = depth_previous;
-		ARCH_FSR_CHECK(*this, ffxFrameInterpolationPrepare(&interpolation, &prepare));
+		KYTY_FSR_CHECK(*this, ffxFrameInterpolationPrepare(&interpolation, &prepare));
 
 		FfxOpticalflowDispatchDescription flow {};
 		flow.commandList                = list;
@@ -449,7 +449,7 @@ struct Interpolator {
 		flow.reset                      = reset;
 		flow.backbufferTransferFunction = transfer;
 		flow.minMaxLuminance            = {luminance[0], luminance[1]};
-		ARCH_FSR_CHECK(*this, ffxOpticalflowContextDispatch(&optical_flow, &flow));
+		KYTY_FSR_CHECK(*this, ffxOpticalflowContextDispatch(&optical_flow, &flow));
 
 		FfxFrameInterpolationDispatchDescription dispatch {};
 		dispatch.commandList                     = list;
@@ -479,7 +479,7 @@ struct Interpolator {
 		dispatch.dilatedDepth               = depth_dilated;
 		dispatch.dilatedMotionVectors       = motion_dilated;
 		dispatch.reconstructedPrevDepth     = depth_previous;
-		ARCH_FSR_CHECK(*this, ffxFrameInterpolationDispatch(&interpolation, &dispatch));
+		KYTY_FSR_CHECK(*this, ffxFrameInterpolationDispatch(&interpolation, &dispatch));
 		++frame_id;
 		const bool generated = !reset;
 		reset                = false;
@@ -510,7 +510,7 @@ Interpolator& TheInterpolator() {
 
 bool Upscale(GraphicContext& graphics, vk::CommandBuffer command, const FrameGen::UpscaleInputs& inputs) {
 	// AMD's runtime where there is one (Windows, FSR SDK 2: FSR 4 on the Radeon cards AMD lists for it; Linux: AMD's DLLs
-	// through ffx-vk-linux with ARCH_FSR4=1, fsr4-linux.h), else built in.
+	// through ffx-vk-linux with KYTY_FSR4=1, fsr4-linux.h), else built in.
 	return UpscalerRequested() && (FrameGen::UpscaleWithAmdRuntime(graphics, command, inputs) ||
 	                               Fsr4Linux::Upscale(graphics, command, inputs) ||
 	                               TheUpscaler(inputs.color.extent, inputs.output.extent).Record(graphics, command, inputs));

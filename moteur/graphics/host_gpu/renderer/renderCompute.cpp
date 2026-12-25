@@ -57,13 +57,13 @@
 #include <unordered_map>
 #include <vector>
 
-extern volatile std::atomic<uint32_t> arch_local_fill_clear_mode; // (textureCache.cpp)
+extern volatile std::atomic<uint32_t> kyty_local_fill_clear_mode; // (textureCache.cpp)
 
 namespace Libs::Graphics {
 
-// ARCH_DISPATCH_TIMING=<hash>[,<hash>...] (or ;): the GPU time of those programs' normal-path dispatches, from
+// KYTY_DISPATCH_TIMING=<hash>[,<hash>...] (or ;): the GPU time of those programs' normal-path dispatches, from
 // timestamps written around each (the interval also holds the tails of earlier work it overlaps), printed for a
-// dispatch of ARCH_DISPATCH_TIMING_MS (default 20) or more, with a summary per program every 5 s. (The culling chain's
+// dispatch of KYTY_DISPATCH_TIMING_MS (default 20) or more, with a summary per program every 5 s. (The culling chain's
 // GPU hangs, 10-13: a dispatch looping for seconds - its shader's per-lane loop runs a count read from memory - or one
 // that never ends.)
 namespace DispatchTiming {
@@ -98,24 +98,24 @@ struct State {
 	VmaAllocation             snap_memory = nullptr;
 	VmaAllocator              allocator   = nullptr;
 	const uint8_t*            snap_mapped = nullptr;
-	bool                      all         = false; // (ARCH_DISPATCH_TIMING=*: every normal-path dispatch)
+	bool                      all         = false; // (KYTY_DISPATCH_TIMING=*: every normal-path dispatch)
 };
 static void StallDump(uint64_t reached);
 static State& Get() {
 	static State      state;
 	static const bool parsed = [] {
-		if (const char* value = std::getenv("ARCH_DISPATCH_TIMING"); value != nullptr && value[0] == '*') {
+		if (const char* value = std::getenv("KYTY_DISPATCH_TIMING"); value != nullptr && value[0] == '*') {
 			state.all = true;
 			DeviceFault::g_stall_dump.store(&StallDump, std::memory_order_release);
 		}
-		for (const char* at = std::getenv("ARCH_DISPATCH_TIMING"); at != nullptr && *at != '\0' && !state.all;) {
+		for (const char* at = std::getenv("KYTY_DISPATCH_TIMING"); at != nullptr && *at != '\0' && !state.all;) {
 			char* end = nullptr;
 			state.hashes.push_back(std::strtoull(at, &end, 16));
 			state.totals.emplace_back();
 			if (end == nullptr || (*end != ',' && *end != ';')) break;
 			at = end + 1;
 		}
-		if (const char* ms = std::getenv("ARCH_DISPATCH_TIMING_MS"); ms != nullptr && *ms != '\0')
+		if (const char* ms = std::getenv("KYTY_DISPATCH_TIMING_MS"); ms != nullptr && *ms != '\0')
 			state.threshold_ms = std::atof(ms);
 		if (!state.hashes.empty()) DeviceFault::g_stall_dump.store(&StallDump, std::memory_order_release);
 		return true;
@@ -198,7 +198,7 @@ static void End(GraphicContext& graphics, CommandScheduler& scheduler, vk::Comma
 			return;
 		const auto ns    = static_cast<uint64_t>(static_cast<double>(stamps[1] - stamps[0]) * period);
 		const auto index = static_cast<size_t>(std::ranges::find(s.hashes, hash) - s.hashes.begin());
-		if (index >= s.totals.size()) { // (ARCH_DISPATCH_TIMING=*: the slow ones alone)
+		if (index >= s.totals.size()) { // (KYTY_DISPATCH_TIMING=*: the slow ones alone)
 			if (static_cast<double>(ns) / 1e6 >= s.threshold_ms)
 				std::printf("DISPATCH-TIME %016llx %.1f ms tick %llu groups %u x %u x %u\n", static_cast<unsigned long long>(hash),
 				            static_cast<double>(ns) / 1e6, static_cast<unsigned long long>(tick), x, y, z);
@@ -295,7 +295,7 @@ static void StallDump(uint64_t reached) {
 } // namespace DispatchTiming
 
 namespace {
-// ARCH_PROG_TRACE=<hash,...> (diagnostic, issue #52): for these programs' normal-path dispatches, a line per dispatch
+// KYTY_PROG_TRACE=<hash,...> (diagnostic, issue #52): for these programs' normal-path dispatches, a line per dispatch
 // with each buffer binding (guest range, written, whether its bytes were CPU-dirty before it was resolved, bound from
 // the shader upload ring or a game buffer) and each image binding (range, format, size, image serial, GPU-written).
 // "indirect" in the list adds every indirect dispatch (who reads the arguments a traced program wrote). At most 50 lines a
@@ -315,7 +315,7 @@ public:
 private:
 	static const std::string& Programs() {
 		static const std::string programs = [] {
-			const char* value = std::getenv("ARCH_PROG_TRACE");
+			const char* value = std::getenv("KYTY_PROG_TRACE");
 			return value != nullptr ? std::string(value) : std::string();
 		}();
 		return programs;
@@ -390,9 +390,9 @@ static bool ResolveComputePatternFill(const ShaderComputeInputInfo& input, uint3
                                       ShaderBufferResource& resolved_descriptor,
                                       uint32_t& resolved_clear, uint64_t& resolved_size);
 
-// ARCH_SPEC_PREDICT_DCC (live spec_predict_dcc, on by default under ARCH_SPECULATE=4): RenderExecutor::m_dcc_fills.
+// KYTY_SPEC_PREDICT_DCC (live spec_predict_dcc, on by default under KYTY_SPECULATE=4): RenderExecutor::m_dcc_fills.
 static bool PredictDccFills() {
-	// (One fallback at every site: LiveSwitch::Find binds the first; the environment's ARCH_SPEC_PREDICT_DCC wins.)
+	// (One fallback at every site: LiveSwitch::Find binds the first; the environment's KYTY_SPEC_PREDICT_DCC wins.)
 	static auto& on = LiveSwitch::Find("spec_predict_dcc", ModeToggle::Default("spec_predict_dcc"));
 	return on.load(std::memory_order_relaxed) != 0;
 }
@@ -641,7 +641,7 @@ bool RenderExecutor::TryConsumeComputeImageClear(const ShaderComputeInputInfo& i
 		// of several): the same fill on the buffer cache's buffer, and the images over it note the value - one all of whose
 		// buffer writes were such fills is cleared instead of uploaded (TextureCache::InitializeImage).
 		const auto base = descriptor.Base48();
-		if (arch_local_fill_clear_mode.load(std::memory_order_relaxed) != 0 && Spec::Current() == nullptr &&
+		if (kyty_local_fill_clear_mode.load(std::memory_order_relaxed) != 0 && Spec::Current() == nullptr &&
 		    ((base | size) & 3u) == 0 && cache.HasTrackedDataOverlap(base, size)) {
 			const auto [buffer, offset] = m_context.GetBufferCache().ObtainBuffer(base, size, true, true);
 			if (buffer != nullptr && (offset & 3u) == 0) {
@@ -650,7 +650,7 @@ bool RenderExecutor::TryConsumeComputeImageClear(const ShaderComputeInputInfo& i
 				return true;
 			}
 		}
-		// ARCH_FILL_BUFFER_CLEARS (live fill_buffer_clears, on by default under ARCH_SPECULATE=4): the same fill over
+		// KYTY_FILL_BUFFER_CLEARS (live fill_buffer_clears, on by default under KYTY_SPECULATE=4): the same fill over
 		// memory no tracked image holds (the system image-clear shader's ~24 a frame at 1-1, 4 KiB to 288 KiB of one
 		// value: plain buffer memory) as a transfer fill in the dispatch's place, the buffer's barriers around it
 		// (Buffer::Fill), not the shader.
@@ -675,13 +675,13 @@ bool RenderExecutor::TryConsumeComputeImageClear(const ShaderComputeInputInfo& i
 	return true;
 }
 
-// spec_linear_copy_identity (under ARCH_SPECULATE=4 only, the mode read at each use): any shader the game
+// spec_linear_copy_identity (under KYTY_SPECULATE=4 only, the mode read at each use): any shader the game
 // registers moves the shader map's generation, and under the generation rule a speculation refused every linear copy
 // ("linear copy", a hole on the GPU thread) until the GPU thread's full path learned the shader again: in an area
 // transition, 16 holes over a 3 KiB table the next draws read and ~50 stops with their tails. The rule here proves the
 // shader at the address the same one (the map's entry and the code hash), once per thread and generation.
 static bool LinearCopyIdentityOn() {
-	return ::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	return ::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 }
 
 bool RenderExecutor::LinearCopyKnown(uint64_t data_addr, bool other_thread) {
@@ -789,10 +789,10 @@ void RenderExecutor::DispatchDirect(uint64_t submit_id, CommandBuffer& buffer,
 	// indirect dispatch of threads: the normal path reads its counts).
 	const bool thread_dimensions = (mode & DISPATCH_INITIATOR_USE_THREAD_DIMENSIONS) != 0;
 	m_dispatch_declined          = nullptr;
-	if (arch_local_table_dispatch_mode.load(std::memory_order_relaxed) != 0 && (!thread_dimensions || indirect_args == 0) &&
+	if (kyty_local_table_dispatch_mode.load(std::memory_order_relaxed) != 0 && (!thread_dimensions || indirect_args == 0) &&
 	    (indirect_args != 0 || (thread_group_x != 0 && thread_group_y != 0 && thread_group_z != 0)) &&
 	    TableDispatch(buffer, thread_group_x, thread_group_y, thread_group_z, indirect_args, thread_dimensions)) {
-		// (ARCH_SPEC_PREDICT_DCC: one the table way refused is a speculation's hole too: "table: set validation" and the
+		// (KYTY_SPEC_PREDICT_DCC: one the table way refused is a speculation's hole too: "table: set validation" and the
 		// like. Its DCC fill is predicted as for those the speculation declines below.)
 		if (auto* spec = Spec::Current(); spec != nullptr && spec->refused != nullptr && indirect_args == 0 && PredictDccFills()) {
 			auto&      learned = Catalog();
@@ -958,8 +958,8 @@ void RenderExecutor::DispatchDirect(uint64_t submit_id, CommandBuffer& buffer,
 	}
 	if (uint64_t cleared = 0; indirect_args == 0 && TryConsumeComputeMetaClear(input_info, buffer, thread_group_x,
 	                                                                          thread_group_y, thread_group_z, mode, cleared)) {
-		// (Learned for mode 4's holes only: ARCH_SPECULATE unset collects nothing.)
-		if (::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
+		// (Learned for mode 4's holes only: KYTY_SPECULATE unset collects nothing.)
+		if (::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
 			const auto write                            = CatalogWrite();
 			m_meta_clears[MetaClearKey(sh_ctx.GetCs())] = cleared;
 		}
@@ -971,10 +971,10 @@ void RenderExecutor::DispatchDirect(uint64_t submit_id, CommandBuffer& buffer,
 	m_last_dcc_fill_set    = false;
 	const bool image_clear = indirect_args == 0 && TryConsumeComputeImageClear(input_info, buffer, thread_group_x,
 	                                                                           thread_group_y, thread_group_z, mode);
-	// (ARCH_SPEC_PREDICT_DCC: what a speculation's hole of this dispatch does to the surface's DCC. A tracked DCC fill
+	// (KYTY_SPEC_PREDICT_DCC: what a speculation's hole of this dispatch does to the surface's DCC. A tracked DCC fill
 	// returns false, the dispatch itself writing the metadata: learned all the same. A run that clears nothing does not
 	// erase what the same dispatch and user data cleared before.)
-	if (m_last_dcc_fill_set && m_last_dcc_fill != 0 && ::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
+	if (m_last_dcc_fill_set && m_last_dcc_fill != 0 && ::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
 		const auto write  = CatalogWrite();
 		auto&      recent = m_dcc_fills[MetaClearKey(sh_ctx.GetCs())];
 		if (recent[0] != m_last_dcc_fill) {
@@ -1099,7 +1099,7 @@ void RenderExecutor::DispatchDirect(uint64_t submit_id, CommandBuffer& buffer,
 	    m_context.GetPipelineCache().CreateComputePipeline(input_info, compute_program);
 	phase.emplace(LiveCensus::DispatchPhase, census_shader, 3);
 	NativePreparationScratch<PreparedBindings> binding_storage(
-	    arch_local_binding_scratch_mode.load(std::memory_order_relaxed) != 0);
+	    kyty_local_binding_scratch_mode.load(std::memory_order_relaxed) != 0);
 	auto& bindings = binding_storage.Get();
 	PrepareBindingsInto(input_info.stage, bindings);
 	phase.emplace(LiveCensus::DispatchPhase, census_shader, 4);
@@ -1115,7 +1115,7 @@ void RenderExecutor::DispatchDirect(uint64_t submit_id, CommandBuffer& buffer,
 	}
 	auto&    buffer_cache = m_context.GetBufferCache();
 	uint64_t unregistered = buffer_cache.UnregisterEpoch();
-	// (ARCH_PROG_TRACE: ProgTrace, called here without a condition.)
+	// (KYTY_PROG_TRACE: ProgTrace, called here without a condition.)
 	const ProgTrace prog_trace(program.shader_hash, indirect_args, bindings, buffer_cache);
 	RebindBuffers(bindings);
 	phase.emplace(LiveCensus::DispatchPhase, census_shader, 7);

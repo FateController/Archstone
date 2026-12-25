@@ -48,7 +48,7 @@ public:
 
 	void DbgDump(const std::string& folder, const std::string& file_name);
 
-	ARCH_CLASS_NO_COPY(SymbolDatabase);
+	KYTY_CLASS_NO_COPY(SymbolDatabase);
 
 	static std::string GenerateName(const SymbolResolve& s);
 

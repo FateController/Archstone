@@ -458,7 +458,7 @@ struct BindingLayout {
 	uint32_t                       table_block_dwords = 0; // table mode: the block's device address (TablePlan)
 	std::vector<uint32_t>          user_data_registers;
 	std::vector<DescriptorBinding> descriptors;
-	// ARCH_SPEC_PAIR_DENSE_INDIRECT: the LOD statistics words (lod_stats_count of them) are in the table block
+	// KYTY_SPEC_PAIR_DENSE_INDIRECT: the LOD statistics words (lod_stats_count of them) are in the table block
 	// (TablePlan::LodStatsBlockDword), not in the shader data. In memory only (not serialized). (Last: the fields before
 	// it keep their offsets without the switch's form.)
 	bool                           lod_stats_in_block = false;
@@ -564,7 +564,7 @@ struct SrtRead {
 struct ResourceBlock {
 	// Conditional successors are ordered true, false; an empty condition follows every edge.
 	Value                condition;
-	PlanVector<uint32_t> successors; // (ARCH_PLAN_HEAP: PlanVector, Value.h)
+	PlanVector<uint32_t> successors; // (KYTY_PLAN_HEAP: PlanVector, Value.h)
 	PlanVector<uint32_t> sources;
 };
 
@@ -609,7 +609,7 @@ struct TablePlan {
 	// Reads at offsets no slot fixes (a light's record by the index of its bit in a mask): loads by device address,
 	// through the page table, whose ranges the read plan readies (global_memory).
 	bool dynamic_reads = false;
-	// ARCH_SPEC_PAIR_DENSE_INDIRECT: a pixel program's LOD statistics words in the block after the mappings (this many,
+	// KYTY_SPEC_PAIR_DENSE_INDIRECT: a pixel program's LOD statistics words in the block after the mappings (this many,
 	// one an image: BindingLayout::lod_stats_in_block), not in its push data; 0: none there. In memory only. (Here, in the
 	// padding after the flags: no field after it moves.)
 	uint32_t lod_stats_words = 0;
@@ -630,7 +630,7 @@ struct TablePlan {
 	static constexpr uint32_t IndirectCapacity      = 16;
 	static constexpr uint32_t IndirectMaxKeys       = 64;
 	static constexpr uint32_t IndirectMappingDwords = 1 + 2 * IndirectMaxKeys;
-	// ARCH_SPEC_PAIR_DENSE_INDIRECT: dense roots a vertex or pixel program may have (a compute program: one probe).
+	// KYTY_SPEC_PAIR_DENSE_INDIRECT: dense roots a vertex or pixel program may have (a compute program: one probe).
 	static constexpr uint32_t IndirectMaxRoots = 4;
 	std::vector<IndirectImage> indirect;
 
@@ -770,7 +770,7 @@ private:
 	void AddBlock(size_t capacity) {
 		Block block;
 		block.capacity = static_cast<uint32_t>(capacity);
-		block.values   = static_cast<Inst*>(PlanBlockAllocate(capacity * sizeof(Inst))); // (ARCH_PLAN_HEAP: Value.h)
+		block.values   = static_cast<Inst*>(PlanBlockAllocate(capacity * sizeof(Inst))); // (KYTY_PLAN_HEAP: Value.h)
 		blocks.push_back(block);
 	}
 	void Clear() {
@@ -803,7 +803,7 @@ struct ResourcePlan {
 	uint32_t                      user_data_count = 64;
 	PlanValues                          value_storage;
 	std::shared_ptr<const LinearSrtPlan> linear_srt;
-	// (ARCH_PLAN_HEAP: the plan's vectors on the plan heap's allocator, PlanVector in Value.h; not info's.)
+	// (KYTY_PLAN_HEAP: the plan's vectors on the plan heap's allocator, PlanVector in Value.h; not info's.)
 	PlanVector<MemoryInfo>              memory_info;
 	// An extracted plan's runtime reads (ReadConstBuffer and the address reads) by their MemoryFlags index, in place of
 	// memory_info, which it leaves empty (CompactPlanMemoryInfo). A translated program has memory_info alone.

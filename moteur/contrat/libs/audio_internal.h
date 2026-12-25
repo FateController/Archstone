@@ -34,7 +34,7 @@ void     AudioOutClose(int handle);
 bool     AudioOutHasDevice(int handle);
 uint32_t AudioOutOutputs(const OutputParam* params, uint32_t num, bool blocking = true);
 
-// What the game is told its main output is (ARCH_AUDIO_OUTPUT, the launcher's Audio output; issue #207): the ports'
+// What the game is told its main output is (KYTY_AUDIO_OUTPUT, the launcher's Audio output; issue #207): the ports'
 // connection (AudioOutGetPortState, AudioOut2PortGetState) and the speaker type (AudioOut2GetSpeakerInfo). Demon's Souls
 // shows it in Settings > Sound and mixes for it: tv (connection 1, type 0: the default), headphones (connection 0x40),
 // amplifier (type 1), soundbar (type 2). (Type 3 played nothing there.)

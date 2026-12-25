@@ -3,14 +3,14 @@
 #include <cinttypes>
 #include <cstdio>
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_LINUX
+#if KYTY_PLATFORM == KYTY_PLATFORM_LINUX
 #include <atomic>
 #include <cerrno>
 #include <sys/uio.h>
 #include <unistd.h>
 #endif
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -22,7 +22,7 @@
 namespace Libs::Graphics {
 namespace {
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 bool IsAccessible(DWORD protect, HostMemoryAccess access) {
 	constexpr DWORD blocked  = PAGE_NOACCESS | PAGE_GUARD;
 	constexpr DWORD readable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
@@ -45,7 +45,7 @@ bool HostMemoryQueryRange(uint64_t addr, uint64_t requested_size, HostMemoryAcce
 
 	const auto end     = UINT64_MAX - addr < requested_size ? UINT64_MAX : addr + requested_size;
 	uint64_t   current = addr;
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 	while (current < end) {
 		MEMORY_BASIC_INFORMATION region {};
 		if (::VirtualQuery(reinterpret_cast<const void*>(static_cast<uintptr_t>(current)), &region,
@@ -63,13 +63,13 @@ bool HostMemoryQueryRange(uint64_t addr, uint64_t requested_size, HostMemoryAcce
 		}
 		current = finish < end ? finish : end;
 	}
-#elif ARCH_PLATFORM == ARCH_PLATFORM_LINUX
+#elif KYTY_PLATFORM == KYTY_PLATFORM_LINUX
 	// process_vm_readv can be refused by a seccomp filter (sandboxes, some containers): from then on, /proc/self/maps.
 	static std::atomic_bool vm_readv_unavailable {false};
 	if (access == HostMemoryAccess::Read && !vm_readv_unavailable.load(std::memory_order_relaxed)) {
 		// One byte of each page through process_vm_readv on this process: the kernel checks the mappings (no
 		// fault handler, no signal) and stops at the first page it cannot read. Reading /proc/self/maps at each
-		// call, as below, took most of the render thread's time with ARCH_RENDER_ASPECT (src/local/hud-anchor.h
+		// call, as below, took most of the render thread's time with KYTY_RENDER_ASPECT (src/local/hud-anchor.h
 		// asks several times a draw; ~7400 mappings: 1-5 fps).
 		static const uint64_t page  = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
 		constexpr int         batch = 256;

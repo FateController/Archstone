@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#ifndef ARCH_LOADER_RED_ZONE_PATCHER_H_
-#define ARCH_LOADER_RED_ZONE_PATCHER_H_
+#ifndef KYTY_LOADER_RED_ZONE_PATCHER_H_
+#define KYTY_LOADER_RED_ZONE_PATCHER_H_
 
 #include "common/common.h"
 
@@ -38,4 +38,4 @@ bool DecodeEhFrameFunctionStarts(uint64_t eh_frame_header_addr, uint64_t eh_fram
 
 } // namespace Loader
 
-#endif /* ARCH_LOADER_RED_ZONE_PATCHER_H_ */
+#endif /* KYTY_LOADER_RED_ZONE_PATCHER_H_ */

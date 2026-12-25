@@ -11,7 +11,7 @@
 // and there was no other copy. So:
 // - a save's files are flushed to disk when the game commits or unmounts it (FlushSlot);
 // - each save the game makes is copied, with the slot's .param and .blocks, into a backup next to it
-//   (_SaveData/.arch-backup/<title>/<slot>/<date-time>): written into a temporary folder, flushed, then renamed
+//   (_SaveData/.kyty-backup/<title>/<slot>/<date-time>): written into a temporary folder, flushed, then renamed
 //   into place, so a crash while copying loses only that copy (Make);
 // - a slot found broken when the game opens it (a save file, .param or .blocks of zeros) gets the newest good backup
 //   back, the broken files kept beside the backups (Restore).

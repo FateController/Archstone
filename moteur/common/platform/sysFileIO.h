@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_PLATFORM_SYSFILEIO_H_
-#define ARCH_COMMON_PLATFORM_SYSFILEIO_H_
+#ifndef KYTY_COMMON_PLATFORM_SYSFILEIO_H_
+#define KYTY_COMMON_PLATFORM_SYSFILEIO_H_
 
 #include "common/common.h"
 #include "common/platform/sysTimer.h"
@@ -89,4 +89,4 @@ uint32_t    SysFileTakeLastError();
 std::string SysFileErrorText(uint32_t error);
 void SysFileRemoveReadonly(const std::filesystem::path& name);
 
-#endif /* ARCH_COMMON_PLATFORM_SYSFILEIO_H_ */
+#endif /* KYTY_COMMON_PLATFORM_SYSFILEIO_H_ */

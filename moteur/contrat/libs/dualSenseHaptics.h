@@ -1,5 +1,5 @@
-#ifndef ARCH_LIBS_DUALSENSE_HAPTICS_H_
-#define ARCH_LIBS_DUALSENSE_HAPTICS_H_
+#ifndef KYTY_LIBS_DUALSENSE_HAPTICS_H_
+#define KYTY_LIBS_DUALSENSE_HAPTICS_H_
 
 #include <cstdint>
 #include <string>
@@ -16,47 +16,47 @@
 // Controller)"; the short name is "Speakers"/"扬声器" for the machine's speakers too). Linux opens the
 // same USB audio device through SDL2's audio list (PipeWire/PulseAudio/ALSA name it "DualSense Wireless
 // Controller ..." or "Wireless Controller"), the vibration route only, and OFF by default there:
-// ARCH_DUALSENSE_HAPTICS=1 turns it on; ARCH_DUALSENSE_HAPTICS_DEVICE=<text> names the device when the
+// KYTY_DUALSENSE_HAPTICS=1 turns it on; KYTY_DUALSENSE_HAPTICS_DEVICE=<text> names the device when the
 // list's names differ. The pad speaker port keeps the main output on Linux.
 //
 // The environment, all optional (the launcher passes these as -Set options):
-//   ARCH_DUALSENSE_HAPTICS=0|1     off when 0 (default: on; Linux: off until set to anything but 0)
-//   ARCH_DUALSENSE_HAPTICS_DEVICE=<text>  Linux: the SDL output device whose name holds this text is the pad
+//   KYTY_DUALSENSE_HAPTICS=0|1     off when 0 (default: on; Linux: off until set to anything but 0)
+//   KYTY_DUALSENSE_HAPTICS_DEVICE=<text>  Linux: the SDL output device whose name holds this text is the pad
 //                                  (default: audio.cpp's finder: a DualSense-named device, none when two)
-//   ARCH_DUALSENSE_HAPTICS_CHANNELS=23|01|all   which of the endpoint's channels take the vibration
+//   KYTY_DUALSENSE_HAPTICS_CHANNELS=23|01|all   which of the endpoint's channels take the vibration
 //                                  (default: 23, the actuator pair)
-//   ARCH_DUALSENSE_HAPTICS_GAIN=<float>         applied to the vibration samples (default: 4.0 - the
+//   KYTY_DUALSENSE_HAPTICS_GAIN=<float>         applied to the vibration samples (default: 4.0 - the
 //                                  actuators are felt rather than heard, and at 1.0 they are barely
 //                                  there in play)
-//   ARCH_DUALSENSE_VIBRATION_MOTOR_GAIN=<float> 0..16 (default: 2.0). How hard the rumble motors are
+//   KYTY_DUALSENSE_VIBRATION_MOTOR_GAIN=<float> 0..16 (default: 2.0). How hard the rumble motors are
 //                                  driven from a block's peak: 0 leaves the work to the actuators
 //                                  (faint), 2.0 is the mainline's reference, 4 doubles it. Strength is
 //                                  taste - lower it when a spell's whole charge buzzes, raise it when a
 //                                  hit is barely there.
-//   ARCH_DUALSENSE_VIBRATION_MOTOR_MS=<1..500>   how long each drive report lasts (default: 60; SDL2 reads
-//   ARCH_DUALSENSE_VIBRATION_MOTOR_DECAY=<0..1)  0 as "no expiry", so 1 is the smallest; the fade also sends
+//   KYTY_DUALSENSE_VIBRATION_MOTOR_MS=<1..500>   how long each drive report lasts (default: 60; SDL2 reads
+//   KYTY_DUALSENSE_VIBRATION_MOTOR_DECAY=<0..1)  0 as "no expiry", so 1 is the smallest; the fade also sends
 //                                  an explicit stop when it reaches its floor) and how fast the hold falls
 //                                  between reports (default: 0.6; must be below 1 - at exactly 1 it never
 //                                  reaches the floor). Together, the tail of a hit: a hit is one block,
 //                                  so the default ends it in about 250 ms; longer or slower reads as a
 //                                  hit that keeps rumbling.
-//   ARCH_DUALSENSE_SPEAKER_CHANNELS=01|23|all   the same for the pad speaker (default: 01)
-//   ARCH_DUALSENSE_SPEAKER_GAIN=<float>         0..64, default 1.0 (unity). The pad's own amplifier and
+//   KYTY_DUALSENSE_SPEAKER_CHANNELS=01|23|all   the same for the pad speaker (default: 01)
+//   KYTY_DUALSENSE_SPEAKER_GAIN=<float>         0..64, default 1.0 (unity). The pad's own amplifier and
 //                                  the +6 dB preamp below make the speaker audible; digital gain on
 //                                  top of them clips inside the pad, heard as tearing rather than as
 //                                  loudness - which is what the released 8.0 (+18 dB) here did. The Bluetooth
 //                                  route uses the same unity gain, so both routes sound alike.
-//   ARCH_DUALSENSE_SPEAKER_PREAMP=0|1  the controller's own +6 dB speaker preamp (default: on).
+//   KYTY_DUALSENSE_SPEAKER_PREAMP=0|1  the controller's own +6 dB speaker preamp (default: on).
 //                                  github.com/Jetsku/KytyPS5 sends it, Linux does too, and so does
 //                                  that add-on - so it is the preamp plus too much gain, not the
 //                                  preamp alone, that clips. Turn it off to buy 6 dB of headroom.
-//   ARCH_DUALSENSE_SPEAKER_VOLUME=0..100  the controller's own volume (default: 100). Lowering it
+//   KYTY_DUALSENSE_SPEAKER_VOLUME=0..100  the controller's own volume (default: 100). Lowering it
 //                                  leaves its amplifier more headroom, and the gain above takes over
 //                                  the loudness.
-//   ARCH_DUALSENSE_SPEAKER_LIMITER=0|1  a soft limiter above 0.8 on the speaker route (default: off):
+//   KYTY_DUALSENSE_SPEAKER_LIMITER=0|1  a soft limiter above 0.8 on the speaker route (default: off):
 //                                  loud moments bend towards full scale instead of clamping, which is
 //                                  what the controller's amplifier then finds hard to take.
-//   ARCH_DUALSENSE_HAPTICS_LOG=1   prints what it finds and what it writes (default: off)
+//   KYTY_DUALSENSE_HAPTICS_LOG=1   prints what it finds and what it writes (default: off)
 namespace Libs::Controller::DualSenseHaptics {
 
 // True when the host has a usable DualSense output endpoint (found once, then cached).
@@ -89,4 +89,4 @@ bool Write(const void* data, uint32_t frames, uint32_t source_rate, uint32_t sou
 
 } // namespace Libs::Controller::DualSenseHaptics
 
-#endif /* ARCH_LIBS_DUALSENSE_HAPTICS_H_ */
+#endif /* KYTY_LIBS_DUALSENSE_HAPTICS_H_ */

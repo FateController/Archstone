@@ -1,10 +1,10 @@
 #pragma once
 
-// Stored pipelines found by their shaders' identifiers (ARCH_PIPELINE_KEY_IDS, live pipeline_key_ids, 1 with the weave:
+// Stored pipelines found by their shaders' identifiers (KYTY_PIPELINE_KEY_IDS, live pipeline_key_ids, 1 with the weave:
 // LiveSwitch::BaseValues). A pipeline the static store or an earlier session holds is found by the driver's key
 // (vkGetPipelineKeyKHR), and AMD's Windows driver compiled half of each shader to give it: 8.5 ms a pipeline, a new
 // player's frame of 1.2 s on 110 of them. VK_EXT_shader_module_identifier names a shader by its hash instead; the key is
-// the same, in microseconds, and the pipeline is then made of its binaries with no SPIR-V read (ArchGPU v3 S369).
+// the same, in microseconds, and the pipeline is then made of its binaries with no SPIR-V read (KytyPS5 v3 S369).
 // On for every driver that has the extension. What guards one that breaks the specification, each way back to the key of
 // the SPIR-V: the stores' signature is checked as the device is made (vulkanWindow.cpp DeviceForStores), the first keys of
 // a session and every miss are asked both ways (one difference turns this off), and a miss is looked up again by the

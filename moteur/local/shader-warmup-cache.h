@@ -231,7 +231,7 @@ public:
         records.clear(); pipelines.clear(); record_index.clear(); pipeline_index.clear();
         shapes.clear(); source = {}; loaded = {}; released = {};
         changed = false; total_bytes = 8;
-        path = location; identity = "ArchShaderWarmup3:" + signature;
+        path = location; identity = "KytyShaderWarmup3:" + signature;
         if (!std::filesystem::exists(path)) return true;
         return Load(path, identity);
     }
@@ -253,7 +253,7 @@ public:
     bool Adopt(const std::filesystem::path& from) {
         if (!Enabled() || !records.empty() || !pipelines.empty()) return false;
         const auto signature = FileIdentity(from);
-        if (!signature.starts_with("ArchShaderWarmup3:") || !Load(from, signature)) return false;
+        if (!signature.starts_with("KytyShaderWarmup3:") || !Load(from, signature)) return false;
         changed = true;
         return true;
     }
@@ -347,15 +347,15 @@ public:
                           std::vector<std::vector<uint32_t>>& out_pipelines) {
         const auto signature = FileIdentity(location);
         std::vector<uint32_t> contents;
-        return signature.starts_with("ArchShaderSeeds2:") && ReadFile(location, signature, contents) &&
+        return signature.starts_with("KytyShaderSeeds2:") && ReadFile(location, signature, contents) &&
                Parse(contents, out_records, out_pipelines);
     }
-    // A seed file, or a warmup file of any device signature (arch_shader_precompile --make-hints reads recordings).
+    // A seed file, or a warmup file of any device signature (kyty_shader_precompile --make-hints reads recordings).
     static bool ReadInputs(const std::filesystem::path& location, std::vector<std::vector<uint32_t>>& out_records,
                            std::vector<std::vector<uint32_t>>& out_pipelines) {
         const auto signature = FileIdentity(location);
         std::vector<uint32_t> contents;
-        return (signature.starts_with("ArchShaderSeeds2:") || signature.starts_with("ArchShaderWarmup3:")) &&
+        return (signature.starts_with("KytyShaderSeeds2:") || signature.starts_with("KytyShaderWarmup3:")) &&
                ReadFile(location, signature, contents) && Parse(contents, out_records, out_pipelines);
     }
 

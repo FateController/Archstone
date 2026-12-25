@@ -71,11 +71,11 @@ class Image;
 // (`image`: the one whose state moved, which its serial records too; null when unknown, which moves every image's.)
 void MoveImageStateEpoch(const Image* image = nullptr) noexcept;
 // The moves of TextureCache::ImagesEpoch's parts (the image state, resolution and metadata epochs, CpuDirtyEpoch)
-// made by the calling thread: a call's own moves, apart from other threads' (ARCH_WEAVE_CONTRACT's verify).
+// made by the calling thread: a call's own moves, apart from other threads' (KYTY_WEAVE_CONTRACT's verify).
 inline thread_local uint64_t t_images_moves = 0;
 [[nodiscard]] inline uint64_t ThreadImagesMoves() noexcept { return t_images_moves; }
 
-// The image serials (ARCH_TABLE_SERIALS): one per image slot, in a table apart from the images, moved by each change of
+// The image serials (KYTY_TABLE_SERIALS): one per image slot, in a table apart from the images, moved by each change of
 // one image that TextureCache::ImagesEpoch moves with (its barrier state or GPU-written state, a CPU write, its
 // registration, its metadata, a registration over its pages), and never reset (a slot reused goes on counting). A sum of
 // the serials of some images, with the unattributed serial (a change no image was named for), is unchanged only while
@@ -87,7 +87,7 @@ inline constexpr uint32_t ChunkSize = 1u << ChunkBits;
 inline constexpr uint32_t Chunks    = 1024;
 extern std::atomic<std::atomic<uint64_t>*> g_chunks[Chunks];
 extern std::atomic<uint64_t>               g_unattributed;
-// (ARCH_TABLE_SERIALS on: the table path's TableSerialsMode sets it as the switch changes; off, no serial moves, and
+// (KYTY_TABLE_SERIALS on: the table path's TableSerialsMode sets it as the switch changes; off, no serial moves, and
 // the switch's change moves the unattributed serial, so no sum kept before it holds after.)
 extern std::atomic<bool>                   g_on;
 extern std::atomic<uint64_t>               g_beyond; // (Read's for a slot beyond the table)
@@ -111,7 +111,7 @@ class TransitGroup final {
 public:
 	TransitGroup() noexcept { BeginTransitGroup(); }
 	~TransitGroup() { EndTransitGroup(); }
-	ARCH_CLASS_NO_COPY(TransitGroup);
+	KYTY_CLASS_NO_COPY(TransitGroup);
 };
 
 class Image final {
@@ -122,7 +122,7 @@ public:
 	// (TextureCache::InsertImage makes room and tries again).
 	Image(GraphicContext& graphics, CommandScheduler& scheduler, const ImageInfo& info, bool may_fail = false);
 	~Image();
-	ARCH_CLASS_NO_COPY(Image);
+	KYTY_CLASS_NO_COPY(Image);
 
 	[[nodiscard]] bool CreateFailed() const noexcept { return m_create_failed; }
 
@@ -180,7 +180,7 @@ public:
 		}
 	}
 
-	// Partial CPU writes (ARCH_PARTIAL_IMAGE_DIRTY): while the image is dirty only in the
+	// Partial CPU writes (KYTY_PARTIAL_IMAGE_DIRTY): while the image is dirty only in the
 	// recorded guest ranges, it keeps watching its other pages, so a refresh uploads just the
 	// subresources over those ranges. A clean image or one already dirty this way can take one.
 	[[nodiscard]] bool CanTakePartialDirty() const noexcept {
@@ -449,7 +449,7 @@ public:
 	// The barrier state (backing.state, backing.subresource_states, transit_group): changed under this lock, which a
 	// speculative translation's thread reads it under (SpeculativeEntry). state_busy: 0 free, 1 held, 2 held with a
 	// thread asleep on it. A taker that finds it held spins a little, then sleeps (LockStateContended). Under
-	// ARCH_SPECULATE=4 the render thread (above the normal priority) and the speculation's threads share CPUs. Before,
+	// KYTY_SPECULATE=4 the render thread (above the normal priority) and the speculation's threads share CPUs. Before,
 	// every waiter spun without end. A holder preempted inside this lock (its subresource vector copies allocate) then
 	// waited behind the render thread spinning on its CPU, and the speculation's threads spinning on the others, until
 	// Windows raised it for having been ready ~4 s: mode-4 frames of 1.3-5.7 s, 20 in 43 min of the soak.
@@ -462,7 +462,7 @@ public:
 		~StateLock() {
 			if (image.state_busy.exchange(0, std::memory_order_release) == 2) image.state_busy.notify_one();
 		}
-		ARCH_CLASS_NO_COPY(StateLock);
+		KYTY_CLASS_NO_COPY(StateLock);
 		const Image& image;
 	};
 	void LockStateContended() const noexcept;
@@ -474,6 +474,7 @@ public:
 	mutable uint32_t level_view         = UINT32_MAX;
 	mutable uint64_t level_begin        = 0;
 	mutable uint64_t level_end          = 0;
+	int              button_icon_id     = -1; // [icones-jeu] (24/12) 0..23 si icone bouton Demon's Souls, -1 sinon
 
 private:
 	friend struct ImageTestAccess;
@@ -510,7 +511,7 @@ private:
 
 public:
 	// (Mode 4 only; last, after every field the other modes read, whose offsets stay as they were.) Changed's stamps: the
-	// latest resolution epoch of a registration or unregistration over its bytes (its own too), kept while ARCH_SPECULATE
+	// latest resolution epoch of a registration or unregistration over its bytes (its own too), kept while KYTY_SPECULATE
 	// is 4 (TextureCache::StampRegistrationPages).
 	mutable std::atomic<uint64_t> overlap_epoch {0};
 };

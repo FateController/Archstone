@@ -31,7 +31,7 @@ struct IndirectTableCopy {
 	bool                  shared = false;
 	std::vector<uint32_t> words;
 };
-inline thread_local IndirectTableCopy t_indirect_table_copy;
+extern thread_local IndirectTableCopy t_indirect_table_copy;
 
 enum class Pm4ProcessResult { Complete, Blocked };
 
@@ -47,7 +47,7 @@ public:
 	[[nodiscard]] bool MadeProgress() const noexcept { return m_made_progress; }
 	// A position within a command buffer (not an empty execution that Process begins at its commands).
 	[[nodiscard]] bool Started() const noexcept { return !m_buffer_stack.empty(); }
-	// Each buffer's commands through `rebase`, which gives another view of the same bytes back (ARCH_WRITE_GUARD). The
+	// Each buffer's commands through `rebase`, which gives another view of the same bytes back (KYTY_WRITE_GUARD). The
 	// guest view's address is kept: a position is the buffer's guest address and offset, whichever view reads it
 	// (SamePosition; 4 Nov wg6: compared by the view's pointer, a rebased in-order run missed its chunk's end).
 	template <typename F>
@@ -56,6 +56,13 @@ public:
 			if (cursor.guest == nullptr) cursor.guest = cursor.commands.data();
 			cursor.commands = rebase(cursor.commands);
 		}
+	}
+
+	// [gel] les prochains mots de la commande en cours (diagnostic, voir graphicsRun.cpp).
+	[[nodiscard]] std::span<const uint32_t> Prochains() const noexcept {
+		if (m_buffer_stack.empty() || m_buffer_stack.back().offset_dw >= m_buffer_stack.back().commands.size()) return {};
+		const auto reste = m_buffer_stack.back().commands.subspan(m_buffer_stack.back().offset_dw);
+		return reste.first(reste.size() < 8 ? reste.size() : size_t {8});
 	}
 
 private:
@@ -89,7 +96,7 @@ public:
 	    : m_renderer(renderer), m_interrupt_event_id(interrupt_event_id) {}
 	~CommandProcessor() = default;
 
-	ARCH_CLASS_NO_COPY(CommandProcessor);
+	KYTY_CLASS_NO_COPY(CommandProcessor);
 
 	void Reset();
 	void ApplyContextStateOperation(ContextStateOperation operation);
@@ -102,11 +109,11 @@ public:
 	[[nodiscard]] bool SameDrawState(const CommandProcessorState& other) const;
 	// The same registers and draw state (all CopyStateFrom copies but the flip, submit id and constant engine).
 	[[nodiscard]] bool SameState(const CommandProcessorState& other) const;
-	// A state pass (ARCH_SPECULATE=4): Process runs only the packets that change this processor's state (registers,
+	// A state pass (KYTY_SPECULATE=4): Process runs only the packets that change this processor's state (registers,
 	// index and indirect bases, instances, counters, predication, context pushes), translating and executing nothing:
 	// the state a command buffer leaves, before it is translated.
 	void SetStateOnly(bool state_only) noexcept { m_state_only = state_only; }
-	// Chunks of a command buffer (ARCH_SPECULATE=4): a state pass suspends before every `every`-th draw or dispatch that
+	// Chunks of a command buffer (KYTY_SPECULATE=4): a state pass suspends before every `every`-th draw or dispatch that
 	// does not continue a run of indirect draws (TakeBoundary: it did); Process suspends before the packet at `at` (the
 	// next chunk's start; null: none; TakeStopReached: it did). Positions are compared by the packets they are at.
 	void SetChunking(uint32_t every) noexcept {
@@ -153,13 +160,13 @@ public:
 	[[nodiscard]] bool TryGpuIndirectDraw(uint64_t args, uint32_t count, uint32_t stride, bool indexed);
 	void DrawIndexOffset(uint32_t index_offset, uint32_t index_count);
 	bool DrawIndexAuto(DrawAutoArgs args);
-	// Native XPR draws (arch_local_native_xpr_mode): packets consumed, 0 = normal path.
+	// Native XPR draws (kyty_local_native_xpr_mode): packets consumed, 0 = normal path.
 	[[nodiscard]] uint32_t TryNativeXprDraws(std::span<const uint32_t> packets, bool clean);
 	// A DRAW_INDEX_2 / DRAW_INDEX_OFFSET_2 from a native record: the packet's dwords, or 0.
 	[[nodiscard]] uint32_t TryNativeDirectDraw(std::span<const uint32_t> packet);
 	// A DRAW_INDEX_AUTO of a triangle list or strip as a table draw: the packet's dwords, or 0.
 	[[nodiscard]] uint32_t TryNativeAutoDraw(std::span<const uint32_t> packet);
-	// ARCH_SPEC_DRAW_INDIRECT (live spec_draw_indirect): a DRAW_INDIRECT (non-indexed) as a table draw, its arguments
+	// KYTY_SPEC_DRAW_INDIRECT (live spec_draw_indirect): a DRAW_INDIRECT (non-indexed) as a table draw, its arguments
 	// read on the GPU: the packet's dwords, or 0.
 	[[nodiscard]] uint32_t TryNativeIndirectAutoDraw(std::span<const uint32_t> packet);
 	// A DRAW_INDEX_INDIRECT_MULTI of a count it holds, as that many DRAW_INDEX_INDIRECT: the packet's dwords, or 0.
@@ -233,7 +240,7 @@ public:
 	// The weave (weave.h): GuestGpu::Enqueue's feed of a queue-0 graphics submission to the reader (the queue mutex
 	// held, as the scout is fed), and the GPU thread's at such a submission's first slice, on queue 0's processor
 	// (whose draw packets are then woven). WeaveModeChanged: the GPU thread between submissions, on queue 0's
-	// processor, once a live change has set ARCH_SPECULATE to 4: the weave paused there (a no-op unless it runs).
+	// processor, once a live change has set KYTY_SPECULATE to 4: the weave paused there (a no-op unless it runs).
 	static void WeaveFeed(uint64_t sequence, std::span<const uint32_t> commands, bool constant, bool reset);
 	void        WeaveSubmission(uint64_t sequence);
 	void        WeaveModeChanged();
@@ -252,7 +259,7 @@ private:
 	void ProcessPm4(Pm4Execution& execution, size_t stop_depth);
 	void ProcessPm4Spec(Pm4Execution& execution, size_t stop_depth);
 	// ProcessPm4's loop, one body: <false> as it is, <true> with the weave's hooks at queue 0's draw packets (taken
-	// only while the weave runs on this processor; a build without ARCH_LOCAL_VULKAN_RECORDING instantiates only
+	// only while the weave runs on this processor; a build without KYTY_LOCAL_VULKAN_RECORDING instantiates only
 	// <false>).
 	template <bool kWeave>
 	void ProcessPm4Loop(Pm4Execution& execution, size_t stop_depth);
@@ -328,7 +335,7 @@ private:
 	[[nodiscard]] bool WeaveCopyBefore(const Pm4Execution& execution);
 	void               WeaveCopyAfter();
 	[[nodiscard]] bool WeaveCopiesOf(const Weave::Parcel& parcel, std::vector<std::pair<uint64_t, uint64_t>>& passed);
-	// ARCH_WEAVE_DRAW_INDIRECT (weave-order.inc): the GPU thread's DRAW_INDIRECT (0xc0032400) of GPU-written arguments
+	// KYTY_WEAVE_DRAW_INDIRECT (weave-order.inc): the GPU thread's DRAW_INDIRECT (0xc0032400) of GPU-written arguments
 	// as a table draw; the dwords taken, or 0 (its handler makes it).
 	[[nodiscard]] uint32_t WeaveIndirectDraw(std::span<const uint32_t> packet);
 	// Weave: end of the reader and the GPU thread's order

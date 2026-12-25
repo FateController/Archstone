@@ -5,13 +5,13 @@
 // ffx-vk-linux (github.com/DuIslingr/ffx-vk-linux, MIT: a small PE loader, no Wine). The DLLs are the user's: they are
 // not in this repository and not distributed with it (AMD's licence is binary-only).
 //
-// ARCH_FSR4=1 (with ARCH_UPSCALER=fsr): FsrNative::Upscale tries FSR 4 first and falls back to FSR 3 built in
+// KYTY_FSR4=1 (with KYTY_UPSCALER=fsr): FsrNative::Upscale tries FSR 4 first and falls back to FSR 3 built in
 // (fsr-native.h) when it cannot run: no libffx_vk_linux.so or DLLs, an unsupported GPU (AMD lists RX 6000 and newer for
-// FSR 4.1.2), or a failed context. Where it looks: ARCH_FSR4_DIR, else next to the emulator, else its "fsr4" folder; the
+// FSR 4.1.2), or a failed context. Where it looks: KYTY_FSR4_DIR, else next to the emulator, else its "fsr4" folder; the
 // DLLs are looked for in the same folder (FFXVK_DRIVER_DLL names amdvkffx64.dll elsewhere). get-fsr4-linux.sh builds
 // the library and makes that folder.
 //
-// Built only where ffx-vk-linux's headers were found at configure time (CMakeLists.txt: ARCH_FFX_VK_LINUX); elsewhere
+// Built only where ffx-vk-linux's headers were found at configure time (CMakeLists.txt: KYTY_FFX_VK_LINUX); elsewhere
 // every function answers false and the device is made as before.
 #include "local/frame-gen.h"
 
@@ -21,7 +21,7 @@ namespace Libs::Graphics {
 struct GraphicContext;
 namespace Fsr4Linux {
 
-// ARCH_FSR4=1 in a build with the ffx-vk-linux headers.
+// KYTY_FSR4=1 in a build with the ffx-vk-linux headers.
 [[nodiscard]] bool Requested();
 // Device creation (vulkanWindow.cpp): the device extensions FSR 4's shaders and AMD's Vulkan backend need that the GPU
 // offers, when FSR 4 is requested. (The features they bring are enabled by the caller, next to the device's creation.)

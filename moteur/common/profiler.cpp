@@ -56,7 +56,7 @@ void Initialize() {
 			if (!tracy::ProfilerAvailable()) {
 				tracy::StartupProfiler();
 				g_active.store(true, std::memory_order_relaxed);
-				TracySetProgramName("ArchGPU");
+				TracySetProgramName("KytyPS5");
 				::printf("Tracy profiler enabled: client %d.%d.%d, protocol %u, "
 				         "broadcast %u, connect to 127.0.0.1:8086\n",
 				         tracy::Version::Major, tracy::Version::Minor, tracy::Version::Patch,

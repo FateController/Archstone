@@ -1,6 +1,6 @@
 #ifndef EMULATOR_SRC_LOCAL_TABLE_UPLOADS_H_
 #define EMULATOR_SRC_LOCAL_TABLE_UPLOADS_H_
-// ARCH_TABLE_UPLOAD (live table_upload, 1 with the weave; 0 under ARCH_SPECULATE): the small ranges the guest wrote
+// KYTY_TABLE_UPLOAD (live table_upload, 1 with the weave; 0 under KYTY_SPECULATE): the small ranges the guest wrote
 // that table draws copy into their rings frame after frame, uploaded once into their buffers at a flip, so that later
 // reads take them from the buffers for as long as the guest leaves them alone. The GPU thread's table: the notes of the
 // GPU thread's copies and of each worker's at its parcel's open (BufferCache::TableNoteCopy), the uploads at the buffer
@@ -354,7 +354,7 @@ private:
 	std::chrono::steady_clock::time_point m_report_next {};
 };
 
-// ARCH_TABLE_UPLOAD=2, the verify value. What the rule changes is where table draws read a small range the guest wrote:
+// KYTY_TABLE_UPLOAD=2, the verify value. What the rule changes is where table draws read a small range the guest wrote:
 // from the buffer its flip's upload made clean, not from a fresh copy in the ring. So at 2:
 // - Each range the rule uploads has its tracker pages marked first (the marks: bits by page, which the GPU thread sets
 //   before the upload makes the pages clean and every thread reads), and once uploaded its registration epochs stamped
@@ -366,7 +366,7 @@ private:
 //   (SynchronizeBufferFromImage). Each of those moves a change count of every marked page it covers (Changed). Joins,
 //   splits and moves copy a buffer's bytes as they are.
 // - At a flip a shadow takes its copy when it has none or its pages' counts moved since (BufferCache::TableVerifyTake):
-//   once the range is clean, no write protection is queued in its regions (with ARCH_ASYNC_REPROTECT the upload's own
+//   once the range is clean, no write protection is queued in its regions (with KYTY_ASYNC_REPROTECT the upload's own
 //   copy is taken when its protection lands, memoryTracker.h), no GPU work or GPU-written image is over it: the guest's
 //   bytes, which are then the buffer's, with the regions' dirty clock (MemoryTracker::RegionDirtyClock: it moves when
 //   one of their pages becomes CPU-dirty) read before and after them. Never for any other reason: a write the tracker

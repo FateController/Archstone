@@ -337,7 +337,7 @@ vk::ShaderModule Push(const Entry& entry) {
 } // namespace
 
 void Enable(bool maintenance5) {
-	const char* setting = std::getenv("ARCH_MODULE_STORE");
+	const char* setting = std::getenv("KYTY_MODULE_STORE");
 	g_enabled           = maintenance5 && (setting == nullptr || std::string_view(setting) != "0");
 }
 
@@ -470,7 +470,7 @@ struct InlineStages {
 };
 
 bool PipelineKeyLog() {
-	static const bool on = std::getenv("ARCH_PIPELINE_KEY_LOG") != nullptr;
+	static const bool on = std::getenv("KYTY_PIPELINE_KEY_LOG") != nullptr;
 	return on;
 }
 
@@ -479,7 +479,7 @@ verrous::mutex                                                          g_key_lo
 std::unordered_map<VkShaderModule, std::pair<uint64_t, uint64_t>> g_key_log_modules;
 std::unordered_map<VkPipelineLayout, uint64_t>                      g_key_log_layouts;
 
-// (ARCH_PIPELINE_KEY_LOG) What a pipeline layout was made of.
+// (KYTY_PIPELINE_KEY_LOG) What a pipeline layout was made of.
 void NotePipelineKeyLayout(vk::PipelineLayout layout, std::span<const vk::DescriptorSetLayoutBinding> bindings,
                            bool push_descriptors) {
 	if (!PipelineKeyLog()) return;
@@ -545,7 +545,7 @@ void LogPipelineKey(const char* what, const PipelineBinaries::Key& key, const In
 }
 } // namespace
 
-// (ARCH_PIPELINE_SOURCE_LOG) Each module's SPIR-V size.
+// (KYTY_PIPELINE_SOURCE_LOG) Each module's SPIR-V size.
 static std::unordered_map<VkShaderModule, size_t> g_module_bytes;
 
 void NotePipelineKeyModule(vk::ShaderModule module, uint64_t shader_hash, uint64_t spirv_hash, size_t spirv_bytes) {
@@ -645,7 +645,7 @@ void DestroySharedLayouts(vk::Device device) {
 }
 
 bool PipelineSourceLog() {
-	static const bool on = std::getenv("ARCH_PIPELINE_SOURCE_LOG") != nullptr;
+	static const bool on = std::getenv("KYTY_PIPELINE_SOURCE_LOG") != nullptr;
 	return on;
 }
 
@@ -731,7 +731,7 @@ void ReportStaticStore() {
 	std::fflush(stdout);
 }
 
-// (ARCH_PIPELINE_SOURCE_LOG) Whether the static cache or store gave this thread's last pipeline, and for a pipeline
+// (KYTY_PIPELINE_SOURCE_LOG) Whether the static cache or store gave this thread's last pipeline, and for a pipeline
 // cache blob: its size and the microseconds of its read, of the cache made of it and of the pipeline's creation.
 static thread_local bool t_static_hit = false;
 
@@ -745,7 +745,7 @@ struct BlobTimes {
 	double create_us = 0.0;
 };
 static thread_local BlobTimes t_blob_times;
-// (ARCH_PIPELINE_SOURCE_LOG) The microseconds of the last pipeline's descriptor set and pipeline layouts.
+// (KYTY_PIPELINE_SOURCE_LOG) The microseconds of the last pipeline's descriptor set and pipeline layouts.
 static thread_local double t_layout_us = 0.0;
 
 static double MicrosecondsSince(std::chrono::steady_clock::time_point start) {
@@ -1099,26 +1099,26 @@ static vk::Result CreatePipelineHandle(GraphicContext& graphics, PipelineCache::
 }
 
 // Graphics pipelines without the guest's pixel shader get an empty fragment shader (CreatePipelineInternal) on NVIDIA, the
-// GPUs whose drain it avoids and the only ones measured; ARCH_EMPTY_FS=0 none, 1 on any GPU.
+// GPUs whose drain it avoids and the only ones measured; KYTY_EMPTY_FS=0 none, 1 on any GPU.
 static bool EmptyFragmentShaderEnabled(GraphicContext& graphics) {
 	static const int forced = [] {
-		const char* value = std::getenv("ARCH_EMPTY_FS");
+		const char* value = std::getenv("KYTY_EMPTY_FS");
 		return value == nullptr ? -1 : std::string_view(value) != "0" ? 1 : 0;
 	}();
 	return forced >= 0 ? forced != 0 : graphics.GetPhysicalDeviceProperties().vendorID == 0x10deu;
 }
 
-// ARCH_PS_WAVE64=1 (a test for issue #24: AMD's 26.9.2 driver runs pixel shaders on 32-lane subgroups, 26.9.1 on 64, and
+// KYTY_PS_WAVE64=1 (a test for issue #24: AMD's 26.9.2 driver runs pixel shaders on 32-lane subgroups, 26.9.1 on 64, and
 // the mosaics on see-through effects came back with it): pixel shaders on 64-lane subgroups, where the GPU lets a
 // pipeline require that; the log says which.
 static bool PixelWave64Required(const GraphicContext& graphics) {
 	static const bool required = [&] {
-		const char* value = std::getenv("ARCH_PS_WAVE64");
+		const char* value = std::getenv("KYTY_PS_WAVE64");
 		if (value == nullptr || std::string_view(value) != "1") return false;
 		if (graphics.fragment_wave64_requirable) {
-			std::printf("Pixel shaders: 64-lane subgroups required (ARCH_PS_WAVE64=1)\n");
+			std::printf("Pixel shaders: 64-lane subgroups required (KYTY_PS_WAVE64=1)\n");
 		} else {
-			std::printf("ARCH_PS_WAVE64=1: this GPU lets no pipeline require a pixel shader subgroup size (sizes %u-%u, "
+			std::printf("KYTY_PS_WAVE64=1: this GPU lets no pipeline require a pixel shader subgroup size (sizes %u-%u, "
 			            "required sizes for stages 0x%x)\n",
 			            graphics.min_subgroup_size, graphics.max_subgroup_size,
 			            static_cast<vk::ShaderStageFlags::MaskType>(graphics.required_subgroup_size_stages));
@@ -1545,7 +1545,7 @@ void CreatePipelineInternal(
 		                                      vs_input_info.stage.program->shader_hash,
 		                                      ps_active ? ps_input_info->stage.program->shader_hash : 0));
 	}
-	// ARCH_PIPELINE_SOURCE_LOG (diagnostic): each pipeline's kind, identity (the precompile's), whether the static cache
+	// KYTY_PIPELINE_SOURCE_LOG (diagnostic): each pipeline's kind, identity (the precompile's), whether the static cache
 	// gave it, how it was built (0 full, 1 fast, 2 optimize) and the time it took.
 	if (PipelineSourceLog()) {
 		const bool  table = vs_input_info.stage.program->table_mode;
@@ -1572,12 +1572,12 @@ void CreatePipelineInternal(
 	}
 }
 
-// ARCH_PIPELINE_STATS=<hash,...> or * (diagnostic, VK_KHR_pipeline_executable_properties): the driver's statistics of
+// KYTY_PIPELINE_STATS=<hash,...> or * (diagnostic, VK_KHR_pipeline_executable_properties): the driver's statistics of
 // those compute programs' pipelines (registers, spills, waves a SIMD holds, instructions), once a program, from a
 // second pipeline compiled from the same SPIR-V with them captured: PIPESTATS lines.
 static void PrintPipelineStatistics(GraphicContext& graphics, vk::ComputePipelineCreateInfo create, uint64_t hash) {
 	static const std::string wanted = [] {
-		const char* value = std::getenv("ARCH_PIPELINE_STATS");
+		const char* value = std::getenv("KYTY_PIPELINE_STATS");
 		return value != nullptr ? std::string(value) : std::string();
 	}();
 	if (wanted != "*" && wanted.find(fmt::format("{:016x}", hash)) == std::string::npos) return;
@@ -1591,9 +1591,9 @@ static void PrintPipelineStatistics(GraphicContext& graphics, vk::ComputePipelin
 	if (const auto* first = static_cast<const VkBaseInStructure*>(create.pNext);
 	    first != nullptr && first->sType == VK_STRUCTURE_TYPE_PIPELINE_BINARY_INFO_KHR)
 		create.pNext = first->pNext;
-	// ARCH_PIPELINE_STATS_DIR=<dir>: also the driver's internal representations of it there (RADV: its final NIR, ACO's
+	// KYTY_PIPELINE_STATS_DIR=<dir>: also the driver's internal representations of it there (RADV: its final NIR, ACO's
 	// IR and the GPU's assembly), CS_<hash>.<executable>.<name>.txt.
-	static const char* const directory = std::getenv("ARCH_PIPELINE_STATS_DIR");
+	static const char* const directory = std::getenv("KYTY_PIPELINE_STATS_DIR");
 	create.flags = (create.flags & ~vk::PipelineCreateFlagBits::eFailOnPipelineCompileRequired) |
 	               vk::PipelineCreateFlagBits::eCaptureStatisticsKHR;
 	if (directory != nullptr && *directory != '\0')

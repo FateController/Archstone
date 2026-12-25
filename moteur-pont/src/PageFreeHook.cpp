@@ -1,5 +1,5 @@
-// PageFreeHook.cpp - portage du hook de liberation de ArchGPU (loader/demonsSoulsPageFree.cpp,
-// ARCH_ENGINE_FREE_BUFFERS, commit amont cb1d7c93 : « buffers 2.69 -> 1.72 GiB, 48.1 -> 59.2 fps »).
+// PageFreeHook.cpp - portage du hook de liberation de KytyPS5 (loader/demonsSoulsPageFree.cpp,
+// KYTY_ENGINE_FREE_BUFFERS, commit amont cb1d7c93 : « buffers 2.69 -> 1.72 GiB, 48.1 -> 59.2 fps »).
 //
 // Constat (Claude, 05/12) : chez nous, toute la chaine de reception existe deja et est compilee
 // (Libs::LibKernel::Memory::NoteGameFree -> RenderContext::FreedByGame -> BufferCache::DropFreedRange,
@@ -7,9 +7,9 @@
 // hook n'est pose sur la fonction de liberation de l'allocateur de pages du jeu. Les buffers GPU restent
 // donc poses sur des blocs que le jeu a liberes puis reutilise (fautes, protections, relectures, attentes).
 //
-// Ce fichier pose ce hook, comme ArchGPU :
+// Ce fichier pose ce hook, comme KytyPS5 :
 //   - site = entree de la fonction free de l'allocateur de pages du jeu, trouvee PAR SIGNATURE dans la
-//     section .elf0 de DSRemake.exe (relevee le 05/12 a .elf0 image +0x804b00 dans port-archmod\DSRemake.exe) ;
+//     section .elf0 de DSRemake.exe (relevee le 05/12 a .elf0 image +0x804b00 dans port-anykyty\DSRemake.exe) ;
 //     la signature amont (FreeBlock, demonsSoulsPageFree.h) ne correspond pas a notre build (push r12 en plus,
 //     sub rsp 0x20), d'ou notre propre motif, valide par trois ancres du corps ;
 //   - descripteur de bloc (rdi a l'entree) : taille +0x50, octets mappes +0x58, adresse +0x60 — verifie dans
@@ -64,7 +64,7 @@ struct Variant {
     size_t        patchLen;    // octets remplaces au site (>= 14)
 };
 constexpr Variant kVariants[] = {
-    // 01.005.000 (notre DSRemake.exe au 05/12 : .elf0 image +0x804b00 ; fonctions auditees par ArchGPU
+    // 01.005.000 (notre DSRemake.exe au 05/12 : .elf0 image +0x804b00 ; fonctions auditees par KytyPS5
     // pour 01.005.000 identiques a l'octet). Corps releve dans notre build.
     {"01.005.000",
      "55 48 89 e5 41 57 41 56 41 54 53 48 83 ec 20 4c 8b 35 ?? ?? ?? ?? 48 89 fb 49 c7 c7 ff ff ff ff "
@@ -77,8 +77,8 @@ constexpr Variant kVariants[] = {
      // push rbp ; mov rbp,rsp ; push r15 ; push r14 ; push r12 ; push rbx ; sub rsp,0x20
      {0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x48, 0x83, 0xEC, 0x20},
      15, false, 15},
-    // 01.007.000 (eboot avec lequel ArchGPU fait 60 fps : motif FreeBlock / FreeBlockBody de
-    // loader/demonsSoulsPageFree.h, retrouve dans arch-app0\eboot.bin a va 0x80f550).
+    // 01.007.000 (eboot avec lequel KytyPS5 fait 60 fps : motif FreeBlock / FreeBlockBody de
+    // loader/demonsSoulsPageFree.h, retrouve dans kyty-app0\eboot.bin a va 0x80f550).
     {"01.007.000",
      "55 48 89 e5 41 57 41 56 53 48 83 ec 18 4c 8b 35 ?? ?? ?? ?? 48 89 fb 49 c7 c7 ff ff ff ff "
      "31 c9 49 8b 06 48 89 45 e0 48 83 3d ?? ?? ?? ?? 00 74",

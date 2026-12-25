@@ -1,6 +1,6 @@
 #pragma once
-// APS5_GUEST_SPIN_YIELD=1 : variante ArchMod (backend arch) du parcage des workers tryPop.
-// Arme sur le compteur de flips (60) au lieu d'une attente bloquante de la file 0 : en mode arch
+// APS5_GUEST_SPIN_YIELD=1 : variante AnyKyty (backend kyty) du parcage des workers tryPop.
+// Arme sur le compteur de flips (60) au lieu d'une attente bloquante de la file 0 : en mode kyty
 // l'Execution/Driver n'est pas compile(e), donc WaitMemory n'existe pas.
 // Patch du site d'appel unique de tryPop
 // dans la worker loop invitee (guest VA 0x830F3B, E8 E0 02 00 00 -> call 0x831220) vers un wrapper
@@ -22,7 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace ArchShim::SpinYield {
+namespace KytyShim::SpinYield {
 
 bool Enabled();
 bool WatchEnabled();

@@ -13,10 +13,14 @@
 #include <vector>
 
 namespace Libs::Graphics::VisLien { extern std::atomic<int> g_mode; }
-extern volatile std::atomic_uint32_t   arch_local_draw_read_after_write;
-extern volatile std::atomic_uint32_t   arch_local_image_barrier_dedupe;
-extern volatile std::atomic<uint32_t>  arch_local_global_barrier_dedupe;
-extern volatile std::atomic<uint32_t>  arch_local_copy_feedback_mode;
+extern volatile std::atomic_uint32_t   kyty_local_draw_read_after_write;
+extern volatile std::atomic_uint32_t   kyty_local_image_barrier_dedupe;
+extern volatile std::atomic<uint32_t>  kyty_local_global_barrier_dedupe;
+extern volatile std::atomic<uint32_t>  kyty_local_copy_feedback_mode;
+extern "C" {
+extern volatile std::atomic<uint32_t>  kyty_local_async_upload_mode;
+extern volatile std::atomic<uint32_t>  kyty_local_compute_chain_mode;
+}
 
 namespace {
 using Liste = std::vector<std::pair<const char*, int64_t>>;
@@ -48,23 +52,22 @@ void Passer(HWND jeu) {
 	WNDCLASSW c {}; c.lpfnWndProc = Peindre; c.hInstance = GetModuleHandleW(nullptr); c.lpszClassName = L"ArchstoneEssaiOmbres"; RegisterClassW(&c);
 	HWND h = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED, c.lpszClassName, L"", WS_POPUP, r.left + larg / 5, r.top, larg * 3 / 5, haut, nullptr, nullptr, c.hInstance, nullptr);
 	SetLayeredWindowAttributes(h, 0, 225, LWA_ALPHA); ShowWindow(h, SW_SHOWNOACTIVATE);
-	static const wchar_t* const noms[] = {L"normal", L"visibilité par le processeur coupée", L"attentes de la carte renforcées", L"résultats de la carte sans raccourci", L"données envoyées sans raccourci", L"partage entre cœurs simplifié", L"tout coupé ensemble", L"normal, pour comparer"};
-	const int vis = Libs::Graphics::VisLien::g_mode.load();
-	const uint32_t rw = arch_local_draw_read_after_write.load(), ib = arch_local_image_barrier_dedupe.load(), gb = arch_local_global_barrier_dedupe.load(), cf = arch_local_copy_feedback_mode.load();
-	for (int e = 0; e < 8; ++e) {
-		const bool tout = e == 6; Liste avant;
-		std::fprintf(stderr, "[essai-ombres] etape %d debut\n", e + 1); std::fflush(stderr);
-		g_titre = L"Essai " + std::to_wstring(e + 1) + L" sur 8 : " + noms[e] + L". Ne bouge pas"; InvalidateRect(h, nullptr, FALSE);
-		if (e == 1 || tout) Libs::Graphics::VisLien::g_mode.store(0);
-		if (e == 2 || tout) { arch_local_draw_read_after_write.store(1); arch_local_image_barrier_dedupe.store(0); arch_local_global_barrier_dedupe.store(0); }
-		if (e == 3 || tout) { Garder(Resultats, avant); arch_local_copy_feedback_mode.store(0); }
-		if (e == 4 || tout) Garder(Donnees, avant);
-		if (e == 5 || tout) Garder(Partage, avant);
+	static const wchar_t* const noms[] = {L"normal", L"envois asynchrones coupés (async_upload)", L"chaînes de calcul coupées (compute_chain)", L"exposition forcée (sr_exposure=1)", L"async + chaînes + barrières coupés", L"normal, pour comparer"};
+	const uint32_t rw = kyty_local_draw_read_after_write.load(), ib = kyty_local_image_barrier_dedupe.load(), gb = kyty_local_global_barrier_dedupe.load(), cf = kyty_local_copy_feedback_mode.load();
+	const uint32_t au = kyty_local_async_upload_mode.load(), cc = kyty_local_compute_chain_mode.load();
+	for (int e = 0; e < 6; ++e) {
+		const bool tout = e == 4; Liste avant;
+		std::fprintf(stderr, "[essai-ombres] v2 etape %d debut\n", e + 1); std::fflush(stderr);
+		g_titre = L"Essai v2 " + std::to_wstring(e + 1) + L" sur 6 : " + noms[e] + L". Ne bouge pas"; InvalidateRect(h, nullptr, FALSE);
+		if (e == 1 || tout) { kyty_local_async_upload_mode.store(0); std::fprintf(stderr, "[essai-ombres]   async_upload %u -> 0\n", au); }
+		if (e == 2 || tout) { kyty_local_compute_chain_mode.store(0); std::fprintf(stderr, "[essai-ombres]   compute_chain %u -> 0\n", cc); }
+		if (e == 3) Garder({{"sr_exposure", 1}}, avant);
+		if (tout) { kyty_local_draw_read_after_write.store(1); kyty_local_image_barrier_dedupe.store(0); kyty_local_global_barrier_dedupe.store(0); kyty_local_copy_feedback_mode.store(0); }
 		Attendre(1500);
-		Libs::Graphics::Screenshot::RequestSeries("essai-ombres-" + std::to_string(e + 1) + ".kser", 150);
-		Attendre(4000);
-		Libs::Graphics::VisLien::g_mode.store(vis);
-		arch_local_draw_read_after_write.store(rw); arch_local_image_barrier_dedupe.store(ib); arch_local_global_barrier_dedupe.store(gb); arch_local_copy_feedback_mode.store(cf);
+		Libs::Graphics::Screenshot::RequestSeries("essai-ombres-v2-" + std::to_string(e + 1) + ".kser", 120);
+		Attendre(3500);
+		kyty_local_async_upload_mode.store(au); kyty_local_compute_chain_mode.store(cc);
+		kyty_local_draw_read_after_write.store(rw); kyty_local_image_barrier_dedupe.store(ib); kyty_local_global_barrier_dedupe.store(gb); kyty_local_copy_feedback_mode.store(cf);
 		for (const auto& [n, v]: avant) LiveSwitch::Set(n, v);
 		Attendre(500);
 	}

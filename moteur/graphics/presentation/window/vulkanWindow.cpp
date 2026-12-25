@@ -47,7 +47,7 @@
 #include "libs/controller.h"
 #include "loader/systemContent.h"
 #include "frame-gen.h"
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 #include "vulkan-recording.h"
 #endif
 #include "device-fault.h"
@@ -70,8 +70,8 @@
 
 // IWYU pragma: no_include <intrin.h>
 
-#define ARCH_ENABLE_DEBUG_PRINTF
-#define ARCH_DBG_INPUT
+#define KYTY_ENABLE_DEBUG_PRINTF
+#define KYTY_DBG_INPUT
 
 namespace Libs::Graphics {
 
@@ -130,10 +130,10 @@ static void RadvEpilogCacheExtension(vk::PhysicalDevice physical_device, const s
 }
 
 #if defined(_WIN32)
-// ARCH_FULLSCREEN_EXCLUSIVE=0|1 (GraphicContext::full_screen_exclusive): -1 when unset.
+// KYTY_FULLSCREEN_EXCLUSIVE=0|1 (GraphicContext::full_screen_exclusive): -1 when unset.
 static int FullscreenExclusiveRequest() {
 	static const int request = [] {
-		const char* value = std::getenv("ARCH_FULLSCREEN_EXCLUSIVE");
+		const char* value = std::getenv("KYTY_FULLSCREEN_EXCLUSIVE");
 		return value == nullptr || *value == '\0' ? -1 : value[0] == '0' ? 0 : 1;
 	}();
 	return request;
@@ -141,15 +141,15 @@ static int FullscreenExclusiveRequest() {
 #endif
 
 // VK_KHR_pipeline_binary for the static precompile's pipelines (pipelineBinaries.h), with maintenance5
-// for the pipeline creation flags it needs. ARCH_PIPELINE_BINARIES=0: the static pipeline cache instead.
+// for the pipeline creation flags it needs. KYTY_PIPELINE_BINARIES=0: the static pipeline cache instead.
 // Without the binaries, maintenance5 alone where the driver has it: pipelines take their SPIR-V inline,
 // so the shader modules are kept as SPIR-V instead of driver objects (ModuleStore: a driver without the
 // binaries, e.g. NVIDIA 566 on a laptop, otherwise holds a copy of every module's SPIR-V in its heap,
-// 1.5-2 GB of RAM). ARCH_MODULE_STORE=0: driver objects.
+// 1.5-2 GB of RAM). KYTY_MODULE_STORE=0: driver objects.
 static void AddPipelineBinaryExtensions(const std::vector<vk::ExtensionProperties>& available,
                                         std::vector<const char*>&                   extensions) {
-	const char* setting      = std::getenv("ARCH_PIPELINE_BINARIES");
-	const char* store        = std::getenv("ARCH_MODULE_STORE");
+	const char* setting      = std::getenv("KYTY_PIPELINE_BINARIES");
+	const char* store        = std::getenv("KYTY_MODULE_STORE");
 	const bool  maintenance5 = HasExtension(available, VK_KHR_MAINTENANCE_5_EXTENSION_NAME);
 	if ((setting == nullptr || std::string_view(setting) != "0") &&
 	    HasExtension(available, VK_KHR_PIPELINE_BINARY_EXTENSION_NAME) && maintenance5) {
@@ -161,34 +161,34 @@ static void AddPipelineBinaryExtensions(const std::vector<vk::ExtensionPropertie
 }
 
 // VK_KHR_maintenance7 for the weave's secondaries, only where the weave will run (Weave::Predicted: the device is made
-// before the switches are read) and ARCH_WEAVE_SECONDARIES reads 1 (0 when unset, its base value): elsewhere the device is
+// before the switches are read) and KYTY_WEAVE_SECONDARIES reads 1 (0 when unset, its base value): elsewhere the device is
 // upstream's, and the live switch weave_secondaries does nothing.
 static void AddSecondaryExtensions(const std::vector<vk::ExtensionProperties>& available,
                                    std::vector<const char*>&                   extensions) {
-	const char*   set   = std::getenv("ARCH_WEAVE_SECONDARIES");
+	const char*   set   = std::getenv("KYTY_WEAVE_SECONDARIES");
 	const int64_t value = set != nullptr && *set != '\0' ? std::strtoll(set, nullptr, 10)
 	                                                      : LiveSwitch::BaseValueOf("weave_secondaries");
 	if (value != 1 || !Weave::Predicted()) return;
 	if (HasExtension(available, VK_KHR_MAINTENANCE_7_EXTENSION_NAME))
 		extensions.push_back(VK_KHR_MAINTENANCE_7_EXTENSION_NAME);
 	else
-		std::printf("Vulkan maintenance7 (ARCH_WEAVE_SECONDARIES): not offered by this device; the weave's strands replay\n");
+		std::printf("Vulkan maintenance7 (KYTY_WEAVE_SECONDARIES): not offered by this device; the weave's strands replay\n");
 }
 
 // VK_EXT_shader_module_identifier, by which stored pipelines are found without their SPIR-V (pipelineKeyIds.h): wherever
-// the driver has it, with pipeline binaries and where the weave will run. ARCH_PIPELINE_KEY_IDS=0: not asked for, the
+// the driver has it, with pipeline binaries and where the weave will run. KYTY_PIPELINE_KEY_IDS=0: not asked for, the
 // device as without it. DeviceForStores checks the device made with it.
 static void AddModuleIdentifierExtension(vk::PhysicalDevice physical_device, const std::vector<vk::ExtensionProperties>& available,
                                          std::vector<const char*>& extensions, GraphicContext& graphics) {
 	graphics.module_identifiers_enabled = false;
-	const char* set                     = std::getenv("ARCH_PIPELINE_KEY_IDS");
+	const char* set                     = std::getenv("KYTY_PIPELINE_KEY_IDS");
 	if (set != nullptr && *set != '\0' && std::strtoll(set, nullptr, 10) == 0)
-		return PipelineKeyIds::Off("ARCH_PIPELINE_KEY_IDS=0");
+		return PipelineKeyIds::Off("KYTY_PIPELINE_KEY_IDS=0");
 	if (!Weave::Predicted()) return PipelineKeyIds::Off("the weave is off");
 	if (!HasExtension(extensions, VK_KHR_PIPELINE_BINARY_EXTENSION_NAME))
-		return PipelineKeyIds::Off("the driver has no pipeline binaries, or ARCH_PIPELINE_BINARIES=0");
+		return PipelineKeyIds::Off("the driver has no pipeline binaries, or KYTY_PIPELINE_BINARIES=0");
 	// (The statistics' second pipeline is compiled from the create info of the first, which then holds no SPIR-V.)
-	if (std::getenv("ARCH_PIPELINE_STATS") != nullptr) return PipelineKeyIds::Off("ARCH_PIPELINE_STATS is set");
+	if (std::getenv("KYTY_PIPELINE_STATS") != nullptr) return PipelineKeyIds::Off("KYTY_PIPELINE_STATS is set");
 	if (!HasExtension(available, VK_EXT_SHADER_MODULE_IDENTIFIER_EXTENSION_NAME))
 		return PipelineKeyIds::Off("the driver has no VK_EXT_shader_module_identifier");
 	vk::PhysicalDeviceShaderModuleIdentifierFeaturesEXT identifier {};
@@ -205,10 +205,10 @@ static void AddModuleIdentifierExtension(vk::PhysicalDevice physical_device, con
 }
 
 // VK_NV_copy_memory_indirect for the upload prologues' copies (one command for a submission's, by device address).
-// ARCH_COPY_INDIRECT=0: a copy command per buffer.
+// KYTY_COPY_INDIRECT=0: a copy command per buffer.
 static void AddCopyMemoryIndirectExtension(const std::vector<vk::ExtensionProperties>& available,
                                            std::vector<const char*>&                   extensions) {
-	const char* setting = std::getenv("ARCH_COPY_INDIRECT");
+	const char* setting = std::getenv("KYTY_COPY_INDIRECT");
 	if ((setting == nullptr || std::string_view(setting) != "0") &&
 	    HasExtension(available, VK_NV_COPY_MEMORY_INDIRECT_EXTENSION_NAME))
 		extensions.push_back(VK_NV_COPY_MEMORY_INDIRECT_EXTENSION_NAME);
@@ -241,26 +241,26 @@ static bool AmdExplicitVertexBarycentrics(vk::PhysicalDevice physical_device, co
 // format (both enabled by VulkanCreateDevice): the deferred decals' read and write of the G-buffer ordered per pixel
 // (TranslatorFeaturePixelInterlock, issues #315 and #341). Not on AMD's Windows driver by default: it has the interlock
 // (25.20.42.14 and 26.11.1 with an RX 9070 / 9070 XT), but with it the player character's face showed the game's
-// missing-texture checker (green, magenta dots, red diagonals) on an RX 9070 with 26.11.1, and ARCH_PIXEL_INTERLOCK=0
+// missing-texture checker (green, magenta dots, red diagonals) on an RX 9070 with 26.11.1, and KYTY_PIXEL_INTERLOCK=0
 // gave the face back (issue #355; the same translation is right on an RTX 5090). The emulator (`emulator`) only where
 // its static pipeline store's translation may use it: none, or one a precompile made with it. A store made before keeps
 // the old translation (TranslatorFeaturesWithNextPrecompile), and the device it was made for: a driver's global
 // pipeline key may take the extensions enabled (NVIDIA's did not, 11-17). The precompile program enables it wherever the
-// emulator would, and stamps its store. ARCH_PIXEL_INTERLOCK=1 enables it whatever the store and driver; =0 neither the
+// emulator would, and stamps its store. KYTY_PIXEL_INTERLOCK=1 enables it whatever the store and driver; =0 neither the
 // extension nor the translation (the Steam Deck build: only with =1, not measured there). Returns whether.
 static bool PixelInterlockExtension(vk::PhysicalDevice physical_device, const std::vector<vk::ExtensionProperties>& available,
                                     std::vector<const char*>& extensions, GraphicContext& graphics, bool emulator) {
 	graphics.fragment_shader_pixel_interlock = false;
-	const char* value  = std::getenv("ARCH_PIXEL_INTERLOCK");
+	const char* value  = std::getenv("KYTY_PIXEL_INTERLOCK");
 	const bool  forced = value != nullptr && std::string_view(value) == "1";
 	const auto  off    = [](const char* why) {
 		std::printf("Vulkan pixel interlock: off (%s)\n", why);
 		return false;
 	};
-#if defined(ARCH_STEAM_DECK)
-	if (!forced) return off("the Steam Deck build: ARCH_PIXEL_INTERLOCK=1 enables it");
+#if defined(KYTY_STEAM_DECK)
+	if (!forced) return off("the Steam Deck build: KYTY_PIXEL_INTERLOCK=1 enables it");
 #endif
-	if (value != nullptr && std::string_view(value) == "0") return off("ARCH_PIXEL_INTERLOCK=0");
+	if (value != nullptr && std::string_view(value) == "0") return off("KYTY_PIXEL_INTERLOCK=0");
 	if (!HasExtension(available, VK_EXT_FRAGMENT_SHADER_INTERLOCK_EXTENSION_NAME))
 		return off("the driver has no VK_EXT_fragment_shader_interlock");
 	vk::PhysicalDeviceFragmentShaderInterlockFeaturesEXT interlock {};
@@ -275,12 +275,12 @@ static bool PixelInterlockExtension(vk::PhysicalDevice physical_device, const st
 		properties.pNext = &driver;
 		physical_device.getProperties2(&properties);
 		if (driver.driverID == vk::DriverId::eAmdProprietary)
-			return off("AMD's Windows driver: characters' faces come out wrong with it, issue #355; ARCH_PIXEL_INTERLOCK=1 "
+			return off("AMD's Windows driver: characters' faces come out wrong with it, issue #355; KYTY_PIXEL_INTERLOCK=1 "
 			           "enables it");
 	}
 	namespace Translate = ShaderRecompiler::Frontend;
 	if (emulator && !forced && (PipelineCache::StaticStoreFeatures() & Translate::TranslatorFeaturePixelInterlock) == 0)
-		return off("the static pipeline store was made without it: the next precompile brings it, or ARCH_PIXEL_INTERLOCK=1");
+		return off("the static pipeline store was made without it: the next precompile brings it, or KYTY_PIXEL_INTERLOCK=1");
 	if (!HasExtension(extensions, VK_EXT_FRAGMENT_SHADER_INTERLOCK_EXTENSION_NAME))
 		extensions.push_back(VK_EXT_FRAGMENT_SHADER_INTERLOCK_EXTENSION_NAME);
 	graphics.fragment_shader_pixel_interlock = true;
@@ -309,25 +309,25 @@ static void ChainPixelInterlock(const GraphicContext& graphics, vk::DeviceCreate
 // range the driver binds and unbinds (DeviceFault::BindingCallback), so a fault report names the memory bound at the
 // faulting address, also an image's or a freed block's, which the buffer registry does not hold. One record a bind and
 // one an unbind, nothing a draw. By default on Linux' RADV only, whose global pipeline key does not take the
-// extensions enabled; ARCH_FAULT_BINDINGS=1 enables it on other drivers that have it, =0 nowhere. The messenger is made
+// extensions enabled; KYTY_FAULT_BINDINGS=1 enables it on other drivers that have it, =0 nowhere. The messenger is made
 // here, before the device, so the bindings the device makes at its creation are told too. Returns whether.
 static bool AddressBindingReport(vk::PhysicalDevice                          physical_device,
                                  const std::vector<vk::ExtensionProperties>& available,
                                  std::vector<const char*>& extensions, GraphicContext& graphics) {
 	graphics.address_binding_report = false;
-	const char* value               = std::getenv("ARCH_FAULT_BINDINGS");
+	const char* value               = std::getenv("KYTY_FAULT_BINDINGS");
 	const bool  forced              = value != nullptr && std::string_view(value) == "1";
 	const auto  off                 = [](const char* why) {
 		std::printf("Device fault: address binding report off (%s)\n", why);
 		return false;
 	};
-	if (value != nullptr && std::string_view(value) == "0") return off("ARCH_FAULT_BINDINGS=0");
+	if (value != nullptr && std::string_view(value) == "0") return off("KYTY_FAULT_BINDINGS=0");
 	if (!HasExtension(extensions, VK_EXT_DEVICE_FAULT_EXTENSION_NAME)) return off("no VK_EXT_device_fault");
 	vk::PhysicalDeviceDriverProperties driver {};
 	vk::PhysicalDeviceProperties2      properties {};
 	properties.pNext = &driver;
 	physical_device.getProperties2(&properties);
-	if (!forced && driver.driverID != vk::DriverId::eMesaRadv) return off("not RADV: ARCH_FAULT_BINDINGS=1 enables it");
+	if (!forced && driver.driverID != vk::DriverId::eMesaRadv) return off("not RADV: KYTY_FAULT_BINDINGS=1 enables it");
 	if (!HasExtension(available, VK_EXT_DEVICE_ADDRESS_BINDING_REPORT_EXTENSION_NAME))
 		return off("the driver has no VK_EXT_device_address_binding_report");
 	vk::PhysicalDeviceAddressBindingReportFeaturesEXT report {};
@@ -419,12 +419,12 @@ static uint32_t VulkanFindQueueFamily(vk::PhysicalDevice device, vk::SurfaceKHR 
 	return static_cast<uint32_t>(-1);
 }
 
-// The GPU asked for: --gpu (the emulator's command line), else ARCH_GPU (the emulator and the precompile program alike;
+// The GPU asked for: --gpu (the emulator's command line), else KYTY_GPU (the emulator and the precompile program alike;
 // run-windows.ps1 and precompile-windows.ps1 -Gpu): a device's index in Vulkan's list, or a part of its name ("4090").
 // Empty: automatic, the first discrete GPU in Vulkan's order, which on Windows follows its graphics settings (issue #132).
 static std::string RequestedGpu(int32_t config_index) {
 	if (config_index >= 0) return std::to_string(config_index);
-	const char* value = std::getenv("ARCH_GPU");
+	const char* value = std::getenv("KYTY_GPU");
 	return value != nullptr ? value : "";
 }
 
@@ -456,7 +456,7 @@ static std::vector<vk::PhysicalDevice> GpusAsked(const std::vector<vk::PhysicalD
 		if (match) kept.push_back(devices[i]);
 	}
 	if (kept.empty() && !devices.empty()) {
-		std::printf("Vulkan GPU \"%s\" (--gpu or ARCH_GPU): no such GPU; chosen automatically\n", request.c_str());
+		std::printf("Vulkan GPU \"%s\" (--gpu or KYTY_GPU): no such GPU; chosen automatically\n", request.c_str());
 		return devices;
 	}
 	return kept;
@@ -869,7 +869,7 @@ static void VulkanInitSubgroupSizeControl(vk::PhysicalDevice physical_device,
 	// RX 7800 XT ran them). An RX 6700 XT (RDNA2, Adrenalin 26.8.1) crashed inside the driver creating the ~21st compute
 	// pipeline at start-up (an access violation at address 1, with or without optimization; the SPIR-V validates);
 	// other GPUs run them emulated on 32-lane subgroups, the path NVIDIA GPUs always take (no 64-lane subgroups there).
-	// ARCH_COMPUTE_WAVE64=0 or 1 chooses (1 only where the GPU allows 64-lane compute subgroups).
+	// KYTY_COMPUTE_WAVE64=0 or 1 chooses (1 only where the GPU allows 64-lane compute subgroups).
 	const auto& device_properties = properties2.properties;
 	const auto  id                = device_properties.deviceID;
 	const bool  amd_rdna3_or_later =
@@ -883,16 +883,16 @@ static void VulkanInitSubgroupSizeControl(vk::PhysicalDevice physical_device,
 	// And a GPU whose compute subgroups are 64 lanes and nothing else (GCN: RX 400/500, Vega): emulated, a wave is one
 	// program's 32 invocations of two lanes each, a whole subgroup only where subgroups have 32 lanes; on 64, two waves of
 	// a workgroup share one subgroup, their ballots and EXEC masks mixed (issue #305: an RX Vega 56's opening movie, its
-	// right half garbage; with ARCH_COMPUTE_WAVE64=1 it played right, AMD's older compiler refusing none of them).
+	// right half garbage; with KYTY_COMPUTE_WAVE64=1 it played right, AMD's older compiler refusing none of them).
 	const bool compute_64_lanes_only = graphics.min_subgroup_size > 32u;
-	const char* setting = std::getenv("ARCH_COMPUTE_WAVE64");
+	const char* setting = std::getenv("KYTY_COMPUTE_WAVE64");
 	const bool  wanted  = setting != nullptr && *setting != '\0' ? std::string_view(setting) != "0"
 	                                                             : amd_rdna3_or_later || steam_deck_radv || compute_64_lanes_only;
 	graphics.compute_wave64_native = graphics.compute_subgroup_size_control_enabled && wanted;
 	graphics.steam_deck_radv       = steam_deck_radv;
 	std::printf("Vulkan compute wave64: %s (%s, device 0x%04x:0x%04x)\n",
 	            graphics.SupportsComputeWave64() ? "native" : "emulated on 32-lane subgroups",
-	            setting != nullptr && *setting != '\0' ? "ARCH_COMPUTE_WAVE64"
+	            setting != nullptr && *setting != '\0' ? "KYTY_COMPUTE_WAVE64"
 	            : amd_rdna3_or_later                    ? "AMD RDNA3 or later"
 	            : steam_deck_radv                       ? "Steam Deck GPU with RADV"
 	            : compute_64_lanes_only                 ? "64-lane compute subgroups only"
@@ -923,7 +923,7 @@ static void VulkanInitSubgroupSizeControl(vk::PhysicalDevice physical_device,
 	if (device_properties.vendorID != 0x10deu) {
 		Translate::SetTranslatorDeviceFeatures(features & ~Translate::TranslatorFeatureCooperativeHalves,
 		                                       amd ? amd_required : 0u);
-		std::printf("Cooperative halves: off on this GPU (tested on NVIDIA GPUs; ARCH_LANE_LOCAL_COOP=1 forces them)%s%s\n",
+		std::printf("Cooperative halves: off on this GPU (tested on NVIDIA GPUs; KYTY_LANE_LOCAL_COOP=1 forces them)%s%s\n",
 		            amd ? "; table mode slots loaded at use, float min/max native" : "",
 		            graphics.amd_explicit_vertex_barycentrics
 		                ? "; pixel shaders' barycentrics without per-vertex inputs from VK_AMD_shader_explicit_vertex_parameter "
@@ -966,7 +966,7 @@ static vk::Device VulkanCreateDevice(vk::PhysicalDevice physical_device, const V
 	queue_create_info.queueCount       = 1;
 	queue_create_info.pQueuePriorities = queue_priorities;
 
-	// ARCH_READBACK_QUEUE: also a queue of a transfer-only family (the copy engine).
+	// KYTY_READBACK_QUEUE: also a queue of a transfer-only family (the copy engine).
 	std::array<vk::DeviceQueueCreateInfo, 3> queue_create_infos {queue_create_info, queue_create_info, queue_create_info};
 	uint32_t                                 queue_create_count = 1;
 	graphics.readback_family                                    = static_cast<uint32_t>(-1);
@@ -984,15 +984,15 @@ static vk::Device VulkanCreateDevice(vk::PhysicalDevice physical_device, const V
 			queue_create_infos[0].queueCount = 2;
 			graphics.present_queue_created   = true;
 		}
-		// ARCH_FRAMEGEN_BACKEND=fsr: queues of FSR's swapchain of its own. A third graphics-family queue (its presents)
+		// KYTY_FRAMEGEN_BACKEND=fsr: queues of FSR's swapchain of its own. A third graphics-family queue (its presents)
 		// and two of a compute-only family (async compute, image acquires); with fewer graphics queues (an Intel Arc has
 		// one, issue #170) its presents on a third queue of that compute family, which must then be able to present (AMD
 		// allows a compute present queue the engine does not use, and the engine's own queue as the game queue:
-		// VkFrameInterpolationInfoFFX). ARCH_FSR_COMPUTE_PRESENT=1: that layout on any GPU, with one graphics queue (a
+		// VkFrameInterpolationInfoFFX). KYTY_FSR_COMPUTE_PRESENT=1: that layout on any GPU, with one graphics queue (a
 		// test).
 		if (Libs::Graphics::FrameGen::UsesFsr()) {
 			static const bool compute_present_forced = [] {
-				const char* value = std::getenv("ARCH_FSR_COMPUTE_PRESENT");
+				const char* value = std::getenv("KYTY_FSR_COMPUTE_PRESENT");
 				return value != nullptr && value[0] == '1';
 			}();
 			if (compute_present_forced) {
@@ -1032,13 +1032,13 @@ static vk::Device VulkanCreateDevice(vk::PhysicalDevice physical_device, const V
 	}
 #endif
 	(void)fsr_queues;
-	// (ARCH_READBACK_QUEUE=0: no transfer queue, as the switch's mode; performance-switches.h.) Not on an Intel GPU unless
+	// (KYTY_READBACK_QUEUE=0: no transfer queue, as the switch's mode; performance-switches.h.) Not on an Intel GPU unless
 	// it is set: an Arc B580 (driver 8801) stopped finishing that queue's copies after a while in 1-2 and 3-1, then the
 	// graphics queue too, the game frozen; with the copies on the graphics queue an hour played clean (issue #255).
-	const char* readback = std::getenv("ARCH_READBACK_QUEUE");
+	const char* readback = std::getenv("KYTY_READBACK_QUEUE");
 	const bool  intel    = physical_device.getProperties().vendorID == 0x8086u;
 	if (readback == nullptr || *readback == '\0') {
-		if (intel) std::printf("Readback copies: on the graphics queue (an Intel GPU; ARCH_READBACK_QUEUE=1: the copy queue, issue #255)\n");
+		if (intel) std::printf("Readback copies: on the graphics queue (an Intel GPU; KYTY_READBACK_QUEUE=1: the copy queue, issue #255)\n");
 	}
 	if (readback != nullptr && *readback != '\0' ? std::strcmp(readback, "0") != 0 : !intel) {
 		uint32_t family_count = 0;
@@ -1172,7 +1172,7 @@ static vk::Device VulkanCreateDevice(vk::PhysicalDevice physical_device, const V
 		fragment_barycentric.pNext = supported_features2.pNext;
 		supported_features2.pNext  = &fragment_barycentric;
 	}
-	// ARCH_FSR4=1: what AMD's FSR 4 shaders need beyond the emulator's own (ffx-vk-linux's probe enables the same): compute
+	// KYTY_FSR4=1: what AMD's FSR 4 shaders need beyond the emulator's own (ffx-vk-linux's probe enables the same): compute
 	// shader derivatives, AMD's coherent memory where advertised; float16 and int8 arithmetic, the integer dot product and
 	// storage images read without a format come from the core structures queried above. Only then, so that the device of
 	// everyone else stays as it was (a device's features may enter its pipeline keys).
@@ -1199,11 +1199,11 @@ static vk::Device VulkanCreateDevice(vk::PhysicalDevice physical_device, const V
 	// (With maintenance5, with or without the binaries, pipelines take SPIR-V inline.)
 	ModuleStore::Enable(graphics.maintenance5_enabled);
 	graphics.maintenance7_enabled = maintenance7_extension && supported_maintenance7.maintenance7;
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	LocalVulkanRecording::SetSecondaryDevice(graphics.maintenance7_enabled);
 #endif
 	if (maintenance7_extension)
-		std::printf("Vulkan maintenance7 (ARCH_WEAVE_SECONDARIES): %s\n", graphics.maintenance7_enabled ? "on" : "off");
+		std::printf("Vulkan maintenance7 (KYTY_WEAVE_SECONDARIES): %s\n", graphics.maintenance7_enabled ? "on" : "off");
 	graphics.provoking_vertex_last_enabled = provoking_extension && provoking_vertex.provokingVertexLast;
 	// No fragment shader barycentrics on this GPU (NVIDIA before Turing, Polaris and RDNA 1 on RADV, older drivers): continue without
 	// them, and pixel shaders needing them fail at pipeline creation (issue #149). That is 4,550 of Demon's Souls' 4,583: the
@@ -1321,14 +1321,14 @@ static vk::Device VulkanCreateDevice(vk::PhysicalDevice physical_device, const V
 		robustness2.nullDescriptor      = supported_robustness2.nullDescriptor;
 	}
 	// Byte-exact device bounds make the shaders' own storage buffer checks redundant
-	// (ShaderRecompiler::SetDeviceStorageBufferBounds). ARCH_ROBUST_BUFFERS=0 keeps them.
+	// (ShaderRecompiler::SetDeviceStorageBufferBounds). KYTY_ROBUST_BUFFERS=0 keeps them.
 	bool device_buffer_bounds = false;
 	if (robustness2.robustBufferAccess2 == VK_TRUE) {
 		vk::PhysicalDeviceRobustness2PropertiesEXT robustness2_properties {};
 		vk::PhysicalDeviceProperties2              properties {};
 		properties.pNext = &robustness2_properties;
 		physical_device.getProperties2(&properties);
-		const char* setting  = std::getenv("ARCH_ROBUST_BUFFERS");
+		const char* setting  = std::getenv("KYTY_ROBUST_BUFFERS");
 		device_buffer_bounds = robustness2_properties.robustStorageBufferAccessSizeAlignment == 1 &&
 		                       !(setting != nullptr && std::string_view(setting) == "0");
 	}
@@ -1345,7 +1345,7 @@ static vk::Device VulkanCreateDevice(vk::PhysicalDevice physical_device, const V
 	features13.robustImageAccess   = supported_features13.robustImageAccess;
 	features13.subgroupSizeControl = subgroup_size_control_enabled ? VK_TRUE : VK_FALSE;
 	features13.pipelineCreationCacheControl = supported_features13.pipelineCreationCacheControl;
-	// ARCH_FSR4=1: the arithmetic and image access FSR 4's shaders declare, each only where the GPU has it (the RX 6000
+	// KYTY_FSR4=1: the arithmetic and image access FSR 4's shaders declare, each only where the GPU has it (the RX 6000
 	// series does: RADV on RDNA 2).
 	if (fsr4_device) {
 		features12.shaderFloat16 = supported_features12.shaderFloat16;
@@ -1469,7 +1469,7 @@ static vk::Device VulkanCreateDevice(vk::PhysicalDevice physical_device, const V
 	// RADV (Mesa 26.3 and later) gives a pixel shader that writes depth a PS epilog when the depth
 	// test is dynamic, but makes the epilogs' cache only with this EXT feature on. With the Vulkan
 	// 1.3 core dynamic states alone (all the renderer uses), the first such draw crashed in the
-	// driver, in every mode (a null hash function in radv_shader_part_cache_get). Upstream ArchGPU
+	// driver, in every mode (a null hash function in radv_shader_part_cache_get). Upstream KytyPS5
 	// enables it for the same reason (#1906). Both device creations add the extension, on RADV only
 	// (RadvEpilogCacheExtension).
 	vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT extended_dynamic_state {};
@@ -1538,7 +1538,7 @@ static void VulkanGetExtensions(const std::vector<const char*>& notres, VulkanEx
 	}
 
 #if defined(_WIN32)
-	// ARCH_FULLSCREEN_EXCLUSIVE (issue #166): VK_EXT_full_screen_exclusive needs this instance extension. (Unset too:
+	// KYTY_FULLSCREEN_EXCLUSIVE (issue #166): VK_EXT_full_screen_exclusive needs this instance extension. (Unset too:
 	// an AMD GPU, known only after the instance, keeps out of exclusive fullscreen by default.)
 	if (HasExtension(r.available_extensions, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) &&
 	    !HasExtension(r.required_extensions, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)) {
@@ -1651,9 +1651,9 @@ static VKAPI_ATTR vk::Bool32 VKAPI_CALL VulkanDebugMessengerCallback(
 	}
 
 	if (error && Config::SyncValidationEnabled()) {
-		// (ARCH_VULKAN_SYNCVAL: logged, not fatal: 5 messages of a kind - the id and the message's first 240 characters
+		// (KYTY_VULKAN_SYNCVAL: logged, not fatal: 5 messages of a kind - the id and the message's first 240 characters
 		// with the digits left out, so the same hazard on another handle or command is not a new kind - and 20000 in
-		// all; the layer's own limit of 10 an id is off, ARCH_VULKAN_SYNCVAL sets VK_KHRONOS_VALIDATION_ENABLE_MESSAGE_LIMIT.)
+		// all; the layer's own limit of 10 an id is off, KYTY_VULKAN_SYNCVAL sets VK_KHRONOS_VALIDATION_ENABLE_MESSAGE_LIMIT.)
 		static verrous::mutex                                logged_mutex;
 		static std::unordered_map<std::string, uint32_t> logged;
 		static uint32_t                                  total = 0;
@@ -1852,9 +1852,9 @@ void WindowContext::CreateVulkan() {
 	vk::ApplicationInfo app_info {};
 	app_info.sType              = vk::StructureType::eApplicationInfo;
 	app_info.pNext              = nullptr;
-	app_info.pApplicationName   = "Arch";
+	app_info.pApplicationName   = "Kyty";
 	app_info.applicationVersion = 1;
-	app_info.pEngineName        = "Arch";
+	app_info.pEngineName        = "Kyty";
 	app_info.engineVersion      = 1;
 	app_info.apiVersion         = VULKAN_TARGET_API_VERSION; // NOLINT
 
@@ -1864,12 +1864,12 @@ void WindowContext::CreateVulkan() {
 
 	vk::ValidationFeatureEnableEXT enabled_features[4]    = {};
 	uint32_t                       enabled_features_count = 0;
-	// ARCH_VULKAN_SYNCVAL: synchronization validation; alone (without --vulkan-validation) the other checks are off.
+	// KYTY_VULKAN_SYNCVAL: synchronization validation; alone (without --vulkan-validation) the other checks are off.
 	vk::ValidationFeatureDisableEXT disabled_features[5]    = {};
 	uint32_t                        disabled_features_count = 0;
 	if (Config::SyncValidationEnabled()) {
 		// (Read by the layer when the instance is made: every hazard reaches the callback, which limits them itself.)
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 		_putenv_s("VK_KHRONOS_VALIDATION_ENABLE_MESSAGE_LIMIT", "false");
 		_putenv_s("VK_KHRONOS_VALIDATION_SYNCVAL_MESSAGE_EXTRA_PROPERTIES", "true");
 #else
@@ -1883,13 +1883,13 @@ void WindowContext::CreateVulkan() {
 			                          vk::ValidationFeatureDisableEXT::eObjectLifetimes, vk::ValidationFeatureDisableEXT::eShaders})
 				disabled_features[disabled_features_count++] = feature;
 		}
-		std::printf("Vulkan synchronization validation is enabled (ARCH_VULKAN_SYNCVAL): hazards are logged as SYNCVAL lines\n");
+		std::printf("Vulkan synchronization validation is enabled (KYTY_VULKAN_SYNCVAL): hazards are logged as SYNCVAL lines\n");
 		std::fflush(stdout);
 	}
-#ifdef ARCH_ENABLE_BEST_PRACTICES
+#ifdef KYTY_ENABLE_BEST_PRACTICES
 	enabled_features[enabled_features_count++] = vk::ValidationFeatureEnableEXT::eBestPractices;
 #endif
-#ifdef ARCH_ENABLE_DEBUG_PRINTF
+#ifdef KYTY_ENABLE_DEBUG_PRINTF
 	if (Config::SpirvDebugPrintfEnabled()) {
 		enabled_features[enabled_features_count++] = vk::ValidationFeatureEnableEXT::eDebugPrintf;
 	}
@@ -1940,7 +1940,7 @@ void WindowContext::CreateVulkan() {
 	}
 #endif
 	inst_info.pApplicationInfo        = &app_info;
-	// Linux DLSS (ARCH_UPSCALER=dlss): the instance extensions NVIDIA's NGX needs.
+	// Linux DLSS (KYTY_UPSCALER=dlss): the instance extensions NVIDIA's NGX needs.
 	FrameGen::AddInstanceExtensions(r.available_extensions, r.required_extensions);
 	inst_info.enabledExtensionCount   = static_cast<uint32_t>(r.required_extensions.size());
 	inst_info.ppEnabledExtensionNames = r.required_extensions.data();
@@ -1988,7 +1988,7 @@ void WindowContext::CreateVulkan() {
 	device_extensions.push_back(VK_EXT_COLOR_WRITE_ENABLE_EXTENSION_NAME);
 #endif
 
-#ifdef ARCH_ENABLE_DEBUG_PRINTF
+#ifdef KYTY_ENABLE_DEBUG_PRINTF
 	if (Config::SpirvDebugPrintfEnabled()) {
 		device_extensions.push_back(VK_KHR_SHADER_NON_SEMANTIC_INFO_EXTENSION_NAME);
 	}
@@ -2043,8 +2043,8 @@ void WindowContext::CreateVulkan() {
 			device_extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
 			graphic_ctx.memory_budget_ext_enabled = true;
 		}
-		// ARCH_SIMULATE_VRAM_MB: the start-up ballast keeps its video memory over the game's (priorities).
-		if (const char* simulate = std::getenv("ARCH_SIMULATE_VRAM_MB");
+		// KYTY_SIMULATE_VRAM_MB: the start-up ballast keeps its video memory over the game's (priorities).
+		if (const char* simulate = std::getenv("KYTY_SIMULATE_VRAM_MB");
 		    simulate != nullptr && std::strtoull(simulate, nullptr, 10) > 0 &&
 		    HasExtension(available_extensions, VK_EXT_MEMORY_PRIORITY_EXTENSION_NAME)) {
 			device_extensions.push_back(VK_EXT_MEMORY_PRIORITY_EXTENSION_NAME);
@@ -2065,7 +2065,7 @@ void WindowContext::CreateVulkan() {
 		(void)AmdExplicitVertexBarycentrics(graphic_ctx.physical_device, available_extensions, device_extensions, graphic_ctx);
 		(void)PixelInterlockExtension(graphic_ctx.physical_device, available_extensions, device_extensions, graphic_ctx, true);
 		(void)AddressBindingReport(graphic_ctx.physical_device, available_extensions, device_extensions, graphic_ctx);
-		// ARCH_GPU_CHECKPOINTS (diagnostic): the pipelines a GPU hang or fault ran (device-fault.h).
+		// KYTY_GPU_CHECKPOINTS (diagnostic): the pipelines a GPU hang or fault ran (device-fault.h).
 		if (DeviceFault::CheckpointsRequested() &&
 		    HasExtension(available_extensions, VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME)) {
 			device_extensions.push_back(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
@@ -2076,12 +2076,12 @@ void WindowContext::CreateVulkan() {
 			device_extensions.push_back(VK_EXT_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_EXTENSION_NAME);
 			device_extensions.push_back(VK_EXT_ATTACHMENT_FEEDBACK_LOOP_DYNAMIC_STATE_EXTENSION_NAME);
 		}
-		// ARCH_FRAMEGEN: Streamline enables VK_NV_low_latency2 (Reflex) without the present-id
+		// KYTY_FRAMEGEN: Streamline enables VK_NV_low_latency2 (Reflex) without the present-id
 		// extension it requires; current drivers then refuse the device.
 		if (FrameGen::Requested() && HasExtension(available_extensions, VK_KHR_PRESENT_ID_EXTENSION_NAME)) {
 			device_extensions.push_back(VK_KHR_PRESENT_ID_EXTENSION_NAME);
 		}
-		// ARCH_FRAMEGEN_BACKEND=fsr: FidelityFX's Vulkan backend calls the functions of the extensions the GPU offers, not
+		// KYTY_FRAMEGEN_BACKEND=fsr: FidelityFX's Vulkan backend calls the functions of the extensions the GPU offers, not
 		// of those the device enabled (its GPU breadcrumbs: vkGetBufferMemoryRequirements2KHR, vkCmdWriteBufferMarker2AMD;
 		// without them a call through a null pointer as its frame generation context was made).
 		if (FrameGen::UsesFsr()) {
@@ -2096,16 +2096,16 @@ void WindowContext::CreateVulkan() {
 		AddSecondaryExtensions(available_extensions, device_extensions);
 		AddModuleIdentifierExtension(graphic_ctx.physical_device, available_extensions, device_extensions, graphic_ctx);
 		AddCopyMemoryIndirectExtension(available_extensions, device_extensions);
-		AntiLag::AddDeviceExtension(available_extensions, device_extensions); // (ARCH_LOW_LATENCY)
-		// ARCH_FSR4=1 (Linux): the extensions AMD's FSR 4 shaders and Vulkan backend use (fsr4-linux.h).
+		AntiLag::AddDeviceExtension(available_extensions, device_extensions); // (KYTY_LOW_LATENCY)
+		// KYTY_FSR4=1 (Linux): the extensions AMD's FSR 4 shaders and Vulkan backend use (fsr4-linux.h).
 		Fsr4Linux::AddDeviceExtensions(available_extensions, device_extensions);
-		// ARCH_PIPELINE_STATS=<hash,...> (diagnostic): the driver's statistics of those compute programs' pipelines
+		// KYTY_PIPELINE_STATS=<hash,...> (diagnostic): the driver's statistics of those compute programs' pipelines
 		// (registers, spills, waves per SIMD: PIPESTATS lines, CreatePipelineInternal).
-		if (std::getenv("ARCH_PIPELINE_STATS") != nullptr &&
+		if (std::getenv("KYTY_PIPELINE_STATS") != nullptr &&
 		    HasExtension(available_extensions, VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME))
 			device_extensions.push_back(VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);
 #if defined(_WIN32)
-		// ARCH_FULLSCREEN_EXCLUSIVE (issue #166: on an RX 9060 XT fullscreen ran ~8% slower than a window until a Game Bar
+		// KYTY_FULLSCREEN_EXCLUSIVE (issue #166: on an RX 9060 XT fullscreen ran ~8% slower than a window until a Game Bar
 		// capture took it off the driver's own path; with exclusive fullscreen disallowed it ran at the window's fps): the
 		// swapchain then tells the driver whether exclusive fullscreen may be used (Swapchain::Create). Unset on an AMD
 		// GPU: disallowed; =1 allows it.
@@ -2118,25 +2118,25 @@ void WindowContext::CreateVulkan() {
 			graphic_ctx.full_screen_exclusive         = request;
 			graphic_ctx.full_screen_exclusive_default = by_default;
 			if (by_default) {
-				std::printf("Fullscreen: exclusive fullscreen disallowed (AMD GPU; ARCH_FULLSCREEN_EXCLUSIVE=1 allows it)\n");
+				std::printf("Fullscreen: exclusive fullscreen disallowed (AMD GPU; KYTY_FULLSCREEN_EXCLUSIVE=1 allows it)\n");
 			} else {
-				std::printf("Fullscreen: exclusive fullscreen %s (ARCH_FULLSCREEN_EXCLUSIVE=%d)\n",
+				std::printf("Fullscreen: exclusive fullscreen %s (KYTY_FULLSCREEN_EXCLUSIVE=%d)\n",
 				            request == 0 ? "disallowed" : "allowed", request);
 			}
 		} else if (asked >= 0) {
-			std::printf("Fullscreen: ARCH_FULLSCREEN_EXCLUSIVE ignored: the driver lacks VK_EXT_full_screen_exclusive\n");
+			std::printf("Fullscreen: KYTY_FULLSCREEN_EXCLUSIVE ignored: the driver lacks VK_EXT_full_screen_exclusive\n");
 		}
 #endif
-		// Linux DLSS (ARCH_UPSCALER=dlss): the device extensions NVIDIA's NGX needs.
+		// Linux DLSS (KYTY_UPSCALER=dlss): the device extensions NVIDIA's NGX needs.
 		FrameGen::AddDeviceExtensions(graphic_ctx.instance, graphic_ctx.physical_device, available_extensions,
 		                              device_extensions);
 	}
 
 	VulkanInitSubgroupSizeControl(graphic_ctx.physical_device, graphic_ctx);
 	// The pipelines it makes from the static precompile's binaries would stay in the driver's own cache
-	// too; what it compiles goes to the local driver cache anyway. ARCH_PIPELINE_BINARY_INTERNAL_CACHE=1
+	// too; what it compiles goes to the local driver cache anyway. KYTY_PIPELINE_BINARY_INTERNAL_CACHE=1
 	// keeps it.
-	const char* internal_cache                 = std::getenv("ARCH_PIPELINE_BINARY_INTERNAL_CACHE");
+	const char* internal_cache                 = std::getenv("KYTY_PIPELINE_BINARY_INTERNAL_CACHE");
 	graphic_ctx.pipeline_binary_internal_cache = internal_cache != nullptr && std::string_view(internal_cache) == "1";
 
 	// (Streamline's own answer whether DLSS-G can run here, asked before the device: the refusal below gives it.)
@@ -2150,7 +2150,7 @@ void WindowContext::CreateVulkan() {
 		// (Issue #32: an RTX 5080 whose driver refused the device Streamline asked for; the game runs without it.)
 		if (FrameGen::Requested()) {
 			EXIT("Could not create the Vulkan device with DLSS frame generation (NVIDIA Streamline)%s%s: start without "
-			     "frame generation (launcher: Frame generation -> Off). ARCH_FRAMEGEN_VERBOSE=1 logs why the driver "
+			     "frame generation (launcher: Frame generation -> Off). KYTY_FRAMEGEN_VERBOSE=1 logs why the driver "
 			     "refused it.%s\n",
 			     frame_gen_problem.empty() ? "" : ": ", frame_gen_problem.c_str(), FrameGen::RefusedDeviceAdvice().c_str());
 		}
@@ -2165,12 +2165,12 @@ void WindowContext::CreateVulkan() {
 	PipelineKeyIds::OnDevice(graphic_ctx);
 	AntiLag::OnDevice(graphic_ctx.device);
 	FrameGen::BypassCommandHooks(graphic_ctx.device);
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	LocalVulkanRecording::Install();
 #endif
 	// Every pipeline bind is noted for a device loss's report (device-fault.h).
 	if (checkpoints) DeviceFault::EnableCheckpoints(graphic_ctx.device, VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceProcAddr);
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	{
 		auto bind = LocalVulkanRecording::DirectDispatch().vkCmdBindPipeline;
 		DeviceFault::InstallBindHook(&bind);
@@ -2224,8 +2224,8 @@ bool CreateHeadlessGraphicContext(GraphicContext& graphic_ctx) {
 
 	vk::ApplicationInfo app_info {};
 	app_info.sType            = vk::StructureType::eApplicationInfo;
-	app_info.pApplicationName = "Arch offline";
-	app_info.pEngineName      = "Arch";
+	app_info.pApplicationName = "Kyty offline";
+	app_info.pEngineName      = "Kyty";
 	app_info.apiVersion       = VULKAN_TARGET_API_VERSION; // NOLINT
 	vk::InstanceCreateInfo inst_info {};
 	inst_info.sType            = vk::StructureType::eInstanceCreateInfo;
@@ -2242,7 +2242,7 @@ bool CreateHeadlessGraphicContext(GraphicContext& graphic_ctx) {
 	device_extensions.push_back(VK_EXT_COLOR_WRITE_ENABLE_EXTENSION_NAME);
 #endif
 	// The first device with the target API and a graphics+compute queue, preferring discrete (as the emulator's choice,
-	// VulkanFindPhysicalDevice, ARCH_GPU too).
+	// VulkanFindPhysicalDevice, KYTY_GPU too).
 	const auto all = EnumerateVulkan<vk::PhysicalDevice>(
 	    "vkEnumeratePhysicalDevices", [&](uint32_t* count, vk::PhysicalDevice* values) {
 		    return graphic_ctx.instance.enumeratePhysicalDevices(count, values);
@@ -2303,8 +2303,8 @@ bool CreateHeadlessGraphicContext(GraphicContext& graphic_ctx) {
 			device_extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
 			graphic_ctx.memory_budget_ext_enabled = true;
 		}
-		// ARCH_SIMULATE_VRAM_MB: the start-up ballast keeps its video memory over the game's (priorities).
-		if (const char* simulate = std::getenv("ARCH_SIMULATE_VRAM_MB");
+		// KYTY_SIMULATE_VRAM_MB: the start-up ballast keeps its video memory over the game's (priorities).
+		if (const char* simulate = std::getenv("KYTY_SIMULATE_VRAM_MB");
 		    simulate != nullptr && std::strtoull(simulate, nullptr, 10) > 0 &&
 		    HasExtension(available_extensions, VK_EXT_MEMORY_PRIORITY_EXTENSION_NAME)) {
 			device_extensions.push_back(VK_EXT_MEMORY_PRIORITY_EXTENSION_NAME);
@@ -2341,7 +2341,7 @@ bool CreateHeadlessGraphicContext(GraphicContext& graphic_ctx) {
 	if (graphic_ctx.device == nullptr) return false;
 	VULKAN_HPP_DEFAULT_DISPATCHER.init(graphic_ctx.device);
 	FrameGen::BypassCommandHooks(graphic_ctx.device);
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	LocalVulkanRecording::Install();
 #endif
 	graphic_ctx.queue_family = queue_family;

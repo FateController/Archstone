@@ -33,7 +33,7 @@ struct WindowLoopState {
 struct WindowContext {
 	WindowContext();
 	~WindowContext();
-	ARCH_CLASS_NO_COPY(WindowContext);
+	KYTY_CLASS_NO_COPY(WindowContext);
 
 	[[nodiscard]] static vk::PhysicalDeviceVulkan12Features RequiredVulkan12Features() noexcept;
 	[[nodiscard]] static vk::PhysicalDeviceVulkan13Features RequiredVulkan13Features() noexcept;

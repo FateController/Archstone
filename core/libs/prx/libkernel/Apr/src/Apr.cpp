@@ -35,7 +35,9 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <list>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <set>
@@ -59,7 +61,63 @@ constexpr int GUEST_ENAMETOOLONG = 63;
 struct AprFile {
     std::filesystem::path path;
     std::uint64_t size;
+    int iconId = -1;
 };
+
+#ifdef _WIN32
+// [icones-apr] (24/12) Suivi direct des 24 buttonicons/_ps5/ps4_*.ctxr lus par APR -> memoire partagee locale
+// lue par libSceAgcDriver (IconesBoutons::MatchAprAddress), zero dependance NID.
+namespace icones_apr {
+struct Slot { std::uint64_t addr; std::uint64_t size; std::int32_t icon_id; std::int32_t pad; };
+struct Table { std::atomic<std::uint32_t> write_idx; std::uint32_t reserved; Slot slots[128]; };
+inline int MatchPath(const std::filesystem::path& p) {
+    const auto fn = p.filename().string();
+    if (fn.size() < 10 || fn.size() > 32) return -1;
+    std::string lo;
+    lo.reserve(fn.size());
+    for (char c : fn) lo.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c);
+    if (lo.compare(0, 4, "ps4_") != 0 || lo.compare(lo.size() - 5, 5, ".ctxr") != 0) return -1;
+    static constexpr const char* kNames[24] = {
+        "ps4_button_circle.ctxr", "ps4_button_cross.ctxr", "ps4_button_square.ctxr", "ps4_button_triangle.ctxr",
+        "ps4_dpad_d.ctxr", "ps4_dpad_l.ctxr", "ps4_dpad_lr.ctxr", "ps4_dpad_r.ctxr", "ps4_dpad_u.ctxr",
+        "ps4_dpad_ud.ctxr", "ps4_l1.ctxr", "ps4_l2.ctxr", "ps4_l3.ctxr", "ps4_options.ctxr", "ps4_r1.ctxr",
+        "ps4_r2.ctxr", "ps4_r3.ctxr", "ps4_share.ctxr", "ps4_stick_l.ctxr", "ps4_stick_r.ctxr",
+        "ps4_touchpad.ctxr", "ps4_touchpad_left.ctxr", "ps4_touchpad_right.ctxr", "ps4_touchpad_swipe.ctxr"
+    };
+    for (int i = 0; i < 24; ++i) {
+        if (lo == kNames[i]) return i;
+    }
+    return -1;
+}
+inline Table* GetTable() {
+    static Table* tbl = []() -> Table* {
+        char name[64];
+        std::snprintf(name, sizeof(name), "Local\\ArchstoneBtnIcons_%lu", static_cast<unsigned long>(GetCurrentProcessId()));
+        HANDLE h = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Table), name);
+        if (!h) return nullptr;
+        void* v = MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Table));
+        if (!v) { CloseHandle(h); return nullptr; }
+        std::memset(v, 0, sizeof(Table));
+        return static_cast<Table*>(v);
+    }();
+    return tbl;
+}
+inline void NoterLecture(int iconId, std::uint64_t offset, std::uint64_t size, std::uint64_t dest) {
+    if (iconId < 0 || iconId >= 24 || size < 0x4000u) return;
+    if (auto* tbl = GetTable()) {
+        const std::uint32_t idx = tbl->write_idx.fetch_add(1, std::memory_order_acq_rel);
+        tbl->slots[idx & 127u] = {dest, size, iconId, 0};
+        static std::atomic<std::uint32_t> logged_mask {0};
+        if ((logged_mask.fetch_or(1u << iconId, std::memory_order_relaxed) & (1u << iconId)) == 0) {
+            std::fprintf(stderr, "[icones-apr] lu id=%d off=0x%llx size=0x%llx -> 0x%llx\n",
+                         iconId, static_cast<unsigned long long>(offset),
+                         static_cast<unsigned long long>(size), static_cast<unsigned long long>(dest));
+            std::fflush(stderr);
+        }
+    }
+}
+}   // namespace icones_apr
+#endif
 
 std::mutex& g_filesLock = *new std::mutex();
 // [apr-async] (Claude, 08/12) piles des fils du jeu au Nexus : un fil BPE bloque 92 % dans sceKernelAprSubmitCommandBuffer
@@ -140,6 +198,314 @@ int _fail(int guestErrno) {
     return -1;
 }
 
+#ifdef _WIN32
+// [lecture-vive] (24/12) Architecture 2 etages 100% sure (zero HostWrite concurrent -> zero risque BSOD) :
+//   1) Cache poignees LRU 2048 (CloseHandle hors verrou) + fin de fichier propre sans repli std::ifstream ;
+//   2) Avance : chauffe connus (fichiers-lus.txt) EN PREMIER, puis demandes en LIFO (niveau en cours), et pre-charge
+//      les petits fichiers <= 64 Kio (57 % du jeu) dans un cache RAM hote borne a 256 Mio ;
+//   3) Pipeline 2 etages : 6 fils lisent UNIQUEMENT en RAM hote (budget 128 Mio), puis 1 SEUL fil de validation
+//      ordonne FIFO fait GuestArena::HostWrite + memcpy (quelques us) + WriteAddress/EventQueue.
+namespace lecture {
+bool On() { static const bool on = [] { const char* v = std::getenv("ARCHSTONE_LECTURE_VIVE"); return v == nullptr || v[0] != '0'; }(); return on; }
+bool ParSubOn() { static const bool on = [] { const char* v = std::getenv("ARCHSTONE_LECTURE_PAR"); return On() && (v == nullptr || v[0] != '0'); }(); return on; }
+inline std::atomic<std::uint64_t> g_hits {0}, g_misses {0}, g_ram_hits {0}, g_replis {0}, g_sub_par {0}, g_sub_inflight_max {0}, g_wait_calls {0};
+using Poignee = std::shared_ptr<void>;
+Poignee Ouvert(std::uint32_t id, const std::filesystem::path& chemin) {
+    constexpr std::size_t MaxPoignees = 2048;
+    struct Entree {
+        Poignee poignee;
+        std::list<std::uint32_t>::iterator ordre;
+    };
+    static std::mutex& verrou = *new std::mutex();
+    static auto& lru = *new std::list<std::uint32_t>();
+    static auto& tous = *new std::unordered_map<std::uint32_t, Entree>();
+    {
+        std::lock_guard garde(verrou);
+        if (const auto deja = tous.find(id); deja != tous.end()) {
+            lru.splice(lru.begin(), lru, deja->second.ordre);
+            g_hits.fetch_add(1, std::memory_order_relaxed);
+            return deja->second.poignee;
+        }
+    }
+    const HANDLE h = CreateFileW(_hostPath(chemin).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return {};
+    Poignee p(h, [](void* raw) { if (raw != nullptr && raw != INVALID_HANDLE_VALUE) CloseHandle(static_cast<HANDLE>(raw)); });
+    g_misses.fetch_add(1, std::memory_order_relaxed);
+    std::vector<Poignee> aFermer;
+    {
+        std::lock_guard garde(verrou);
+        if (const auto deja = tous.find(id); deja != tous.end()) {
+            lru.splice(lru.begin(), lru, deja->second.ordre);
+            return deja->second.poignee;
+        }
+        while (tous.size() >= MaxPoignees && !lru.empty()) {
+            const auto oldId = lru.back();
+            lru.pop_back();
+            if (const auto it = tous.find(oldId); it != tous.end()) {
+                aFermer.push_back(std::move(it->second.poignee));
+                tous.erase(it);
+            }
+        }
+        lru.push_front(id);
+        tous.emplace(id, Entree{p, lru.begin()});
+    }
+    return p;   // aFermer detruit hors verrou -> CloseHandle jamais sous mutex
+}
+bool Lire(HANDLE h, std::uint64_t offset, char* vers, std::uint64_t taille, std::uint64_t tailleFichier) {
+    constexpr std::uint64_t Bloc = 1024u * 1024u;
+    static thread_local std::vector<char> tampon;
+    if (tampon.size() < std::min(taille, Bloc)) tampon.resize(static_cast<std::size_t>(std::min(taille, Bloc)));
+    for (std::uint64_t lu = 0; lu < taille;) {
+        const auto voulu = static_cast<DWORD>(std::min(taille - lu, Bloc));
+        OVERLAPPED ou {};
+        ou.Offset = static_cast<DWORD>(offset + lu); ou.OffsetHigh = static_cast<DWORD>((offset + lu) >> 32u);
+        DWORD recu = 0;
+        if (ReadFile(h, tampon.data(), voulu, &recu, &ou) == 0) {
+            if (GetLastError() == ERROR_HANDLE_EOF && offset + lu >= tailleFichier) {
+                std::memset(vers + lu, 0, static_cast<std::size_t>(taille - lu));
+                return true;
+            }
+            return false;
+        }
+        if (recu != 0) std::memcpy(vers + lu, tampon.data(), recu);
+        lu += recu;
+        if (recu != voulu) {
+            if (offset + lu >= tailleFichier) {
+                std::memset(vers + lu, 0, static_cast<std::size_t>(taille - lu));
+                return true;
+            }
+            return false;
+        }
+    }
+    return true;
+}
+// Cache RAM hote borne (256 Mio) pour petits fichiers <= 64 Kio pre-charges par Avance (57 % des fichiers du jeu).
+struct CacheRam {
+    static constexpr std::size_t MaxOctets = 256u * 1024u * 1024u;
+    static constexpr std::size_t MaxFichier = 64u * 1024u;
+    struct Bloc { std::vector<char> donnees; std::list<std::string>::iterator ordre; };
+    std::mutex m;
+    std::list<std::string> lru;
+    std::unordered_map<std::string, Bloc> map;
+    std::size_t octets = 0;
+    void Poser(const std::string& cle, std::vector<char>&& data) {
+        if (data.empty() || data.size() > MaxFichier) return;
+        std::lock_guard l(m);
+        if (map.contains(cle)) return;
+        while (octets + data.size() > MaxOctets && !lru.empty()) {
+            const auto& vieux = lru.back();
+            if (const auto it = map.find(vieux); it != map.end()) { octets -= it->second.donnees.size(); map.erase(it); }
+            lru.pop_back();
+        }
+        const auto n = data.size();
+        lru.push_front(cle);
+        map.emplace(cle, Bloc{std::move(data), lru.begin()});
+        octets += n;
+    }
+    bool LireDepuis(const std::string& cle, std::uint64_t offset, char* vers, std::uint64_t taille) {
+        std::lock_guard l(m);
+        const auto it = map.find(cle);
+        if (it == map.end()) return false;
+        const auto& d = it->second.donnees;
+        const std::uint64_t dispo = offset < d.size() ? std::min<std::uint64_t>(taille, d.size() - offset) : 0;
+        if (dispo != 0) std::memcpy(vers, d.data() + offset, static_cast<std::size_t>(dispo));
+        if (dispo < taille) std::memset(vers + dispo, 0, static_cast<std::size_t>(taille - dispo));
+        lru.splice(lru.begin(), lru, it->second.ordre);
+        g_ram_hits.fetch_add(1, std::memory_order_relaxed);
+        return true;
+    }
+};
+CacheRam& cacheRam() { static CacheRam& c = *new CacheRam(); return c; }
+// [ouvre-avance] (24/12) 6 fils basse priorite : connus (fichiers-lus.txt) EN PREMIER sans pause (~3 s),
+// puis demandes (_resolve) en LIFO (dernier niveau nomme en priorite), + pre-chargement RAM des <= 64 Kio.
+struct Avance {
+    std::mutex verrou;
+    std::condition_variable reveil;
+    std::deque<std::pair<std::uint32_t, std::filesystem::path>> demandes;
+    std::vector<std::string> connus;
+    std::size_t prochain = 0;
+    std::unordered_map<std::string, bool> notes;
+    std::size_t nonFlushes = 0;
+    std::atomic<std::uint64_t> faits {0};
+    bool actif = false;
+    Avance() {
+        const char* v = std::getenv("ARCHSTONE_OUVRE_AVANCE");
+        if (!On() || (v != nullptr && v[0] == '0')) return;
+        actif = true;
+        if (std::ifstream liste("_PipelineCache/fichiers-lus.txt"); liste) for (std::string l; std::getline(liste, l);) if (!l.empty() && notes.emplace(l, true).second) connus.push_back(l);
+        for (int i = 0; i < 6; ++i) std::thread([this] { Travail(); }).detach();
+    }
+    static void Chauffer(HANDLE h, const std::string& cle) {
+        LARGE_INTEGER sz {};
+        if (GetFileSizeEx(h, &sz) && sz.QuadPart > 0 && static_cast<std::size_t>(sz.QuadPart) <= CacheRam::MaxFichier) {
+            std::vector<char> buf(static_cast<std::size_t>(sz.QuadPart));
+            DWORD recu = 0;
+            if (ReadFile(h, buf.data(), static_cast<DWORD>(buf.size()), &recu, nullptr) != 0 && recu == buf.size()) {
+                cacheRam().Poser(cle, std::move(buf));
+            }
+        }
+    }
+    void Travail() {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        const auto debut = std::chrono::steady_clock::now();
+        for (;;) {
+            std::pair<std::uint32_t, std::filesystem::path> d; std::string connu; bool dernier = false;
+            {
+                std::unique_lock l(verrou);
+                reveil.wait(l, [&] { return prochain < connus.size() || !demandes.empty(); });
+                if (prochain < connus.size()) { connu = connus[prochain++]; dernier = prochain == connus.size(); }
+                else { d = std::move(demandes.back()); demandes.pop_back(); }   // LIFO : niveau courant d'abord
+            }
+            if (!connu.empty()) {
+                if (const HANDLE h = CreateFileA(connu.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr); h != INVALID_HANDLE_VALUE) {
+                    Chauffer(h, connu);
+                    CloseHandle(h);
+                }
+                if (dernier) std::fprintf(stderr, "[ouvre-avance] %zu fichiers connus verifies en %.1f s\n", connus.size(), std::chrono::duration<double>(std::chrono::steady_clock::now() - debut).count());
+                continue;
+            }
+            if (const HANDLE h = CreateFileW(_hostPath(d.second).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr); h != INVALID_HANDLE_VALUE) {
+                Chauffer(h, d.second.string());
+                CloseHandle(h);
+            }
+            ++faits;
+        }
+    }
+    void Nommer(std::uint32_t id, const std::filesystem::path& p) {
+        if (!actif) return;
+        {
+            std::lock_guard l(verrou);
+            if (demandes.size() >= 65536) demandes.pop_front();
+            demandes.emplace_back(id, p);
+        }
+        reveil.notify_one();
+    }
+    void Lu(const std::filesystem::path& p) {   // retenu pour la prochaine fois (flush groupe par 256)
+        if (!actif) return;
+        std::lock_guard l(verrou);
+        const auto t = p.string();
+        if (!notes.emplace(t, true).second) return;
+        static std::ofstream suite("_PipelineCache/fichiers-lus.txt", std::ios::app);
+        suite << t << '\n';
+        if (++nonFlushes >= 256) { nonFlushes = 0; suite.flush(); }
+    }
+};
+Avance& avance() { static Avance& a = *new Avance(); return a; }
+struct Mesure {   // temps passe dans les lectures, tous fils confondus
+    std::chrono::steady_clock::time_point debut = std::chrono::steady_clock::now();
+    std::uint64_t octets;
+    explicit Mesure(std::uint64_t n) : octets(n) {}
+    ~Mesure() {
+        static std::atomic<std::uint64_t> total {0}, nombre {0}, micros {0};
+        static std::atomic<std::int64_t> dernier {0};
+        const auto fin = std::chrono::steady_clock::now();
+        total += octets; ++nombre; micros += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(fin - debut).count());
+        const auto t = std::chrono::duration_cast<std::chrono::milliseconds>(fin.time_since_epoch()).count();
+        auto avant = dernier.load();
+        if (t - avant < 5000 || !dernier.compare_exchange_strong(avant, t)) return;
+        const auto o = total.exchange(0), n = nombre.exchange(0), us = micros.exchange(0);
+        const auto hits = g_hits.exchange(0), misses = g_misses.exchange(0), rh = g_ram_hits.exchange(0), replis = g_replis.exchange(0);
+        const auto spar = g_sub_par.exchange(0), smax = g_sub_inflight_max.exchange(0), waits = g_wait_calls.exchange(0);
+        std::fprintf(stderr, "[lecture] %.1f Mio, %llu lectures, %.0f ms dedans, en %.1f s (cache=%llu/%llu ram=%llu repli=%llu subpar=%llu inflight=%llu waits=%llu)\n",
+            double(o) / 1048576.0, static_cast<unsigned long long>(n), double(us) / 1000.0,
+            avant == 0 ? 0.0 : double(t - avant) / 1000.0,
+            static_cast<unsigned long long>(hits), static_cast<unsigned long long>(hits + misses),
+            static_cast<unsigned long long>(rh), static_cast<unsigned long long>(replis),
+            static_cast<unsigned long long>(spar), static_cast<unsigned long long>(smax), static_cast<unsigned long long>(waits));
+    }
+};
+// Etage 1+2 : 6 fils de lecture en RAM hote (zero HostWrite/VirtualProtect), puis 1 SEUL fil de validation FIFO.
+struct LectureHote {
+    Apr::ReadFileCommand cmd;
+    std::vector<char> data;
+    bool ok = false;
+};
+struct LotPipeline {
+    std::vector<std::uint8_t> commands;
+    std::vector<LectureHote> lectures;
+    std::uint32_t id = 0;
+    std::size_t octetsReserves = 0;
+    bool pret = false;
+    void (*valider)(LotPipeline&) = nullptr;
+};
+struct PipelineLecture {
+    static constexpr int N = 6;
+    static constexpr std::size_t BudgetMax = 128u * 1024u * 1024u;
+    std::mutex m;
+    std::condition_variable cv_io, cv_commit, cv_budget, cv_vide;
+    std::deque<std::shared_ptr<LotPipeline>> fileIo;
+    std::deque<std::shared_ptr<LotPipeline>> fileCommit;
+    std::size_t budgetUtilise = 0;
+    std::size_t actifs = 0;
+    void (*lireHote)(LotPipeline&) = nullptr;
+    PipelineLecture() {
+        for (int i = 0; i < N; ++i) std::thread([this] {
+            for (;;) {
+                std::shared_ptr<LotPipeline> lot;
+                void (*fn)(LotPipeline&) = nullptr;
+                {
+                    std::unique_lock l(m);
+                    cv_io.wait(l, [&] { return !fileIo.empty(); });
+                    lot = std::move(fileIo.front());
+                    fileIo.pop_front();
+                    fn = lireHote;
+                }
+                if (fn != nullptr) fn(*lot);
+                {
+                    std::lock_guard l(m);
+                    lot->pret = true;
+                }
+                cv_commit.notify_one();
+            }
+        }).detach();
+        std::thread([this] {
+            for (;;) {
+                std::shared_ptr<LotPipeline> lot;
+                {
+                    std::unique_lock l(m);
+                    cv_commit.wait(l, [&] { return !fileCommit.empty() && fileCommit.front()->pret; });
+                    lot = std::move(fileCommit.front());
+                    fileCommit.pop_front();
+                }
+                if (lot->valider != nullptr) lot->valider(*lot);
+                const auto lib = lot->octetsReserves;
+                lot->lectures.clear();
+                {
+                    std::lock_guard l(m);
+                    budgetUtilise -= lib;
+                    --actifs;
+                    if (actifs == 0 && fileCommit.empty()) cv_vide.notify_all();
+                }
+                cv_budget.notify_all();
+            }
+        }).detach();
+    }
+    void Soumettre(std::shared_ptr<LotPipeline> lot, void (*fnLire)(LotPipeline&)) {
+        const auto besoin = lot->octetsReserves;
+        {
+            std::unique_lock l(m);
+            cv_budget.wait(l, [&] { return budgetUtilise == 0 || budgetUtilise + besoin <= BudgetMax; });
+            lireHote = fnLire;
+            budgetUtilise += besoin;
+            ++actifs;
+            const std::uint64_t cur = actifs;
+            std::uint64_t prev = g_sub_inflight_max.load(std::memory_order_relaxed);
+            while (cur > prev && !g_sub_inflight_max.compare_exchange_weak(prev, cur, std::memory_order_relaxed)) {}
+            fileCommit.push_back(lot);
+            fileIo.push_back(std::move(lot));
+        }
+        g_sub_par.fetch_add(1, std::memory_order_relaxed);
+        cv_io.notify_one();
+    }
+    void AttendreFin() {
+        std::unique_lock l(m);
+        cv_vide.wait(l, [&] { return actifs == 0 && fileCommit.empty(); });
+    }
+};
+PipelineLecture& pipeline() { static PipelineLecture& p = *new PipelineLecture(); return p; }
+}   // namespace lecture
+#endif
+
 bool _resolve(const char* guestPath, std::uint32_t* id, std::uint64_t* size) {
     if (!guestPath) return false;
     if (Aps5AprResolveCache()) {   // [apr-async]
@@ -160,7 +526,16 @@ bool _resolve(const char* guestPath, std::uint32_t* id, std::uint64_t* size) {
     auto found = g_idsByPath.find(key);
     if (found == g_idsByPath.end()) {
         found = g_idsByPath.emplace(key, static_cast<std::uint32_t>(g_files.size())).first;
-        g_files.push_back({std::move(hostPath), bytes});
+#ifdef _WIN32
+        lecture::avance().Nommer(found->second, hostPath);   // [ouvre-avance]
+#endif
+        const int iconId =
+#ifdef _WIN32
+            icones_apr::MatchPath(hostPath);
+#else
+            -1;
+#endif
+        g_files.push_back({std::move(hostPath), bytes, iconId});
     }
     if (Aps5AprResolveCache()) g_resolveCache.emplace(guestPath, std::pair<std::uint32_t, std::uint64_t>{found->second, bytes});   // [apr-async]
     if (id) *id = found->second;
@@ -275,6 +650,7 @@ std::optional<AprFile> _findFile(std::uint32_t id) {
     return g_files[id];
 }
 
+
 int _readFile(const Apr::ReadFileCommand& command) {
     static const bool trace = std::getenv("APS5_TRACE_APR") != nullptr;
     const auto found = _findFile(command.fileId);
@@ -285,6 +661,19 @@ int _readFile(const Apr::ReadFileCommand& command) {
     if (!found) return failed(SCE_KERNEL_ERROR_ENOENT, "unknown file id");
     const auto& file = *found;
     if (trace) std::fprintf(stderr, "[apr] read %s offset=0x%llx size=0x%llx -> 0x%llx\n", file.path.string().c_str(), static_cast<unsigned long long>(command.offset), static_cast<unsigned long long>(command.size), static_cast<unsigned long long>(command.destination));
+#ifdef _WIN32
+    const lecture::Mesure mesure(command.size);
+    if (lecture::On() && command.size != 0) {
+        const auto cle = file.path.string();
+        if (const GuestArena::HostWrite place(reinterpret_cast<void*>(command.destination), command.size); place.Open()) {
+            if (lecture::cacheRam().LireDepuis(cle, command.offset, reinterpret_cast<char*>(command.destination), command.size)) { lecture::avance().Lu(file.path); icones_apr::NoterLecture(file.iconId, command.offset, command.size, command.destination); return 0; }
+            if (const auto p = lecture::Ouvert(command.fileId, file.path); p != nullptr) {
+                if (lecture::Lire(static_cast<HANDLE>(p.get()), command.offset, reinterpret_cast<char*>(command.destination), command.size, file.size)) { lecture::avance().Lu(file.path); icones_apr::NoterLecture(file.iconId, command.offset, command.size, command.destination); return 0; }
+            }
+        }
+        lecture::g_replis.fetch_add(1, std::memory_order_relaxed);
+    }
+#endif
     const auto hostPath = _hostPath(file.path);
     std::ifstream stream(hostPath, std::ios::binary);
     if (!stream) {
@@ -311,6 +700,9 @@ int _readFile(const Apr::ReadFileCommand& command) {
         if (!stream.eof() || sizeError || command.offset + read < fileSize) return failed(SCE_KERNEL_ERROR_EIO, "the read came back short before the end of the file");
         std::memset(reinterpret_cast<char*>(command.destination) + read, 0, static_cast<std::size_t>(command.size - read));
     }
+#ifdef _WIN32
+    icones_apr::NoterLecture(file.iconId, command.offset, command.size, command.destination);
+#endif
     return 0;
 }
 
@@ -943,6 +1335,197 @@ AprQueue& _queue(bool amm, std::uint32_t priority) {
     return *queue;
 }
 
+#ifdef _WIN32
+std::shared_ptr<lecture::LotPipeline> _preparerLotPureRead(const std::uint8_t* base, std::uint32_t bytes, std::uint32_t id) {
+    auto lot = std::make_shared<lecture::LotPipeline>();
+    lot->id = id;
+    ReadCursor read {};
+    std::uint32_t cursor = 0;
+    std::size_t totalOctets = 0;
+    const auto ajouter = [&](Apr::Opcode op, Apr::ReadFileCommand cmd) -> bool {
+        if (op != Apr::Opcode::ReadFile) {
+            if (!read.valid) return false;
+            cmd.fileId = read.fileId;
+            if (op == Apr::Opcode::ReadFileGather) cmd.destination = read.nextDestination;
+            if (op == Apr::Opcode::ReadFileScatter) cmd.offset = read.nextOffset;
+        }
+        read = {true, cmd.fileId, cmd.destination + cmd.size, cmd.offset + cmd.size};
+        if (cmd.size > 64u * 1024u * 1024u) return false;
+        totalOctets += static_cast<std::size_t>(cmd.size);
+        lot->lectures.push_back({cmd, {}, false});
+        return true;
+    };
+    while (cursor < bytes) {
+        if (bytes - cursor < Apr::NopHeaderBytes) return nullptr;
+        std::uint32_t first;
+        std::memcpy(&first, base + cursor, sizeof(first));
+        if (Apr::IsNopHeader(first)) {
+            const std::uint32_t n = Apr::NopDwords(first) * Apr::NopHeaderBytes;
+            if (n > bytes - cursor) return nullptr;
+            cursor += n;
+            continue;
+        }
+        if (cursor + sizeof(Apr::CommandHeader) > bytes) return nullptr;
+        Apr::CommandHeader header;
+        std::memcpy(&header, base + cursor, sizeof(header));
+        if ((first & 0xffu) == static_cast<std::uint32_t>(Apr::Opcode::CompactReadFileGather)) {
+            if (sizeof(Apr::CompactReadFileGatherCommand) > bytes - cursor) return nullptr;
+            Apr::CompactReadFileGatherCommand cmd;
+            std::memcpy(&cmd, base + cursor, sizeof(cmd));
+            const auto offset = static_cast<std::uint64_t>(cmd.opcodeAndOffsetHigh >> 8u) << 32u | cmd.offsetLow;
+            if (offset >= 0x10000000000ull) return nullptr;
+            if (!ajouter(Apr::Opcode::ReadFileGather, Apr::ReadFileCommand{{}, 0, 0, 0, static_cast<std::uint64_t>(cmd.sizeMinusOne) + 1u, offset})) return nullptr;
+            cursor += sizeof(cmd);
+            continue;
+        }
+        if (header.bytes < sizeof(header) || header.bytes > bytes - cursor) return nullptr;
+        switch (header.opcode) {
+        case Apr::Opcode::PushMarker:
+        case Apr::Opcode::PopMarker:
+        case Apr::Opcode::SetMarker:
+        case Apr::Opcode::WriteAddress:
+        case Apr::Opcode::WriteCounter:
+        case Apr::Opcode::WriteKernelEventQueue:
+        case Apr::Opcode::WriteAddressFromTimeCounter:
+        case Apr::Opcode::WriteAddressFromCounter:
+        case Apr::Opcode::WriteAddressFromCounterPair:
+            break;
+        case Apr::Opcode::ResetGatherScatterState:
+            read = {};
+            break;
+        case Apr::Opcode::ReadFile:
+        case Apr::Opcode::ReadFileGather:
+        case Apr::Opcode::ReadFileScatter:
+        case Apr::Opcode::ReadFileGatherScatter: {
+            if (header.bytes < sizeof(Apr::ReadFileCommand)) return nullptr;
+            Apr::ReadFileCommand cmd;
+            std::memcpy(&cmd, base + cursor, sizeof(cmd));
+            if (!ajouter(header.opcode, cmd)) return nullptr;
+            break;
+        }
+        default:
+            return nullptr;
+        }
+        cursor += header.bytes;
+    }
+    if (lot->lectures.empty() || totalOctets > 64u * 1024u * 1024u) return nullptr;
+    lot->commands.assign(base, base + bytes);
+    lot->octetsReserves = totalOctets;
+    return lot;
+}
+void _lireLotHote(lecture::LotPipeline& lot) {
+    // Etage 1 (6 fils) : UNIQUEMENT lecture disque/RAM hote, ZERO acces memoire invitee ni VirtualProtect !
+    for (auto& l : lot.lectures) {
+        const lecture::Mesure mesure(l.cmd.size);
+        if (l.cmd.size == 0) { l.ok = true; continue; }
+        const auto found = _findFile(l.cmd.fileId);
+        if (!found) continue;
+        l.data.resize(static_cast<std::size_t>(l.cmd.size));
+        const auto cle = found->path.string();
+        if (lecture::cacheRam().LireDepuis(cle, l.cmd.offset, l.data.data(), l.cmd.size)) {
+            lecture::avance().Lu(found->path);
+            l.ok = true;
+            continue;
+        }
+        if (const auto p = lecture::Ouvert(l.cmd.fileId, found->path); p != nullptr) {
+            if (lecture::Lire(static_cast<HANDLE>(p.get()), l.cmd.offset, l.data.data(), l.cmd.size, found->size)) {
+                lecture::avance().Lu(found->path);
+                l.ok = true;
+                continue;
+            }
+        }
+        l.data.clear();
+    }
+}
+void _validerLotFifo(lecture::LotPipeline& lot) {
+    // Etage 2 (1 SEUL fil FIFO) : GuestArena::HostWrite + memcpy rapide + ecritures/evenements dans l'ordre exact !
+    int status = 0;
+    std::size_t idxLect = 0;
+    const auto bytes = static_cast<std::uint32_t>(lot.commands.size());
+    const auto* base = lot.commands.data();
+    std::uint32_t cursor = 0;
+    const auto copierUne = [&]() {
+        auto& l = lot.lectures[idxLect++];
+        if (l.ok) {
+            if (l.cmd.size != 0) {
+                const GuestArena::HostWrite place(reinterpret_cast<void*>(l.cmd.destination), l.cmd.size);
+                if (place.Open()) {
+                    std::memcpy(reinterpret_cast<void*>(l.cmd.destination), l.data.data(), static_cast<std::size_t>(l.cmd.size));
+                    if (const auto f = _findFile(l.cmd.fileId)) {
+                        icones_apr::NoterLecture(f->iconId, l.cmd.offset, l.cmd.size, l.cmd.destination);
+                    }
+                } else if (status == 0) {
+                    status = SCE_KERNEL_ERROR_EFAULT;
+                }
+            }
+        } else {
+            lecture::g_replis.fetch_add(1, std::memory_order_relaxed);
+            if (const int failure = _readFile(l.cmd); failure != 0 && status == 0) status = failure;
+        }
+    };
+    try {
+        Apr::CommandBufferObject buf{Apr::BufferType::Generic, 0, bytes, 0, bytes, const_cast<std::uint8_t*>(base)};
+        while (cursor < bytes) {
+            std::uint32_t first;
+            std::memcpy(&first, base + cursor, sizeof(first));
+            if (Apr::IsNopHeader(first)) { cursor += Apr::NopDwords(first) * Apr::NopHeaderBytes; continue; }
+            Apr::CommandHeader header;
+            std::memcpy(&header, base + cursor, sizeof(header));
+            if ((first & 0xffu) == static_cast<std::uint32_t>(Apr::Opcode::CompactReadFileGather)) {
+                copierUne();
+                cursor += sizeof(Apr::CompactReadFileGatherCommand);
+                continue;
+            }
+            switch (header.opcode) {
+            case Apr::Opcode::PushMarker:
+            case Apr::Opcode::PopMarker:
+            case Apr::Opcode::SetMarker:
+            case Apr::Opcode::ResetGatherScatterState:
+                break;
+            case Apr::Opcode::ReadFile:
+            case Apr::Opcode::ReadFileGather:
+            case Apr::Opcode::ReadFileScatter:
+            case Apr::Opcode::ReadFileGatherScatter:
+                copierUne();
+                break;
+            case Apr::Opcode::WriteAddress:
+                _writeAddress(_read<Apr::WriteAddressCommand>(buf, cursor));
+                break;
+            case Apr::Opcode::WriteCounter:
+                _writeCounter(_read<Apr::WriteCounterCommand>(buf, cursor));
+                break;
+            case Apr::Opcode::WriteKernelEventQueue: {
+                const auto cmd = _read<Apr::WriteKernelEventQueueCommand>(buf, cursor);
+                EqueueTriggerEvent_nid_postfix(static_cast<KernelEqueue>(cmd.equeue), static_cast<uintptr_t>(cmd.ident), EVFILT_AMPR, reinterpret_cast<void*>(cmd.data));
+                break;
+            }
+            case Apr::Opcode::WriteAddressFromTimeCounter: {
+                const auto cmd = _read<Apr::WriteAddressFromCounterCommand>(buf, cursor);
+                _storeGuestAddress(cmd.address, sceKernelGetProcessTimeCounter());
+                break;
+            }
+            case Apr::Opcode::WriteAddressFromCounter:
+            case Apr::Opcode::WriteAddressFromCounterPair: {
+                const auto cmd = _read<Apr::WriteAddressFromCounterCommand>(buf, cursor);
+                std::uint64_t value = _counter(cmd.counter0);
+                if (header.opcode == Apr::Opcode::WriteAddressFromCounterPair) value |= static_cast<std::uint64_t>(_counter(cmd.counter1)) << 32u;
+                _storeGuestAddress(cmd.address, value);
+                break;
+            }
+            default:
+                break;
+            }
+            cursor += header.bytes;
+        }
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "APR: %s\n", error.what());
+        std::fflush(stderr);
+        std::abort();
+    }
+    _complete(false, lot.id, status);
+}
+#endif
+
 std::optional<std::uint32_t> _submit(const std::uint8_t* base, std::uint32_t bytes, bool amm, std::uint32_t priority = 0, std::uint32_t* guestId = nullptr, std::uint32_t* guestResult = nullptr) {
     auto& queue = _queue(amm, priority);
     auto& completion = _completion(amm);
@@ -963,6 +1546,16 @@ std::optional<std::uint32_t> _submit(const std::uint8_t* base, std::uint32_t byt
         std::lock_guard lock(queue.mutex);
         queued = queue.running || !queue.pending.empty();
     }
+#ifdef _WIN32
+    if (!amm && !queued && lecture::ParSubOn()) {
+        if (auto lot = _preparerLotPureRead(base, bytes, id)) {
+            lot->valider = &_validerLotFifo;
+            lecture::pipeline().Soumettre(std::move(lot), &_lireLotHote);
+            return id;
+        }
+    }
+    if (lecture::ParSubOn()) lecture::pipeline().AttendreFin();
+#endif
     const auto enqueue = [&](Deferred resume) {
         {
             std::lock_guard lock(queue.mutex);
@@ -1084,6 +1677,9 @@ int APS5_VABI sceKernelAprSubmitCommandBufferAndGetResult(const Apr::CommandBuff
 }
 
 int APS5_VABI sceKernelAprWaitCommandBuffer(uint32_t id) {
+#ifdef _WIN32
+    lecture::g_wait_calls.fetch_add(1, std::memory_order_relaxed);
+#endif
     return _submissionStatus(id, false, true);
 }
 

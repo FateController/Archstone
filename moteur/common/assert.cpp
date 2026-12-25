@@ -2,7 +2,7 @@
 
 #include "common/logging/log.h"
 #include "common/subsystems.h"
-#include "archGitVersion.h"
+#include "kytyGitVersion.h"
 
 #include <atomic>
 #include <chrono>
@@ -37,7 +37,7 @@ RecoverableExitScope::~RecoverableExitScope() {
 }
 
 // The raw return addresses of a fatal error (resolve with addr2line against the executable;
-// Windows: llvm-symbolizer --obj=arch_emulator.exe with the build's PDB next to it).
+// Windows: llvm-symbolizer --obj=kyty_emulator.exe with the build's PDB next to it).
 static void WriteFatalBacktrace() {
 #if defined(__linux__)
 	void*     frames[48];
@@ -56,7 +56,7 @@ static void WriteFatalBacktrace() {
 
 static std::string BuildFatalReport(const char* title, std::string_view text, const char* file,
                                     int line) {
-	return fmt::format("--- Build ---\n{}\n{}\n{} in {}:{}\n", ARCH_BUILD_LABEL, title, text, file,
+	return fmt::format("--- Build ---\n{}\n{}\n{} in {}:{}\n", KYTY_BUILD_LABEL, title, text, file,
 	                   line);
 }
 

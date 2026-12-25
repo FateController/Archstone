@@ -10,13 +10,13 @@
 #include <mutex>
 #include <vector>
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS && ARCH_COMPILER == ARCH_COMPILER_CLANG
-#define ARCH_WIN_CS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS && KYTY_COMPILER == KYTY_COMPILER_CLANG
+#define KYTY_WIN_CS
 #endif
 
 // macOS has no clock_nanosleep.
-#if ARCH_PLATFORM != ARCH_PLATFORM_WINDOWS && !defined(__APPLE__)
-#define ARCH_POSIX_HIGH_RES_SLEEP
+#if KYTY_PLATFORM != KYTY_PLATFORM_WINDOWS && !defined(__APPLE__)
+#define KYTY_POSIX_HIGH_RES_SLEEP
 #include <ctime>
 #endif
 #if defined(__linux__)
@@ -28,11 +28,11 @@
 #include <string>
 #include <thread>
 
-#ifdef ARCH_WIN_CS
+#ifdef KYTY_WIN_CS
 #include <windows.h> // IWYU pragma: keep
 // IWYU pragma: no_include <winbase.h>
-constexpr DWORD    ARCH_CS_SPIN_COUNT          = 4000;
-constexpr uint64_t ARCH_SLEEP_SPIN_LIMIT_100NS = 500; // 50 us
+constexpr DWORD    KYTY_CS_SPIN_COUNT          = 4000;
+constexpr uint64_t KYTY_SLEEP_SPIN_LIMIT_100NS = 500; // 50 us
 
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
 #define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
@@ -46,7 +46,7 @@ static void SleepHighResolution100ns(uint64_t units_100ns, bool allow_spinning =
 	// Keep spinning only where a kernel transition is
 	// likely to cost more than the requested delay; ordinary millisecond sleeps use the
 	// per-thread high-resolution waitable timer below.
-	if (allow_spinning && units_100ns <= ARCH_SLEEP_SPIN_LIMIT_100NS) {
+	if (allow_spinning && units_100ns <= KYTY_SLEEP_SPIN_LIMIT_100NS) {
 		LARGE_INTEGER frequency {};
 		LARGE_INTEGER start {};
 		if (QueryPerformanceFrequency(&frequency) != 0 && QueryPerformanceCounter(&start) != 0 &&
@@ -135,7 +135,7 @@ static SleepConditionVariableCS_func_t ResolveSleepConditionVariableCS() {
 
 #endif
 
-#ifdef ARCH_POSIX_HIGH_RES_SLEEP
+#ifdef KYTY_POSIX_HIGH_RES_SLEEP
 // Spin for very short waits; use an absolute deadline for longer waits.
 static void SleepHighResolutionNanos(uint64_t nanos, bool allow_spinning = true) {
 	if (nanos == 0) {
@@ -176,10 +176,10 @@ namespace Common {
 using thread_id_t = std::thread::id;
 
 struct MutexPrivate {
-#ifdef ARCH_WIN_CS
-	MutexPrivate() { InitializeCriticalSectionAndSpinCount(&m_cs, ARCH_CS_SPIN_COUNT); }
+#ifdef KYTY_WIN_CS
+	MutexPrivate() { InitializeCriticalSectionAndSpinCount(&m_cs, KYTY_CS_SPIN_COUNT); }
 	~MutexPrivate() { DeleteCriticalSection(&m_cs); }
-	ARCH_CLASS_NO_COPY(MutexPrivate);
+	KYTY_CLASS_NO_COPY(MutexPrivate);
 	CRITICAL_SECTION m_cs {};
 #else
 	std::recursive_mutex m_mutex;
@@ -187,14 +187,14 @@ struct MutexPrivate {
 };
 
 struct CondVarPrivate {
-#ifdef ARCH_WIN_CS
+#ifdef KYTY_WIN_CS
 	CondVarPrivate() {
 		static auto func = ResolveInitializeConditionVariable();
 		EXIT_NOT_IMPLEMENTED(func == nullptr);
 		func(&m_cv);
 	}
 	~CondVarPrivate() = default;
-	ARCH_CLASS_NO_COPY(CondVarPrivate);
+	KYTY_CLASS_NO_COPY(CondVarPrivate);
 	CONDITION_VARIABLE m_cv {};
 #else
 	std::condition_variable_any m_cv;
@@ -206,7 +206,7 @@ static std::vector<std::pair<int, CondVarPrivate*>> g_cond_waiters;
 static wait_poll_func_t                             g_cond_wait_poll_callback = nullptr;
 
 static void WakeCondVar(CondVarPrivate* cond_var) {
-#ifdef ARCH_WIN_CS
+#ifdef KYTY_WIN_CS
 	static auto func = ResolveWakeAllConditionVariable();
 	EXIT_NOT_IMPLEMENTED(func == nullptr);
 	func(&cond_var->m_cv);
@@ -293,9 +293,9 @@ void Thread::Sleep(uint32_t millis) {
 }
 
 void Thread::SleepMicro(uint32_t micros) {
-#ifdef ARCH_WIN_CS
+#ifdef KYTY_WIN_CS
 	SleepHighResolution100ns(static_cast<uint64_t>(micros) * 10);
-#elif defined(ARCH_POSIX_HIGH_RES_SLEEP)
+#elif defined(KYTY_POSIX_HIGH_RES_SLEEP)
 	SleepHighResolutionNanos(static_cast<uint64_t>(micros) * 1000);
 #else
 	std::this_thread::sleep_for(std::chrono::microseconds(micros));
@@ -303,9 +303,9 @@ void Thread::SleepMicro(uint32_t micros) {
 }
 
 void Thread::SleepNano(uint64_t nanos) {
-#ifdef ARCH_WIN_CS
+#ifdef KYTY_WIN_CS
 	SleepHighResolution100ns((nanos + 99) / 100);
-#elif defined(ARCH_POSIX_HIGH_RES_SLEEP)
+#elif defined(KYTY_POSIX_HIGH_RES_SLEEP)
 	SleepHighResolutionNanos(nanos);
 #else
 	std::this_thread::sleep_for(std::chrono::nanoseconds(nanos));
@@ -313,9 +313,9 @@ void Thread::SleepNano(uint64_t nanos) {
 }
 
 void Thread::SleepMicroWithoutSpinning(uint32_t micros) {
-#ifdef ARCH_WIN_CS
+#ifdef KYTY_WIN_CS
 	SleepHighResolution100ns(static_cast<uint64_t>(micros) * 10, false);
-#elif defined(ARCH_POSIX_HIGH_RES_SLEEP)
+#elif defined(KYTY_POSIX_HIGH_RES_SLEEP)
 	SleepHighResolutionNanos(static_cast<uint64_t>(micros) * 1000, false);
 #else
 	std::this_thread::sleep_for(std::chrono::microseconds(micros));
@@ -349,13 +349,13 @@ Mutex::~Mutex() {
 }
 
 void Mutex::Lock() {
-#ifdef ARCH_WIN_CS
+#ifdef KYTY_WIN_CS
 	EnterCriticalSection(&m_mutex->m_cs);
 #elif defined(__linux__)
 	// Linux: a short spin before blocking, as Windows' critical sections do; a contended verrous::mutex otherwise goes
-	// straight to a futex wait and its wake-up system call. ARCH_LINUX_FAST_LOCKS=0: blocks at once.
+	// straight to a futex wait and its wake-up system call. KYTY_LINUX_FAST_LOCKS=0: blocks at once.
 	static const bool fast_locks = [] {
-		const char* value = std::getenv("ARCH_LINUX_FAST_LOCKS");
+		const char* value = std::getenv("KYTY_LINUX_FAST_LOCKS");
 		return value == nullptr || value[0] != '0';
 	}();
 	if (fast_locks) {
@@ -372,7 +372,7 @@ void Mutex::Lock() {
 }
 
 void Mutex::Unlock() {
-#ifdef ARCH_WIN_CS
+#ifdef KYTY_WIN_CS
 	LeaveCriticalSection(&m_mutex->m_cs);
 #else
 	m_mutex->m_mutex.unlock();
@@ -380,7 +380,7 @@ void Mutex::Unlock() {
 }
 
 bool Mutex::TryLock() {
-#ifdef ARCH_WIN_CS
+#ifdef KYTY_WIN_CS
 	return (TryEnterCriticalSection(&m_mutex->m_cs) != 0);
 #else
 	return m_mutex->m_mutex.try_lock();
@@ -395,7 +395,7 @@ CondVar::~CondVar() {
 
 void CondVar::Wait(Mutex* mutex) {
 	RegisterCondWaiter(m_cond_var.get());
-#ifndef ARCH_WIN_CS
+#ifndef KYTY_WIN_CS
 	std::unique_lock<std::recursive_mutex> cpp_lock(mutex->m_mutex->m_mutex, std::adopt_lock_t());
 #endif
 	auto poll_callback = [&] {
@@ -403,7 +403,7 @@ void CondVar::Wait(Mutex* mutex) {
 		if (callback == nullptr) {
 			return;
 		}
-#if defined(ARCH_WIN_CS)
+#if defined(KYTY_WIN_CS)
 		LeaveCriticalSection(&mutex->m_mutex->m_cs);
 		callback();
 		EnterCriticalSection(&mutex->m_mutex->m_cs);
@@ -413,7 +413,7 @@ void CondVar::Wait(Mutex* mutex) {
 		cpp_lock.lock();
 #endif
 	};
-#ifdef ARCH_WIN_CS
+#ifdef KYTY_WIN_CS
 	static auto func = ResolveSleepConditionVariableCS();
 	EXIT_NOT_IMPLEMENTED(func == nullptr);
 	if (g_cond_wait_poll_callback == nullptr) {
@@ -445,10 +445,10 @@ void CondVar::SetWaitPollCallback(wait_poll_func_t callback) {
 bool CondVar::WaitFor(Mutex* mutex, uint32_t micros) {
 	bool ok = false;
 	RegisterCondWaiter(m_cond_var.get());
-#ifndef ARCH_WIN_CS
+#ifndef KYTY_WIN_CS
 	std::unique_lock<std::recursive_mutex> cpp_lock(mutex->m_mutex->m_mutex, std::adopt_lock_t());
 #endif
-#ifdef ARCH_WIN_CS
+#ifdef KYTY_WIN_CS
 	static auto func = ResolveSleepConditionVariableCS();
 	EXIT_NOT_IMPLEMENTED(func == nullptr);
 	ok = !(func(&m_cond_var->m_cv, &mutex->m_mutex->m_cs, (micros < 1000 ? 1 : micros / 1000)) ==
@@ -464,7 +464,7 @@ bool CondVar::WaitFor(Mutex* mutex, uint32_t micros) {
 }
 
 void CondVar::Signal() {
-#ifdef ARCH_WIN_CS
+#ifdef KYTY_WIN_CS
 	static auto func = ResolveWakeConditionVariable();
 	EXIT_NOT_IMPLEMENTED(func == nullptr);
 	func(&m_cond_var->m_cv);

@@ -5,7 +5,7 @@
 // After a loss the timeline semaphores read UINT64_MAX: everything looks complete and is freed, so the validation
 // layer's "destroyed while in use" errors that follow are symptoms; the address here is the cause's.
 // A hang (a TDR: 10-13 laptop walk) reports only the running shaders' instruction pointers: the report also lists the
-// last submissions with the pipelines each bound (Breadcrumbs, always kept). ARCH_GPU_CHECKPOINTS=1 (diagnostic; NVIDIA
+// last submissions with the pipelines each bound (Breadcrumbs, always kept). KYTY_GPU_CHECKPOINTS=1 (diagnostic; NVIDIA
 // VK_NV_device_diagnostic_checkpoints: the laptop's 1-1 ran 12.8 instead of 22 fps) puts a checkpoint after each
 // pipeline bind: the report then names, per queue, the pipeline whose work the GPU started last and the one whose work
 // it finished last.
@@ -89,7 +89,7 @@ inline void Enable(VkDevice device, PFN_vkGetDeviceProcAddr get_proc) {
 }
 
 [[nodiscard]] inline bool CheckpointsRequested() {
-	static const bool requested = std::getenv("ARCH_GPU_CHECKPOINTS") != nullptr;
+	static const bool requested = std::getenv("KYTY_GPU_CHECKPOINTS") != nullptr;
 	return requested;
 }
 [[nodiscard]] inline bool CheckpointsOn() noexcept {
@@ -134,7 +134,7 @@ inline void EnableCheckpoints(VkDevice device, PFN_vkGetDeviceProcAddr get_proc)
 	if (set == nullptr || get == nullptr) return;
 	g_checkpoints.get = get;
 	g_checkpoints.set = set;
-	std::printf("GPU checkpoints: one after each pipeline bind (ARCH_GPU_CHECKPOINTS)\n");
+	std::printf("GPU checkpoints: one after each pipeline bind (KYTY_GPU_CHECKPOINTS)\n");
 }
 
 // Before any command is recorded.
@@ -505,7 +505,7 @@ inline void AppendCheckpoints(std::string& text) {
 	}
 }
 
-// A diagnostic's report of its own state for the work past `reached` (ARCH_DISPATCH_TIMING: which of the timed
+// A diagnostic's report of its own state for the work past `reached` (KYTY_DISPATCH_TIMING: which of the timed
 // dispatches the GPU is in, and what that one read), called once per stall.
 inline std::atomic<void (*)(uint64_t reached)> g_stall_dump {nullptr};
 

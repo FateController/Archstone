@@ -33,18 +33,18 @@ struct GraphicContext {
 	vk::Device                         device                                = nullptr;
 	VmaAllocator                       allocator                             = nullptr;
 	bool                               memory_budget_ext_enabled             = false;
-	// VK_EXT_memory_priority, enabled only for ARCH_SIMULATE_VRAM_MB (vma.cpp).
+	// VK_EXT_memory_priority, enabled only for KYTY_SIMULATE_VRAM_MB (vma.cpp).
 	bool                               memory_priority_enabled               = false;
-	// ARCH_FULLSCREEN_EXCLUSIVE=0|1 (Windows, issue #166): the swapchain asks the driver to keep out of exclusive
+	// KYTY_FULLSCREEN_EXCLUSIVE=0|1 (Windows, issue #166): the swapchain asks the driver to keep out of exclusive
 	// fullscreen (0) or allows it (1), through VK_EXT_full_screen_exclusive; -1 (unset on a GPU other than AMD's, or
 	// the extension missing): the driver's own choice. Unset on an AMD GPU: 0, full_screen_exclusive_default.
 	int                                full_screen_exclusive                 = -1;
 	bool                               full_screen_exclusive_default         = false;
 	bool                               compute_subgroup_size_control_enabled = false;
-	// A pipeline may require 64-lane subgroups of its pixel shader (ARCH_PS_WAVE64).
+	// A pipeline may require 64-lane subgroups of its pixel shader (KYTY_PS_WAVE64).
 	bool                               fragment_wave64_requirable            = false;
 	// With subgroup size control: wave64 compute programs run on 64-lane subgroups (else emulated on 32-lane ones, two
-	// guest lanes an invocation). VulkanInitSubgroupSizeControl decides it (ARCH_COMPUTE_WAVE64).
+	// guest lanes an invocation). VulkanInitSubgroupSizeControl decides it (KYTY_COMPUTE_WAVE64).
 	bool                               compute_wave64_native                 = false;
 	// The Steam Deck's GPU (Van Gogh) with Linux' RADV (VulkanInitSubgroupSizeControl).
 	bool                               steam_deck_radv                       = false;
@@ -73,7 +73,7 @@ struct GraphicContext {
 	// VK_KHR_maintenance5 is enabled (with the binaries, or alone): pipelines can take SPIR-V inline,
 	// so shader modules are kept as SPIR-V instead of driver objects (ModuleStore).
 	bool                               maintenance5_enabled                  = false;
-	// VK_KHR_maintenance7 is enabled: the weave will run, ARCH_WEAVE_SECONDARIES reads 1 (vulkanWindow.cpp) and the
+	// VK_KHR_maintenance7 is enabled: the weave will run, KYTY_WEAVE_SECONDARIES reads 1 (vulkanWindow.cpp) and the
 	// device has it, so a render pass may hold its own commands and secondaries both (the weave's whole strands, recorded
 	// by their workers).
 	bool                               maintenance7_enabled                  = false;
@@ -82,7 +82,7 @@ struct GraphicContext {
 	bool                               module_identifiers_enabled            = false;
 	// VK_NV_copy_memory_indirect: an upload prologue's copies are one command (BufferCache::UploadDirtyRanges).
 	bool                               copy_memory_indirect_enabled          = false;
-	// ARCH_PIPELINE_STATS (diagnostic): VK_KHR_pipeline_executable_properties, the driver's statistics of pipelines.
+	// KYTY_PIPELINE_STATS (diagnostic): VK_KHR_pipeline_executable_properties, the driver's statistics of pipelines.
 	bool                               pipeline_statistics_enabled           = false;
 	// False (the emulator): the driver keeps no copy of its own of the pipelines it makes (the
 	// precompile's captures of static cache hits come from that copy).
@@ -109,7 +109,7 @@ struct GraphicContext {
 	Common::Mutex                      queue_mutex;
 	uint32_t                           queue_family = static_cast<uint32_t>(-1);
 	vk::Queue                          queue        = nullptr;
-	// ARCH_READBACK_QUEUE (set at device creation): a transfer-only queue for guest readback
+	// KYTY_READBACK_QUEUE (set at device creation): a transfer-only queue for guest readback
 	// copies (src/local/readback-queue.h); buffers are then shared with its family.
 	uint32_t                           readback_family = static_cast<uint32_t>(-1);
 	vk::Queue                          readback_queue  = nullptr;
@@ -121,7 +121,7 @@ struct GraphicContext {
 	Common::Mutex                      present_queue_mutex;
 	vk::Queue                          present_queue = nullptr;
 	bool                               present_queue_created = false; // queue index 1 of queue_family
-	// ARCH_FRAMEGEN_BACKEND=fsr: the queues of FSR's frame generation swapchain (frame-gen.cpp), its own: presents and
+	// KYTY_FRAMEGEN_BACKEND=fsr: the queues of FSR's frame generation swapchain (frame-gen.cpp), its own: presents and
 	// UI composition (queue index 2 of queue_family, or with fewer graphics queues index 2 of the compute family, which
 	// then can present), async compute and image acquires (a compute-only family). Null without FSR.
 	vk::Queue                          fsr_present_queue = nullptr;
@@ -203,12 +203,12 @@ struct GraphicContext {
 	void                   LogVideoMemory(const char* label) const;
 	[[nodiscard]] uint64_t GetTotalMemoryBudget() const;
 	// `guest_texture`: an image of the guest's (Image, image.cpp), not one of the emulator's own (presenter, frame generation, super
-	// resolution): ARCH_TEXTURE_HOST_MODE=pd places only those flexibly.
+	// resolution): KYTY_TEXTURE_HOST_MODE=pd places only those flexibly.
 	[[nodiscard]] bool     CreateImage(const vk::ImageCreateInfo& info, VulkanImage& image, bool guest_texture = false);
-	// (CreateImage: a texture made in the host-preferred type, ARCH_TEXTURE_HOST_AT; where it really is, logged.)
+	// (CreateImage: a texture made in the host-preferred type, KYTY_TEXTURE_HOST_AT; where it really is, logged.)
 	void                   NoteHostPreferredTexture(VmaAllocation allocation, double host_at);
 	void                   DeleteImage(VulkanImage& image);
-	// Frees the images kept for reuse (ARCH_IMAGE_POOL): video memory ran out.
+	// Frees the images kept for reuse (KYTY_IMAGE_POOL): video memory ran out.
 	void                   TrimImagePool();
 	void                   ReportMemoryFallback(const char* what, uint64_t bytes) const;
 	// Out of memory past every fallback (issue #228: VMA's answer is OUT_OF_DEVICE_MEMORY whatever refused it): the
@@ -218,15 +218,15 @@ struct GraphicContext {
 	// That, then `create` again every 100 ms for up to 10 s while memory may come back (frees in flight, Windows growing
 	// its page file), with the images kept for reuse freed each time; true once it made it.
 	bool                   RetryAllocation(const char* what, uint64_t bytes, const std::function<bool()>& create);
-	// ARCH_SIMULATE_VRAM_MB: the video memory taken at start-up (left out of the budget and usage above).
+	// KYTY_SIMULATE_VRAM_MB: the video memory taken at start-up (left out of the budget and usage above).
 	// A budget under 12 GiB (CreateAllocator): less than the game's working set (Boletaria ~11 GB). Textures yield video
 	// memory to render targets and buffers (CreateImage); the pipeline warmup leaves its pipelines to first use.
 	bool                          small_video_memory = false;
-	// The default of the reduced texture levels (ARCH_TEXTURE_REDUCE, vma.cpp): a card of 12 GiB of video memory or
+	// The default of the reduced texture levels (KYTY_TEXTURE_REDUCE, vma.cpp): a card of 12 GiB of video memory or
 	// less, by its size, not its budget, which other programs and frame generation move (issue #215: a 16 GB RTX 5080 at
 	// 12.06-12.21 GiB of budget, DLSS-G and DLSS on, ran with full textures at 11.7 GiB in use and no frame drops).
 	bool                          reduce_texture_levels = false;
-	// The game buffers' own VMA pool (BufferCache), whose blocks BufferCache::Defragment compacts. ARCH_BUFFER_DEFRAG:
+	// The game buffers' own VMA pool (BufferCache), whose blocks BufferCache::Defragment compacts. KYTY_BUFFER_DEFRAG:
 	// on with a small video memory, 0 off, 1 on any GPU. Null: off, game buffers in VMA's default pools.
 	VmaPool                       game_buffer_pool = nullptr;
 	// An image only sampled and copied (CreateImage places these apart on such a GPU).
@@ -258,7 +258,7 @@ public:
 	// NOLINTNEXTLINE(google-runtime-references)
 	explicit DeviceQueuesGuard(GraphicContext& graphics)
 	    : m_queue(graphics.queue_mutex), m_readback(graphics.readback_queue_mutex), m_present(graphics.present_queue_mutex) {}
-	ARCH_CLASS_NO_COPY(DeviceQueuesGuard);
+	KYTY_CLASS_NO_COPY(DeviceQueuesGuard);
 
 private:
 	Common::LockGuard m_queue, m_readback, m_present;
@@ -273,7 +273,7 @@ struct VulkanImageState {
 
 struct VulkanImage {
 	VulkanImage() = default;
-	ARCH_CLASS_NO_COPY(VulkanImage);
+	KYTY_CLASS_NO_COPY(VulkanImage);
 
 	vk::Format                    format      = vk::Format::eUndefined;
 	vk::ImageType                 image_type  = vk::ImageType::e2D;

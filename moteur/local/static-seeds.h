@@ -1,5 +1,5 @@
 #pragma once
-// arch_shader_precompile --make-seeds (static-seeds.cpp): the static precompile's seed file, made from the
+// kyty_shader_precompile --make-seeds (static-seeds.cpp): the static precompile's seed file, made from the
 // game's files. It is tools/local/static-precompile/precompile.py seeds without Python: the same file, byte for
 // byte.
 #include <cstdint>

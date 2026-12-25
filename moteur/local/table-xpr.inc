@@ -2,7 +2,7 @@
 //
 // Included by renderDraw.cpp after native-xpr.inc (local Vulkan recording builds only).
 //
-// ARCH_TABLE_XPR=1: the XPR draws of a shader pair whose programs allow table mode
+// KYTY_TABLE_XPR=1: the XPR draws of a shader pair whose programs allow table mode
 // (ShaderRecompiler::IR::EnterTableMode) need no record. For each draw the renderer evaluates the programs' table
 // plans (IR::TablePlan): the slots their shaders read and the T#/S# words, from guest memory as it is when the draw
 // is translated (as the normal path's SRT evaluation, which the game's command buffers patch between draws); the
@@ -14,12 +14,12 @@
 // The normal path, asked to store (TableStore), compiles the pair's table mode programs and the pipeline of each
 // draw state, and captures the draw state (NativeXprCaptureState).
 //
-// ARCH_TABLE_XPR=2 also continues a run (TableContinue): a draw the observer calls clean (no register but user
+// KYTY_TABLE_XPR=2 also continues a run (TableContinue): a draw the observer calls clean (no register but user
 // data and index state changed) right after a table draw whose emission is the last one in the command buffer
 // has the same pair and draw state, with its pipeline and dynamic state still bound.
 
 // Roles 1.. (the speculation threads': RenderExecutor::Role) of a pair's or a set's per-role values, in a block of its
-// own allocated at a speculation thread's first use (ARCH_SPECULATE=4); role 0 (the GPU thread) keeps its value inline,
+// own allocated at a speculation thread's first use (KYTY_SPECULATE=4); role 0 (the GPU thread) keeps its value inline,
 // so in mode 0 the pair and the set are the base's fields and size, and nothing is allocated. Moved with its owner.
 template <typename T>
 struct TableRoleSide {
@@ -90,7 +90,7 @@ struct RenderExecutor::TableImageSet {
 		TextureCache::ImageDesc desc;
 		vk::AccessFlags2        access = vk::AccessFlagBits2::eShaderRead;
 		bool                    target  = false; // a target of the draw state the set was made under (its access)
-		// A target the shaders sample (ARCH_TABLE_TARGET_READ): the shader access added to the target's (in `access`).
+		// A target the shaders sample (KYTY_TABLE_TARGET_READ): the shader access added to the target's (in `access`).
 		vk::AccessFlags2        target_read {};
 		bool                    storage = false; // the shader writes it: GPU-modified at every use (TableTransit)
 		bool                    whole   = false; // bound both as a texture and as storage: the whole image's state
@@ -125,6 +125,8 @@ struct RenderExecutor::TableImageSet {
 	std::vector<Image>    images;
 	// BufferCache::BdaTableGeneration when the set got the BDA page table: made again once the table grew.
 	uint64_t              bda_generation = 0;
+	// [f1-direct] (24/12) ReglagesVif::g_samplers_gen quand les samplers du set ont ete choisis (aniso / qualite / finesse / rapport).
+	uint64_t              samplers_generation = 0;
 	// Proven current in that frame under those registrations, by role (RenderExecutor::Role: [0] also the frame it was
 	// made or refused in); used in that frame (by any executor).
 	uint64_t validated_frame  = UINT64_MAX; // (role 0's; roles 1..: roles)
@@ -157,7 +159,7 @@ struct RenderExecutor::TableImageSet {
 	// transit_state (null: a dispatch): they stay in place while it does not move (UINT64_MAX: not yet).
 	uint64_t                  transit_epoch = UINT64_MAX;
 	const NativeXprDrawState* transit_state = nullptr;
-	// The sum of its images' serials then (ARCH_TABLE_SERIALS; UINT64_MAX: none), and transit_state's capture then.
+	// The sum of its images' serials then (KYTY_TABLE_SERIALS; UINT64_MAX: none), and transit_state's capture then.
 	uint64_t                  transit_serials  = UINT64_MAX;
 	uint64_t                  transit_capture  = 0;
 	// The images' ids alone, and whether one is a target of the state it was made under: what the serial sums and
@@ -165,14 +167,14 @@ struct RenderExecutor::TableImageSet {
 	std::vector<ImageId>      image_ids;
 	bool                      holds_target = false;
 	// An image bound both as a texture and as storage that the shader writes (the deferred decals' G-buffer): with
-	// ARCH_DRAW_READ_AFTER_WRITE=1 a draw with the set transits it every time (TableTransit), never in place, ordered
+	// KYTY_DRAW_READ_AFTER_WRITE=1 a draw with the set transits it every time (TableTransit), never in place, ordered
 	// after the last draw's write (Image::GetBarriers, issue #315).
 	bool                      read_after_write = false;
 	// The words select another specialization, or an image no set can hold: the draws take the native path
 	// (TableResolveSet tries again after TableImageSet::RetryFrames).
 	bool                  refused = false;
 	static constexpr uint64_t RetryFrames = 300;
-	// ARCH_TABLE_LEARN_PORTABLE=2: a retry that found its program still translating waits for that translation (asked
+	// KYTY_TABLE_LEARN_PORTABLE=2: a retry that found its program still translating waits for that translation (asked
 	// again at every draw until then, it went pending hundreds of times a retry).
 	std::shared_ptr<const std::atomic<bool>> retry_wait;
 	// A dispatch's words that select another specialization of the pair's program whose table form is the same
@@ -240,7 +242,7 @@ struct RenderExecutor::TablePair {
 	// program is translated for it (ShaderVertexInputInfo::start_instance_sgpr).
 	int32_t                                                     start_instance = -1;
 	bool                                                        refused  = false;
-	bool push_fit = false; // ARCH_SPEC_PAIR_PUSH_FIT: its programs the retry's (the reduced pixel form): spec_pair_push_fit_draws_n
+	bool push_fit = false; // KYTY_SPEC_PAIR_PUSH_FIT: its programs the retry's (the reduced pixel form): spec_pair_push_fit_draws_n
 	const char* special = nullptr; // a dispatch's: the normal path's special path that takes it (refused)
 	std::array<const ShaderRecompiler::IR::CompiledShaderInfo*, 2> programs {}; // vertex, pixel (null: inactive)
 	std::array<std::vector<Run>, 2>                             runs;
@@ -327,7 +329,7 @@ struct RenderExecutor::TablePair {
 	uint64_t used_frame = 0;
 	// The version of the view the scout evaluates its draws from (Scout::View, TableScoutPublish; 0: none).
 	uint64_t scout_version = 0;
-	// A dispatch's: the further forms its image sets wait for (ARCH_TABLE_NEEDED_ONLY; the GPU thread's).
+	// A dispatch's: the further forms its image sets wait for (KYTY_TABLE_NEEDED_ONLY; the GPU thread's).
 	TableFurther::Forms further;
 };
 
@@ -343,7 +345,7 @@ struct RenderExecutor::TableXpr {
 	static constexpr size_t   PairsKept       = 2048;
 	uint64_t                  pairs_swept     = 0;
 	// The pairs found last, direct-mapped by key.
-	static constexpr size_t PairCacheEntries = 4096; // (arch_local_table_mru bit 1: else its first 256 only)
+	static constexpr size_t PairCacheEntries = 4096; // (kyty_local_table_mru bit 1: else its first 256 only)
 	std::array<std::pair<uint64_t, Pair*>, PairCacheEntries> pair_cache {};
 	// The pair TableTry found last, by its key (consecutive draws mostly keep their shaders: no hash of the key, ~0.6% of
 	// the render thread at 1-1 standing, nor lookup then).
@@ -373,7 +375,7 @@ struct RenderExecutor::TableXpr {
 	size_t                    last_variant = 0;
 	const NativeXprDrawState* last_state   = nullptr;
 	const TableImageSet*      last_set     = nullptr; // the set the last emission bound
-	// ARCH_TABLE_MEMO: by pair and state key (direct-mapped), what a table draw of them drew with last: the variant's
+	// KYTY_TABLE_MEMO: by pair and state key (direct-mapped), what a table draw of them drew with last: the variant's
 	// index, the draw state and the image set. Entries hold while memo_epoch does not move: every set retirement
 	// (NativeXprRetireSet), state sweep (TableForgetStates), pair sweep and reset moves it.
 	struct Memo {
@@ -388,7 +390,7 @@ struct RenderExecutor::TableXpr {
 	std::array<Memo, MemoEntries> memo {};
 	uint64_t                    memo_epoch  = 1;
 	TableImageSet*              memo_set    = nullptr; // TableSet's first try for the draw being made
-	// ARCH_TABLE_MEMO_VERIFY: memo hits counted (every Nth checked), and whether TableSet checks the memo's set.
+	// KYTY_TABLE_MEMO_VERIFY: memo hits counted (every Nth checked), and whether TableSet checks the memo's set.
 	uint64_t                    memo_verify_count = 0;
 	bool                        memo_verify       = false;
 	[[nodiscard]] Memo& MemoAt(const Pair* pair, uint64_t key) {
@@ -482,16 +484,16 @@ struct RenderExecutor::TableXpr {
 		const Spec::State* chain   = nullptr;
 	} spec_place;
 	std::unique_ptr<SpecRingCopy[]> spec_ring_copies; // (SpecRingCopy above; made at a speculation's first copy)
-	// (ARCH_SPEC_PAIR_DENSE_INDIRECT: per stage, each indirect image's count of them in `indirect`, in plan order: a
+	// (KYTY_SPEC_PAIR_DENSE_INDIRECT: per stage, each indirect image's count of them in `indirect`, in plan order: a
 	// program with several dense roots has their candidates one after another there. Written for a stage with an indirect
 	// image only (TableEvaluate, TableScoutApply), the one TableResolveSet reads it for.)
 	std::array<std::vector<uint32_t>, 2> indirect_counts;
 };
-// ARCH_TABLE_MEMO: a descriptor set left service (NativeXprRetireSet): a memo entry may hold it.
+// KYTY_TABLE_MEMO: a descriptor set left service (NativeXprRetireSet): a memo entry may hold it.
 void RenderExecutor::TableMemoRetired() {
 	if (m_table_xpr) ++m_table_xpr->memo_epoch;
 }
-// ARCH_TABLE_MEMO_VERIFY: a memo hit checked; `differ`: 1 the variant, 2 the draw state, 4 the image set the full path
+// KYTY_TABLE_MEMO_VERIFY: a memo hit checked; `differ`: 1 the variant, 2 the draw state, 4 the image set the full path
 // found were not the memo's.
 static void TableMemoChecked(uint32_t differ, uint64_t vs, uint64_t ps, uint64_t key) {
 	if (differ == 0) return;
@@ -503,7 +505,7 @@ static void TableMemoChecked(uint32_t differ, uint64_t vs, uint64_t ps, uint64_t
 		            static_cast<unsigned long long>(key), (differ & 1u) != 0 ? 1 : 0, (differ & 2u) != 0 ? 1 : 0,
 		            (differ & 4u) != 0 ? 1 : 0);
 }
-// ARCH_WEAVE_DRAW_INDIRECT 2: a draw's argument record held in another buffer or at another offset than the normal
+// KYTY_WEAVE_DRAW_INDIRECT 2: a draw's argument record held in another buffer or at another offset than the normal
 // path's bind finds (weave_indirect_mismatch); the draw goes the normal way. The first 8 printed.
 static void WeaveIndirectMismatch(uint64_t record, const void* held, uint64_t held_offset, const void* fresh,
                                   uint64_t fresh_offset) {
@@ -656,62 +658,61 @@ static std::atomic<uint32_t>                                          g_entry_ov
 // The pairs and dispatches no draw or dispatch looked up for PairKeepFrames leave, their image sets retired. Every
 // pointer to a pair goes too: the lookups' (pair_cache, found_*), the last draw's and dispatch's, the store request,
 // the gather and the prefetch chain (next). Only the catalog's owner, while no speculation translates or has a result
-// unfinished (arch_local_speculations_live; its next translation drops what it held, ForgetStaleCatalog), and only at
+// unfinished (kyty_local_speculations_live; its next translation drops what it held, ForgetStaleCatalog), and only at
 // the start of a table draw or dispatch (no pair is held then).
 void RenderExecutor::TableSweepPairs() {
 	auto* table = m_table_xpr.get();
 	if (table == nullptr || Role() != 0) return;
 	const auto frame = m_context.FrameNumber();
 	if (frame - table->pairs_swept < TableXpr::PairSweepFrames) return;
-	// (Put off while a speculation translates or has a result unfinished: tried at every call until done. Checked again
-	// under the lock: a translation counted after it reads the catalog after the sweep, and sees its epoch.)
-	if (arch_local_speculations_live.load(std::memory_order_seq_cst) != 0) return;
-	// (Mode 4's only: the commits' catalog parts still waiting run first, they may name pairs the sweep frees; then the
-	// entries' orphans.)
-	if (s_settle_pending_n.load(std::memory_order_relaxed) != 0) SettleDrain(true);
-	if (g_entry_orphans_n.load(std::memory_order_relaxed) != 0) TableRetireEntryOrphans();
-	table->pairs_swept = frame;
-	if (table->pairs.size() + table->dispatches.size() <= TableXpr::PairsKept) return;
-	const auto write = CatalogWrite();
-	if (arch_local_speculations_live.load(std::memory_order_seq_cst) != 0) {
-		table->pairs_swept = frame - TableXpr::PairSweepFrames;
-		return;
-	}
-	const Weave::Hold hold; // (the pairs a weave worker finds pairs in)
-	const size_t before = table->pairs.size() + table->dispatches.size();
-	for (auto* pairs: {&table->pairs, &table->dispatches})
-		std::erase_if(*pairs, [&](auto& item) {
-			auto& pair = item.second;
-			// (A translation or compile it waits for keeps it.)
-			if (pair.used_frame + TableXpr::PairKeepFrames >= frame || pair.waiting) return false;
-			// (ARCH_SCOUT: its view retired too, as TableReset does: else it stays in the directory, its slot lost to others.)
-			if (pair.scout_version != 0) Scout::Retire(TableScoutHash(pair), pair.scout_version);
-			for (auto& [words, set]: pair.sets) {
-				if (Weave::Active()) Weave::NoteFreed(set.get());
-				NativeXprRetireSet(set->pool, set->set);
-			}
-			if (Weave::Active()) Weave::NoteFreed(&pair);
-			return true;
-		});
-	const size_t after = table->pairs.size() + table->dispatches.size();
-	if (after == before) return;
-	++table->memo_epoch;
-	table->pair_cache         = {};
-	table->found_key          = {};
-	table->found_pair         = nullptr;
-	table->found_dispatch_key = {};
-	table->found_dispatch     = nullptr;
-	table->previous_dispatch  = nullptr;
-	table->store              = nullptr;
-	table->gathered           = nullptr;
-	table->last_pair          = nullptr;
-	table->last_state         = nullptr;
-	table->last_set           = nullptr;
-	++table->epoch;
-	for (auto* pairs: {&table->pairs, &table->dispatches})
-		for (auto& [key, pair]: *pairs) pair.next = nullptr;
-	if (SlowLog::HitchThreshold() > 0.0)
-		std::printf("[tsc %llu] table pairs %zu -> %zu\n", static_cast<unsigned long long>(__rdtsc()), before, after);
+	// [Archstone vitesse] Chemin froid isole (noinline) pour eviter ___chkstk_ms sur les ~10 800 appels/image.
+	[&]() __attribute__((noinline)) {
+		if (kyty_local_speculations_live.load(std::memory_order_seq_cst) != 0) return;
+		if (s_settle_pending_n.load(std::memory_order_relaxed) != 0) SettleDrain(true);
+		if (g_entry_orphans_n.load(std::memory_order_relaxed) != 0) TableRetireEntryOrphans();
+		table->pairs_swept = frame;
+		if (table->pairs.size() + table->dispatches.size() <= TableXpr::PairsKept) return;
+		const auto write = CatalogWrite();
+		if (kyty_local_speculations_live.load(std::memory_order_seq_cst) != 0) {
+			table->pairs_swept = frame - TableXpr::PairSweepFrames;
+			return;
+		}
+		const Weave::Hold hold; // (the pairs a weave worker finds pairs in)
+		const size_t before = table->pairs.size() + table->dispatches.size();
+		for (auto* pairs: {&table->pairs, &table->dispatches})
+			std::erase_if(*pairs, [&](auto& item) {
+				auto& pair = item.second;
+				// (A translation or compile it waits for keeps it.)
+				if (pair.used_frame + TableXpr::PairKeepFrames >= frame || pair.waiting) return false;
+				// (KYTY_SCOUT: its view retired too, as TableReset does: else it stays in the directory, its slot lost to others.)
+				if (pair.scout_version != 0) Scout::Retire(TableScoutHash(pair), pair.scout_version);
+				for (auto& [words, set]: pair.sets) {
+					if (Weave::Active()) Weave::NoteFreed(set.get());
+					NativeXprRetireSet(set->pool, set->set);
+				}
+				if (Weave::Active()) Weave::NoteFreed(&pair);
+				return true;
+			});
+		const size_t after = table->pairs.size() + table->dispatches.size();
+		if (after == before) return;
+		++table->memo_epoch;
+		table->pair_cache         = {};
+		table->found_key          = {};
+		table->found_pair         = nullptr;
+		table->found_dispatch_key = {};
+		table->found_dispatch     = nullptr;
+		table->previous_dispatch  = nullptr;
+		table->store              = nullptr;
+		table->gathered           = nullptr;
+		table->last_pair          = nullptr;
+		table->last_state         = nullptr;
+		table->last_set           = nullptr;
+		++table->epoch;
+		for (auto* pairs: {&table->pairs, &table->dispatches})
+			for (auto& [key, pair]: *pairs) pair.next = nullptr;
+		if (SlowLog::HitchThreshold() > 0.0)
+			std::printf("[tsc %llu] table pairs %zu -> %zu\n", static_cast<unsigned long long>(__rdtsc()), before, after);
+	}();
 }
 
 RenderExecutor::TableXpr& RenderExecutor::OwnTable() {
@@ -831,7 +832,7 @@ static thread_local RenderExecutor::TableEntryHolder* t_entry_parked = nullptr;
 // (TableEntryResolveParked, the GPU thread, before the segment is spliced; nothing reads a passive producer's chunk before
 // its splice, and a discard runs nothing of it), as the relocatable buffer references' cells are (TableReloc). Its replay
 // ends the draws' replays' reuse of the pipeline they bound last (LocalDrawRecording keeps it): a bind they do not see.
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 namespace TableParked {
 struct Packet {
 	VkCommandBuffer command  = VK_NULL_HANDLE;
@@ -851,7 +852,7 @@ static void Replay(std::span<const LocalVulkanRecording::Segment> segments, cons
 #endif
 // Whether this thread records packets whose cells its commit writes (a passive producer's: a speculation worker's segment).
 static bool TableCellsRecordable() {
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	return LocalVulkanRecording::Passive();
 #else
 	return false;
@@ -859,7 +860,7 @@ static bool TableCellsRecordable() {
 }
 // The parked entry's bind recorded with a cell, noted with the segment recording it (false: not recorded, the draw refused).
 static bool TableParkedBind(vk::CommandBuffer vk_buffer, RenderExecutor::TableEntryHolder& h) {
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	if (!LocalVulkanRecording::Passive()) return false;
 	const TableParked::Packet           packet {static_cast<VkCommandBuffer>(vk_buffer), 0};
 	const LocalVulkanRecording::Segment segment {&packet, sizeof(packet)};
@@ -880,7 +881,7 @@ static bool TableParkedBind(vk::CommandBuffer vk_buffer, RenderExecutor::TableEn
 static thread_local bool t_store_derived = false;
 // (Mode 4) A speculation's draw that lacks its table entry makes it itself (TableWorkerEntry).
 [[nodiscard]] static bool WorkerEntryOn() {
-	return arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	return kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 }
 // catalog_writer_first: before a worker's table try takes the catalog shared, it waits while the owner waits to write
 // (pause, then yield), unless this thread holds the catalog shared already.
@@ -961,7 +962,7 @@ RenderExecutor::TableResult RenderExecutor::TableTry(CommandBuffer& buffer, std:
 			return Spec::Refuse("table store"), TableResult::Native;
 		}
 		// (A frame's draws use ~600 pairs at 1-1: 256 entries missed often, each a cold map bucket and node.)
-		const auto entries = (arch_local_table_mru.load(std::memory_order_relaxed) & 1u) != 0 ? TableXpr::PairCacheEntries : 256;
+		const auto entries = (kyty_local_table_mru.load(std::memory_order_relaxed) & 1u) != 0 ? TableXpr::PairCacheEntries : 256;
 		auto&      cached  = table.pair_cache[pair_hash & (entries - 1)];
 		known        = own != nullptr && cached.first == pair_hash ? cached.second : nullptr;
 		if (known == nullptr) {
@@ -1034,7 +1035,7 @@ RenderExecutor::TableResult RenderExecutor::TableTry(CommandBuffer& buffer, std:
 		}
 	}
 	if (pair.refused) return Spec::Refuse(Spec::TablePairRefusedText), TableResult::Native;
-	// ARCH_FRAMEGEN: the frame's first G-buffer draw goes the normal way (or a native record's), whose hook reads the
+	// KYTY_FRAMEGEN: the frame's first G-buffer draw goes the normal way (or a native record's), whose hook reads the
 	// camera from its constants. A speculation's thread cannot see whether its frame has the camera yet: it leaves the
 	// first G-buffer draw of its speculation to the GPU thread (a hole, the normal way there while the frame has no
 	// camera) and draws the others the table way. The frame's first G-buffer draw is the first of the speculation that
@@ -1045,7 +1046,7 @@ RenderExecutor::TableResult RenderExecutor::TableTry(CommandBuffer& buffer, std:
 	    FrameGen::IsGbufferVertexShader(pair.programs[0]->shader_hash) &&
 	    (!P::worker && (Role() == 0 ? FrameGen::WantsCamera() : Spec::LeaveCameraDraw())))
 		return Spec::Refuse("table: frame generation camera"), TableResult::Native;
-	// A store at most once a frame per pair and draw state, within the frame's budget (arch_local_table_store_budget):
+	// A store at most once a frame per pair and draw state, within the frame's budget (kyty_local_table_store_budget):
 	// while its programs and pipeline compile, the pair's draws take the normal path (Deferred). (Once a frame per pair
 	// kept its other states' draws on the native path, storing native records, until a later frame.) Those draws
 	// stored native records too, which the table variant replaced a frame or two later: 100-230 a slow frame walking
@@ -1065,7 +1066,7 @@ RenderExecutor::TableResult RenderExecutor::TableTry(CommandBuffer& buffer, std:
 		if (pair.store_frame == frame && pair.store_state == cache.state_key)
 			return LiveCounters::Add(LiveCounters::TableStoreDeferred), TableResult::Deferred;
 		// (Past the budget, the others draw from native records meanwhile.)
-		if (const auto budget = arch_local_table_store_budget.load(std::memory_order_relaxed);
+		if (const auto budget = kyty_local_table_store_budget.load(std::memory_order_relaxed);
 		    budget != 0 && table.store_requests >= budget)
 			return LiveCounters::Add(LiveCounters::TableStoreDeferred), TableResult::Native;
 		++table.store_requests;
@@ -1075,14 +1076,14 @@ RenderExecutor::TableResult RenderExecutor::TableTry(CommandBuffer& buffer, std:
 		table.store_state = cache.state_key;
 		return TableResult::Store;
 	};
-	// ARCH_TABLE_MEMO: what this pair and state key drew with last (the main executor's), its variant still that key's.
+	// KYTY_TABLE_MEMO: what this pair and state key drew with last (the main executor's), its variant still that key's.
 	const bool memo = !P::worker && Role() == 0 && TableMemoOn();
 	if (memo) {
 		auto& entry = table.MemoAt(&pair, cache.state_key);
 		if (entry.pair == &pair && entry.key == cache.state_key && entry.epoch == table.memo_epoch &&
 		    entry.variant < pair.variants.size() && pair.programs[0] != nullptr) {
 			auto& memo_variant = pair.variants[entry.variant];
-			// ARCH_TABLE_MEMO_VERIFY: every Nth hit, what the full path below finds (the variant by its hint or the
+			// KYTY_TABLE_MEMO_VERIFY: every Nth hit, what the full path below finds (the variant by its hint or the
 			// find, the draw state by the cache or the states' find; read only) against the entry's. A difference
 			// drops the entry and the draw takes the full path.
 			bool verify = false, differs = false;
@@ -1090,7 +1091,7 @@ RenderExecutor::TableResult RenderExecutor::TableTry(CommandBuffer& buffer, std:
 			    every > 0 && memo_variant.state == cache.state_key && memo_variant.pipeline != nullptr &&
 			    !memo_variant.refused && ++table.memo_verify_count % static_cast<uint64_t>(every) == 0) {
 				verify           = true;
-				const bool hinted = (arch_local_table_mru.load(std::memory_order_relaxed) & 2u) != 0 &&
+				const bool hinted = (kyty_local_table_mru.load(std::memory_order_relaxed) & 2u) != 0 &&
 				                    pair.variant_hint < pair.variants.size() &&
 				                    pair.variants[pair.variant_hint].state == cache.state_key;
 				const auto full_variant =
@@ -1136,7 +1137,7 @@ RenderExecutor::TableResult RenderExecutor::TableTry(CommandBuffer& buffer, std:
 	// (The variant found last first: a pair's variants are a cold line each, its draws mostly keep their state. A weave
 	// worker finds it: the hint is the GPU thread's, rewritten at every draw.)
 	if constexpr (P::worker) WeaveMiss(Weave::Miss::Variant);
-	const bool hint    = !P::worker && (arch_local_table_mru.load(std::memory_order_relaxed) & 2u) != 0 &&
+	const bool hint    = !P::worker && (kyty_local_table_mru.load(std::memory_order_relaxed) & 2u) != 0 &&
 	                  pair.variant_hint < pair.variants.size() && pair.variants[pair.variant_hint].state == keys.state_key;
 	const auto variant = hint ? pair.variants.begin() + pair.variant_hint
 	                          : std::ranges::find(pair.variants, keys.state_key, &TableXpr::Variant::state);
@@ -1196,7 +1197,7 @@ bool RenderExecutor::TableContinue(CommandBuffer& buffer, std::span<const uint64
 template <typename P>
 bool RenderExecutor::TableContinue(CommandBuffer& buffer, std::span<const uint64_t> commands, uint64_t index_base,
                                    uint64_t index_bytes, vk::IndexType index_type, const NativeXprDirectDraw* direct) {
-	if (arch_local_table_xpr_mode.load(std::memory_order_relaxed) < 2 || !m_table_xpr || !m_native_xpr) return false;
+	if (kyty_local_table_xpr_mode.load(std::memory_order_relaxed) < 2 || !m_table_xpr || !m_native_xpr) return false;
 	std::shared_lock<verrous::shared_mutex> catalog_read;
 	if (Role() != 0) CatalogGate(Catalog().m_catalog_writer_waiting, CatalogWriterFirst()), catalog_read = CatalogRead();
 	const CatalogReadScope catalog_read_scope(&catalog_read); // (spec_worker_sets)
@@ -1230,7 +1231,7 @@ bool RenderExecutor::TableContinue(CommandBuffer& buffer, std::span<const uint64
 // specializations), and its images and samplers as the normal path resolves and acquires them (PrepareBindingsInto,
 // RebindImages), in a descriptor set with the page table and the fault buffer. Refused for another specialization,
 // or when an image cannot be held in a set (a target the shader cannot read, or writes as storage).
-// ARCH_TABLE_LEARN_PORTABLE (live table_learn_portable; mode 4: 2, else 0): 1, a set refused for another
+// KYTY_TABLE_LEARN_PORTABLE (live table_learn_portable; mode 4: 2, else 0): 1, a set refused for another
 // specialization that only a buffer's V# format makes (one pair's draws with an 8 and an 8_8_8_8 vertex stream) learns
 // that buffer as portable instead; 2, also a retry still pending waits for its translation.
 static int64_t TableLearnPortable() {
@@ -1238,19 +1239,19 @@ static int64_t TableLearnPortable() {
 	return Spec::On() ? value.load(std::memory_order_relaxed) : 0;
 }
 
-// spec_worker_sets and spec_worker_images (under ARCH_SPECULATE=4 only, the mode whose descriptor pools a worker may
+// spec_worker_sets and spec_worker_images (under KYTY_SPECULATE=4 only, the mode whose descriptor pools a worker may
 // share): a speculation's thread builds an image set
 // itself (TableResolveSet) when every image is resident, current and already acquired for sampling (the texture cache
 // read only: TextureCache::ReadOnlyScope); the set is its own (Spec::State::proposed_sets) until a segment from the one
 // that made it on is committed, when the owner publishes it into the catalog (or keeps it aside: never freed, a recorded
 // draw may hold it). Anything else is refused as before ('table image set').
 [[nodiscard]] static bool WorkerImagesOn() {
-	return arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	return kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 }
 
 static int64_t WorkerSets() {
 	if (!Spec::On()) return 0;
-	return arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 ? 1 : 0;
+	return kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 ? 1 : 0;
 }
 static thread_local bool t_table_revalidating = false; // (spec_worker_revalidate: TableResolveSet's caller)
 static void TableKeepAside(std::shared_ptr<void> holder) {
@@ -1259,7 +1260,7 @@ static void TableKeepAside(std::shared_ptr<void> holder) {
 	std::scoped_lock                           lock(mutex);
 	kept.push_back(std::move(holder));
 }
-// spec_aside_release (under ARCH_SPECULATE=4; otherwise kept for good as above): a set kept
+// spec_aside_release (under KYTY_SPECULATE=4; otherwise kept for good as above): a set kept
 // aside is released instead. When it goes aside, the roles' pointers to it are dropped under the catalog's write (as an
 // unpublished pending set's are: no later lookup finds it). At a commit two frames after it went aside (every speculation
 // that could still bind it is done), the GPU thread retires its descriptor set as the owner retires one
@@ -1267,7 +1268,7 @@ static void TableKeepAside(std::shared_ptr<void> holder) {
 // current tick; a speculation that bound it and commits later stops, "a hole retired a set"), and the set itself is
 // destroyed once the translations in flight then have passed (Spec::PacketsPassed).
 [[nodiscard]] static bool TableAsideReleaseOn() {
-	return arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	return kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 }
 struct TableAsideQueue {
 	struct Queued {
@@ -1352,13 +1353,13 @@ bool RenderExecutor::TableCompletePendingImages(TableImageSet& set) {
 		dep.range  = range;
 		dep.desc   = desc;
 		set.image_ids.push_back(id);
-		// (Its view's metadata noted as the owner's build notes a dep's, ARCH_TABLE_SERIALS.)
+		// (Its view's metadata noted as the owner's build notes a dep's, KYTY_TABLE_SERIALS.)
 		if (pending.metadata) textures.NoteMetaUse(desc.info.metadata.range.address, id.index);
 		++done;
 	}
 	if (!writes.empty())
 		m_context.GetGraphics().device.updateDescriptorSets(static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 		                                                    , LocalVulkanRecording::DirectDispatch()
 #endif
 		);
@@ -1394,7 +1395,7 @@ static bool TableFormHeld(TableFurther::Form& form, uint32_t frame) {
 
 // The table program of a dispatch's image set (TableResolveSet; `words`, the set's key). One in memory as it is. A further
 // form that is not is asked for when TableFurther says so; `held` until then and while it is made: no set this time, and
-// the dispatch takes the normal path. ARCH_TABLE_NEEDED_ONLY off, or a speculation's (it reads its owner's pair only): the
+// the dispatch takes the normal path. KYTY_TABLE_NEEDED_ONLY off, or a speculation's (it reads its owner's pair only): the
 // plain lookup. Only a form of other images than the pair's own is held by its words: they
 // name the images alone, so one that differs by its buffers shares them with the pair's own dispatches (asked for as before).
 ShaderProgram RenderExecutor::TableDispatchForm(CommandBuffer& buffer, TablePair& pair, ShaderComputeInputInfo& info, uint32_t portable,
@@ -1620,6 +1621,7 @@ RenderExecutor::TableImageSet* RenderExecutor::TableResolveSet(CommandBuffer& bu
 			// the set's, and each image the one it was built with.)
 			spec->proposed_sets.back().check = [owner, raw] {
 				if (raw->bda_generation != BufferCache::BdaTableGeneration()) return false;
+				if (raw->samplers_generation != ReglagesVif::g_samplers_gen.load(std::memory_order_relaxed)) return false;
 				auto& textures = owner->m_context.GetTextureCache();
 				for (const auto& dep: raw->images) {
 					const auto* image = textures.m_slot_images.try_get(dep.id);
@@ -1628,7 +1630,7 @@ RenderExecutor::TableImageSet* RenderExecutor::TableResolveSet(CommandBuffer& bu
 				// (Mode 4: each storage image still one the owner's FindTexture would change nothing on here, before the
 				// replay that binds the set (else the segment stops: the normal path refreshes or marks it); then the GPU
 				// write that FindTexture notes (CommitGpuWrite), as the owner's build of the set would have. A colour target
-				// bound as storage too is a target dep with the shader write in target_read (ARCH_TABLE_TARGET_READ): one as
+				// bound as storage too is a target dep with the shader write in target_read (KYTY_TABLE_TARGET_READ): one as
 				// well.)
 				if (raw->worker_storage) {
 					const auto written = [](const TableImageSet::Image& dep) {
@@ -1717,7 +1719,7 @@ RenderExecutor::TableImageSet* RenderExecutor::TableResolveSet(CommandBuffer& bu
 		const auto* portable = held ? &held->portable : &pair.portable;
 		const auto  since    = spec != nullptr && CatalogTable() != nullptr ? CatalogTable()->epoch : 0;
 		const bool  unlocked = spec != nullptr && t_catalog_read != nullptr && t_catalog_read->owns_lock();
-		const bool     outside      = unlocked && arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+		const bool     outside      = unlocked && kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 		const bool     fetch_held   = outside && variant->fetch_embedded;
 		const uint64_t capture_held = outside && draw_state != nullptr ? draw_state->capture_id : 0;
 		if (outside) t_catalog_read->unlock();
@@ -1782,7 +1784,7 @@ RenderExecutor::TableImageSet* RenderExecutor::TableResolveSet(CommandBuffer& bu
 					return nullptr; // (no set this draw: the next one compiles the pair again)
 				}
 			}
-			// (ARCH_SPEC_PAIR_DENSE_INDIRECT: counted for a pair with a dense root: its candidates' shapes another program's.)
+			// (KYTY_SPEC_PAIR_DENSE_INDIRECT: counted for a pair with a dense root: its candidates' shapes another program's.)
 			if (!pair.programs[0]->table_plan.indirect.empty() ||
 			    (stages == 2 && !pair.programs[1]->table_plan.indirect.empty()))
 				LiveCounters::Add(LiveCounters::SpecPairDenseShapeRefused);
@@ -1803,9 +1805,9 @@ RenderExecutor::TableImageSet* RenderExecutor::TableResolveSet(CommandBuffer& bu
 		const bool unlocked  = spec != nullptr && t_catalog_read != nullptr && t_catalog_read->owns_lock();
 		// (Mode 4: the lock dropped around the lookup, as above. A dispatch's pair changes in place only its portable
 		// masks; its compute input, programs and pipeline with a TableReset, which moves the epoch.)
-		const bool outside   = unlocked && arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+		const bool outside   = unlocked && kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 		if (outside) t_catalog_read->unlock();
-		bool       held      = false; // (ARCH_TABLE_NEEDED_ONLY)
+		bool       held      = false; // (KYTY_TABLE_NEEDED_ONLY)
 		const auto handle    = TableDispatchForm(buffer, pair, compute_info, *portable0, words, held);
 		if (outside) relock();
 		PipelineCache::t_no_fault_reads = false;
@@ -1891,7 +1893,7 @@ RenderExecutor::TableImageSet* RenderExecutor::TableResolveSet(CommandBuffer& bu
 			}
 		}
 	} else {
-		// ARCH_SPEC_PAIR_DENSE_INDIRECT: a vertex or pixel program's dense indirect image (a draw's), as the dispatch's
+		// KYTY_SPEC_PAIR_DENSE_INDIRECT: a vertex or pixel program's dense indirect image (a draw's), as the dispatch's
 		// above, per stage: its root's elements in the order of the candidates the set's key holds (TableEvaluate's: key
 		// 0's first, the rest by their words), each found among the stage's own (the normal path's materialization,
 		// MaterializeDenseIndirectImage: each distinct T# in the order of the first key that names it), past them the
@@ -1965,11 +1967,11 @@ RenderExecutor::TableImageSet* RenderExecutor::TableResolveSet(CommandBuffer& bu
 			}
 			// (A sampled aspect the attachment writes is not shader-readable: the target's access then lacks it. A
 			// linear image the shader writes is enrolled for readback at every acquisition: TrackImageDownload.)
-			// ARCH_TABLE_TARGET_READ: a target sampled in a layout that lets the shader read what it samples (the checks of
+			// KYTY_TABLE_TARGET_READ: a target sampled in a layout that lets the shader read what it samples (the checks of
 			// the normal path's CommitBindings) is held with the shader access added, as that path transits it.
 			const bool target_read = [&] {
 				if (target == nullptr || (target->access & vk::AccessFlagBits2::eShaderRead) ||
-				    arch_local_table_target_read.load(std::memory_order_relaxed) == 0)
+				    kyty_local_table_target_read.load(std::memory_order_relaxed) == 0)
 					return false;
 				const auto layout = target->layout;
 				// (A colour target bound as storage too, in General: the deferred decals' G-buffer, as CommitBindings.)
@@ -2030,7 +2032,8 @@ RenderExecutor::TableImageSet* RenderExecutor::TableResolveSet(CommandBuffer& bu
 	std::vector<vk::DescriptorImageInfo>  image_infos;
 	using Kind = ShaderRecompiler::IR::DescriptorBindingKind;
 	const auto fixed = [](const Buffer* value) -> vk::DescriptorBufferInfo { return {value->Handle(), 0, value->Size()}; };
-	set->bda_generation = BufferCache::BdaTableGeneration(); // (read before the table: BufferCache::GrowBdaTable)
+	set->bda_generation      = BufferCache::BdaTableGeneration(); // (read before the table: BufferCache::GrowBdaTable)
+	set->samplers_generation = ReglagesVif::g_samplers_gen.load(std::memory_order_relaxed);
 	for (uint32_t st = 0; st < stages; ++st) {
 		const auto& program = set->program != nullptr ? *set->program : *pair.programs[st];
 		std::vector<uint32_t> occurrences(prepared[st].images.size(), 0);
@@ -2079,7 +2082,7 @@ RenderExecutor::TableImageSet* RenderExecutor::TableResolveSet(CommandBuffer& bu
 				set->image_ids.push_back(dep.id);
 				set->holds_target |= dep.target;
 				set->read_after_write |= dep.whole && dep.storage;
-				// (Its view's metadata, which may not be the image's own: ARCH_TABLE_SERIALS.)
+				// (Its view's metadata, which may not be the image's own: KYTY_TABLE_SERIALS.)
 				if (dep.desc.info.metadata.kind != ImageMetadataKind::None) {
 					if (spec != nullptr) return worker_refuse("worker set: metadata view");
 					m_context.GetTextureCache().NoteMetaUse(dep.desc.info.metadata.range.address, dep.id.index);
@@ -2103,7 +2106,7 @@ RenderExecutor::TableImageSet* RenderExecutor::TableResolveSet(CommandBuffer& bu
 	// command names the set: a new one, or one retired at a tick completed since.
 	if (!writes.empty())
 		m_context.GetGraphics().device.updateDescriptorSets(static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 		                                                    , LocalVulkanRecording::DirectDispatch()
 #endif
 		);
@@ -2129,7 +2132,7 @@ static bool TableRefreshPending(const Image& image, const TextureCache::ImageDes
 // entry: the entry was kept, its barrier recorded in Before, and the image could be erased before that command buffer
 // ran. The normal path never makes one: a set's unregistered image fails TableValidateSet's proof first.
 static void TableEarlyEntry(Image& image) {
-	if (::arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 && Spec::SetCpuDirtyStopOn() && image.registered)
+	if (::kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 && Spec::SetCpuDirtyStopOn() && image.registered)
 		(void)image.SpeculativeEntry();
 }
 
@@ -2137,7 +2140,7 @@ static void TableEarlyEntry(Image& image) {
 // once a frame, and again when registrations moved. The main executor checks a use it proved again only when its
 // image's validity moved or a registration stamped the view's pages since (1-1: ~1500 sets a frame, ~0.5 ms, nearly
 // none changed; the registrations, every frame, one depth surface's memory taken as a color target and back), and
-// every use in full once in TouchTicks flips or frames, which touches it (ARCH_TABLE_SET_PROOFS: 0 checks all of
+// every use in full once in TouchTicks flips or frames, which touches it (KYTY_TABLE_SET_PROOFS: 0 checks all of
 // them in full, 2 does and counts the uses a proof held for that did not pass).
 // (A use is held by its proof while its image's validity is the one proven and, when registrations moved, none stamped
 // the view's pages since the proof: `registered`, the texture cache's answer for the view, asked only then.)
@@ -2150,6 +2153,7 @@ bool RenderExecutor::TableValidateSet(TableImageSet& set) {
 	const auto frame      = m_context.FrameNumber();
 	const auto resolution = textures.ResolutionEpoch();
 	if (set.bda_generation != BufferCache::BdaTableGeneration()) return false; // (the page table grew since)
+	if (set.samplers_generation != ReglagesVif::g_samplers_gen.load(std::memory_order_relaxed)) return false; // [f1-direct] aniso/qualite/finesse change
 	// (A worker's proof is never older than role 0's latest: the registrations since role 0's are what can have moved
 	// the views; its own stays where its last pass left it otherwise, and a registration after it failed it for good.)
 	if (Role() != 0) {
@@ -2158,7 +2162,7 @@ bool RenderExecutor::TableValidateSet(TableImageSet& set) {
 	}
 	if (set.ValidatedFrame(Role()) == frame && set.ResolutionEpoch(Role()) == resolution) return true;
 	LiveCensus::Scope census(LiveCensus::DrawPhase, 0x7ab1e, 7);
-	const auto mode  = arch_local_table_set_proofs.load(std::memory_order_relaxed);
+	const auto mode  = kyty_local_table_set_proofs.load(std::memory_order_relaxed);
 	const bool own   = Role() == 0 && Spec::Current() == nullptr && mode != 0;
 	const bool full  = !own || textures.GcTick() >= set.touched_tick + TableImageSet::TouchTicks ||
 	                  textures.CurrentFrame() >= set.touched_frame + TableImageSet::TouchTicks ||
@@ -2234,7 +2238,7 @@ bool RenderExecutor::TableValidateSet(TableImageSet& set) {
 		// own-backing proof; role 0's own validation proves it by the lookup below, any other by IsOverlapImageCurrent: the
 		// candidates unchanged since this role's last proof, the pick the same.)
 		if (!current && !own && (texture || dep.desc.type == TextureCache::BindingType::Storage) &&
-		    arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 &&
+		    kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 &&
 		    textures.IsOverlapImageCurrent(dep.id, dep.desc, set.ResolutionEpoch(Role())))
 			current = true;
 		if (!current && own && (texture || dep.desc.type == TextureCache::BindingType::Storage) &&
@@ -2284,7 +2288,7 @@ bool RenderExecutor::TableValidateSet(TableImageSet& set) {
 }
 
 // TableValidateSet's first answer, or the one it reaches having changed nothing but the stamps it writes after the
-// checks: every use held by its proof (ARCH_TABLE_SET_PROOFS=1, the full check not due). Images are registered,
+// checks: every use held by its proof (KYTY_TABLE_SET_PROOFS=1, the full check not due). Images are registered,
 // unregistered and their slots erased on the GPU thread, a slot only when no weave worker may be in a draw that saw it
 // (Weave::HoldsSlot; a worker asks nothing of a retiring one, Weave::ImageRetiring); an image's validity is atomic. The
 // set's proof stamps are the GPU thread's, read as hints. The registration log is not read here (the GPU thread appends
@@ -2298,7 +2302,7 @@ bool RenderExecutor::TableSetProven(const TableImageSet& set) const {
 	const auto validated = std::atomic_ref<uint64_t>(stamps.validated_frame).load(std::memory_order_relaxed);
 	const auto proven    = std::atomic_ref<uint64_t>(stamps.resolution_epoch).load(std::memory_order_relaxed);
 	if (validated == frame && proven == resolution) return true;
-	if (arch_local_table_set_proofs.load(std::memory_order_relaxed) != 1 ||
+	if (kyty_local_table_set_proofs.load(std::memory_order_relaxed) != 1 ||
 	    textures.GcTick() >= set.touched_tick + TableImageSet::TouchTicks ||
 	    textures.CurrentFrame() >= set.touched_frame + TableImageSet::TouchTicks)
 		return false;
@@ -2326,7 +2330,7 @@ static uint32_t TableCodeWord(const ShaderRecompiler::IR::TablePlan::Operand& op
 	                                                                                    : static_cast<uint32_t>(address >> 32u);
 }
 
-// ARCH_SPEC_PAIR_DENSE_INDIRECT (live spec_pair_dense_indirect, default 0; ARCH_SPECULATE=4 only; the pipeline cache
+// KYTY_SPEC_PAIR_DENSE_INDIRECT (live spec_pair_dense_indirect, default 0; KYTY_SPECULATE=4 only; the pipeline cache
 // sets CompileOptions::table_dense_indirect from it): a vertex or pixel table program's dense indirect image (T#s at heap +
 // table_offset + key * 32, the key below key_bound: IR::EnterTableMode) enumerated as resource materialization does
 // (IR::EnumerateDense: MaterializeDenseIndirectImage, the normal path's function, over the heap address the block's slots
@@ -2344,8 +2348,8 @@ static uint32_t TableCodeWord(const ShaderRecompiler::IR::TablePlan::Operand& op
                                                   const ShaderRecompiler::IR::SrtRuntime&    runtime,
                                                   ShaderRecompiler::IR::AddressProbeCandidates& found) {
 	using Plan = ShaderRecompiler::IR::TablePlan;
-	// (ARCH_TABLE_INDIRECT=0 keeps indirect images off the table path: dispatches are declined for one, these draws too.)
-	if (arch_local_table_indirect_mode.load(std::memory_order_relaxed) == 0)
+	// (KYTY_TABLE_INDIRECT=0 keeps indirect images off the table path: dispatches are declined for one, these draws too.)
+	if (kyty_local_table_indirect_mode.load(std::memory_order_relaxed) == 0)
 		return LiveCounters::Add(LiveCounters::SpecPairDenseRefusedIndirectOff), false;
 	if (!ShaderRecompiler::IR::EnumerateDense(entry.probe, root, heap, runtime, found))
 		return LiveCounters::Add(LiveCounters::SpecPairDenseUnreadable), false;
@@ -2362,14 +2366,14 @@ static uint32_t TableCodeWord(const ShaderRecompiler::IR::TablePlan::Operand& op
 	LiveCounters::Add(LiveCounters::SpecPairDenseTaken);
 	return true;
 }
-// ARCH_SPEC_PAIR_DENSE_INDIRECT: a dense candidate's words without the LOD statistics fields (NativeXprLodStatsMask), the
+// KYTY_SPEC_PAIR_DENSE_INDIRECT: a dense candidate's words without the LOD statistics fields (NativeXprLodStatsMask), the
 // form its order and the set's key take.
 static std::array<uint32_t, 8> TableDenseLodMasked(const ShaderRecompiler::IR::DescriptorValue& candidate) {
 	std::array<uint32_t, 8> masked;
 	for (uint32_t w = 0; w < 8; ++w) masked[w] = candidate.dwords[w] & ~NativeXprLodStatsMask[w];
 	return masked;
 }
-// ARCH_SPEC_PAIR_DENSE_INDIRECT: a pixel program's indirect elements' LOD statistics words. TableEvaluate pushes 0 for
+// KYTY_SPEC_PAIR_DENSE_INDIRECT: a pixel program's indirect elements' LOD statistics words. TableEvaluate pushes 0 for
 // them (their plan descriptors have no words); element j (the root's indirect_resources[j]) takes candidates[j]'s, the T#
 // the set binds there (TableResolveSet's order), as RebindBuffers gives a normal path element its own T#'s. The stage's
 // words are the last `pushed` of `lod_stats`, by image; elements past the candidates (null images) keep 0. (`candidates`:
@@ -2392,7 +2396,7 @@ static std::array<uint32_t, 8> TableDenseLodMasked(const ShaderRecompiler::IR::D
 		                                                     : 0u;
 	}
 }
-// ARCH_SPEC_PAIR_DENSE_INDIRECT: a pixel program whose LOD statistics words are in its block (lod_stats_in_block, a
+// KYTY_SPEC_PAIR_DENSE_INDIRECT: a pixel program whose LOD statistics words are in its block (lod_stats_in_block, a
 // program with a dense root): the stage's words (the last `words` of `lod_stats`, by image) copied to
 // TablePlan::LodStatsBlockDword, where the shader reads them (TableDraw pushes none for it).
 [[gnu::noinline]] static void TableDenseLodToBlock(const ShaderRecompiler::IR::TablePlan& plan,
@@ -2529,7 +2533,7 @@ bool RenderExecutor::TableEvaluate(TablePair& pair, std::array<std::span<const u
 		using Plan = ShaderRecompiler::IR::TablePlan;
 		for (const auto& entry: program.table_plan.indirect) {
 			auto& found = table.probe;
-			// (ARCH_SPEC_PAIR_DENSE_INDIRECT: a vertex or pixel program's dense table, key_bound set (EnterTableMode takes
+			// (KYTY_SPEC_PAIR_DENSE_INDIRECT: a vertex or pixel program's dense table, key_bound set (EnterTableMode takes
 			// no other form with one): TableEnumerateDense. The rest is the address probe's: the order, the mapping by
 			// key, the words in the set's key.)
 			if (entry.probe.key_bound != 0
@@ -2545,7 +2549,7 @@ bool RenderExecutor::TableEvaluate(TablePair& pair, std::array<std::span<const u
 				return false;
 			std::array<uint32_t, Plan::IndirectCapacity> order {}, position {};
 			for (uint32_t j = 0; j < count; ++j) order[j] = j;
-			// (ARCH_SPEC_PAIR_DENSE_INDIRECT: a dense table's candidates ordered, and keyed below, by their words without the
+			// (KYTY_SPEC_PAIR_DENSE_INDIRECT: a dense table's candidates ordered, and keyed below, by their words without the
 			// LOD statistics fields, as plain images are keyed: the game reassigns the counters every frame, which never
 			// change an image's resolution or view (NativeXprLodStatsMask), and a key of the full words would make a new
 			// set every frame. Candidates equal without them resolve to the same image: either order binds the same.
@@ -2574,7 +2578,7 @@ bool RenderExecutor::TableEvaluate(TablePair& pair, std::array<std::span<const u
 				mapping[1 + 2 * k] = found.keys[by_key[k]];
 				mapping[2 + 2 * k] = position[found.candidates[by_key[k]]];
 			}
-			// (ARCH_SPEC_PAIR_DENSE_INDIRECT: a pixel program's elements have LOD statistics words (a compute program's
+			// (KYTY_SPEC_PAIR_DENSE_INDIRECT: a pixel program's elements have LOD statistics words (a compute program's
 			// none): element j, which the set binds out[j] at, takes out[j]'s, as the normal path's element takes its
 			// own T#'s (RebindBuffers); the stage's words are the last ones pushed above, by image; the padding's null: 0.)
 			if (program.bindings.lod_stats_count != 0) TableDenseLodStats(program, entry, own, table.lod_stats);
@@ -2587,7 +2591,7 @@ bool RenderExecutor::TableEvaluate(TablePair& pair, std::array<std::span<const u
 			else
 				for (const auto& candidate: own) words.insert(words.end(), candidate.dwords.begin(), candidate.dwords.end());
 		}
-		// (ARCH_SPEC_PAIR_DENSE_INDIRECT: a dense pixel program's LOD statistics words, complete now, into its block.)
+		// (KYTY_SPEC_PAIR_DENSE_INDIRECT: a dense pixel program's LOD statistics words, complete now, into its block.)
 		if (program.table_plan.lod_stats_words != 0) TableDenseLodToBlock(program.table_plan, table.lod_stats, table.blocks[st]);
 		return true;
 	};
@@ -2694,11 +2698,11 @@ RenderExecutor::TableImageSet* RenderExecutor::TableSet(CommandBuffer& buffer, T
 	if (set == nullptr || set->words != words || foreign(set)) {
 		auto* const last     = set;
 		auto* const previous = pair.PreviousSet(Role());
-		auto* const memo     = std::exchange(table.memo_set, nullptr); // (ARCH_TABLE_MEMO: the set the pair and key drew with)
+		auto* const memo     = std::exchange(table.memo_set, nullptr); // (KYTY_TABLE_MEMO: the set the pair and key drew with)
 		const bool  verify   = std::exchange(table.memo_verify, false);
 		if (memo != nullptr && memo != last && !memo->refused && memo->words == words && !foreign(memo)) {
 			set = memo;
-			// (ARCH_TABLE_MEMO_VERIFY: the set the words' lookup finds, read only; another one is taken as the full
+			// (KYTY_TABLE_MEMO_VERIFY: the set the words' lookup finds, read only; another one is taken as the full
 			// path would take it.)
 			if (verify) {
 				const auto found = pair.sets.find(XXH3_64bits(words.data(), words.size() * sizeof(uint32_t)));
@@ -2711,13 +2715,13 @@ RenderExecutor::TableImageSet* RenderExecutor::TableSet(CommandBuffer& buffer, T
 				}
 			}
 		// (The set before the last next, without the words' hash or the map's cold bucket and node.)
-		} else if ((arch_local_table_mru.load(std::memory_order_relaxed) & 4u) != 0 && previous != nullptr && previous != last &&
+		} else if ((kyty_local_table_mru.load(std::memory_order_relaxed) & 4u) != 0 && previous != nullptr && previous != last &&
 		    !previous->refused && previous->words == words && !foreign(previous)) {
 			set = previous;
 		} else {
 			const auto found = pair.sets.find(XXH3_64bits(words.data(), words.size() * sizeof(uint32_t)));
 			set              = found != pair.sets.end() && found->second->words == words ? found->second.get() : nullptr;
-			// (ARCH_TABLE_LEARN_PORTABLE=2: a refused set whose retry found its program translating is due once that
+			// (KYTY_TABLE_LEARN_PORTABLE=2: a refused set whose retry found its program translating is due once that
 			// translation is done.)
 			const auto retry_due = [&](const TableImageSet& s) {
 				if (s.retry_wait != nullptr && TableLearnPortable() == 2) return s.retry_wait->load(std::memory_order_acquire);
@@ -2762,11 +2766,11 @@ RenderExecutor::TableImageSet* RenderExecutor::TableSet(CommandBuffer& buffer, T
 	set->used_frame.store(frame, std::memory_order_relaxed);
 	if (set->refused) return LiveCounters::Add(LiveCounters::TableRefusedSets), Spec::Refuse("table: refused set"), nullptr;
 	if (!TableValidateSet(*set)) {
-		// spec_worker_revalidate (under ARCH_SPECULATE=4 only): a speculation resolves the set afresh itself, as it does a
+		// spec_worker_revalidate (under KYTY_SPECULATE=4 only): a speculation resolves the set afresh itself, as it does a
 		// set it finds none for (a proposed set: published at its commit, replacing the slot's, or kept aside; the
 		// worker-set checks at the commit), instead of the hole. The set found is proven as one the lookup above found
 		// (TableValidateSet); the set that just failed (one this translation proposed, found again by its words) is refused.
-		if (Spec::Current() != nullptr && Role() != 0 && arch_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
+		if (Spec::Current() != nullptr && Role() != 0 && kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
 			t_table_revalidating = true;
 			auto* const fresh    = TableResolveSet(buffer, pair, variant, draw_state, words);
 			t_table_revalidating = false;
@@ -2839,7 +2843,7 @@ void RenderExecutor::TableGather(const TablePair& pair, std::array<std::span<con
 		const bool  flat = form.valid && form.buffer_words.size() == 4 * plan.buffers.size() &&
 		                  user_data[st].size() >= form.user_words && user_data[st].size() <= 64;
 		const std::array<const uint32_t*, 3> bases {user_data[st].data(), block.data(), form.constants.data()};
-		const bool memo = arch_local_table_gather_memo.load(std::memory_order_relaxed) != 0; // (ARCH_TABLE_GATHER_MEMO)
+		const bool memo = kyty_local_table_gather_memo.load(std::memory_order_relaxed) != 0; // (KYTY_TABLE_GATHER_MEMO)
 		uint32_t   memo_hits = 0;
 		for (size_t i = 0; i < plan.buffers.size(); ++i) {
 			auto& [words4, entry] = entries[i];
@@ -2889,7 +2893,7 @@ vk::DeviceAddress RenderExecutor::TableRingCopy(uint64_t address, uint64_t size)
 	return TableRingCopy<Weave::Ordered>(address, size, true, observation, cpu, copied);
 }
 
-// ARCH_TABLE_UPLOAD (table-uploads.h): a new ring copy of [address, address + size) noted, the GPU thread's in the buffer
+// KYTY_TABLE_UPLOAD (table-uploads.h): a new ring copy of [address, address + size) noted, the GPU thread's in the buffer
 // cache's table (BufferCache::TableNoteCopy: outside a speculation), a worker's in its parcel's result for the open.
 template <typename P>
 void RenderExecutor::TableUploadNote(uint64_t address, uint64_t size) {
@@ -2901,7 +2905,7 @@ void RenderExecutor::TableUploadNote(uint64_t address, uint64_t size) {
 		buffer_cache.TableNoteCopy(address, size);
 }
 
-// ARCH_TABLE_UPLOAD: whether a table draw's small range counts as CPU-written (BufferCache::TableRangeCpuDirty). At 2 (the
+// KYTY_TABLE_UPLOAD: whether a table draw's small range counts as CPU-written (BufferCache::TableRangeCpuDirty). At 2 (the
 // verify value) one over a page the rule uploaded does, and is compared on its thread first. A worker's then has the
 // live buffer that holds the range in its parcel's touched list, which the turn touches: as its lookup at 1 has it
 // touched (the turn's stamp its last use), so the stale-buffer retirement sees the same uses at 2 as at 1.
@@ -2962,7 +2966,7 @@ vk::DeviceAddress RenderExecutor::TableRingCopy(uint64_t address, uint64_t size,
 			device = ring.BufferDeviceAddress() + offset;
 			TableAdd<P>(LiveCounters::TableRingCopies);
 			TableAdd<P>(LiveCounters::TableRingBytes, size);
-			TableUploadNote<P>(address, size); // (ARCH_TABLE_UPLOAD)
+			TableUploadNote<P>(address, size); // (KYTY_TABLE_UPLOAD)
 			if (shared != nullptr && cpu != 0)
 				*shared = {.address     = address,
 				           .size        = size,
@@ -3038,7 +3042,7 @@ bool RenderExecutor::TableBlocks(TablePair& pair, std::array<std::span<const uin
 	// A range none of whose pages the guest wrote since they were uploaded (with no write protection still queued:
 	// a page marked clean can change unseen until it lands).
 	const auto range_clean = [&](uint64_t address, uint64_t size) {
-		return TableRangeCleanFor<P>(buffer_cache, address, size); // (a worker's: ARCH_WEAVE_KEEP_DIRTY's F)
+		return TableRangeCleanFor<P>(buffer_cache, address, size); // (a worker's: KYTY_WEAVE_KEEP_DIRTY's F)
 	};
 	// A null buffer's device address: valid memory (the shaders' loads of a buffer are not branched around its bounds:
 	// out of bounds they load its first dword).
@@ -3270,7 +3274,7 @@ bool RenderExecutor::TableBlocks(TablePair& pair, std::array<std::span<const uin
 					// and the work read the buffer's stale bytes. Any speculation mode.)
 					if (current) {
 						// (Behind the plain global, as BufferCache::IsRegionCpuModified's: mode 0, no thread-local read.)
-						auto* spec = ::arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 ? Spec::Current() : nullptr;
+						auto* spec = ::kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 ? Spec::Current() : nullptr;
 						const bool dirty = spec != nullptr && buffer_cache.IsRegionCpuDirty(held.address, held.size);
 						held.cpu_epoch   = dirty ? 0 : TableHeldEpoch<P>(epoch);
 						if (dirty && std::none_of(spec->current.begin(), spec->current.end(), [&](const Spec::Range& noted) {
@@ -3347,7 +3351,7 @@ bool RenderExecutor::TableBlocks(TablePair& pair, std::array<std::span<const uin
 							// same range: the commit's checks see the same lists); the shader reads the copy's bytes at its
 							// address, in the same ring, fenced for the same commit.)
 							TableXpr::SpecRingCopy* spec_shared = nullptr;
-							if (spec != nullptr && cpu != 0 && ::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
+							if (spec != nullptr && cpu != 0 && ::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
 								if (!table.spec_ring_copies)
 									table.spec_ring_copies = std::make_unique<TableXpr::SpecRingCopy[]>(TableXpr::RingCopies);
 								spec_shared = &table.spec_ring_copies[((address ^ (size << 40u)) * 0x9e3779b97f4a7c15ull) >> 52u];
@@ -3375,7 +3379,7 @@ bool RenderExecutor::TableBlocks(TablePair& pair, std::array<std::span<const uin
 								device = upload.BufferDeviceAddress() + offset;
 								LiveCounters::Add(LiveCounters::TableRingCopies);
 								LiveCounters::Add(LiveCounters::TableRingBytes, size);
-								TableUploadNote<P>(address, size); // (ARCH_TABLE_UPLOAD)
+								TableUploadNote<P>(address, size); // (KYTY_TABLE_UPLOAD)
 								if (spec_shared != nullptr) // (after its note)
 									*spec_shared = {.copy      = {.address     = address,
 									                              .size        = size,
@@ -3424,7 +3428,7 @@ bool RenderExecutor::TableBlocks(TablePair& pair, std::array<std::span<const uin
 						// which ObtainBuffer finishes first. Kept in the worker's own entry (under the special
 						// generation where the image starts or the mappings bear on it); the buffer's last use is the
 						// turn's stamp. Anything else is the GPU thread's.
-						// ARCH_WEAVE_KEEP_DIRTY (t_weave_keep, read at the parcel's begin): bit 2 (F) judges the range
+						// KYTY_WEAVE_KEEP_DIRTY (t_weave_keep, read at the parcel's begin): bit 2 (F) judges the range
 						// by its own pages (TableRangeOwnClean). Bit 1 (E) takes a range over 16 KiB the guest wrote,
 						// no page GPU-written and no guest readback pending over it, from the live buffer that holds
 						// it, as the index take takes CPU-written indices: noted with Weave::UnprovenEpoch and no
@@ -3604,7 +3608,7 @@ vk::AccessFlags2 RenderExecutor::TableTargetRead(const TableImageSet& set, Image
 	return read;
 }
 
-// ARCH_TABLE_SERIALS=2: a check the serial sums would have skipped that changed something (the first 32 printed).
+// KYTY_TABLE_SERIALS=2: a check the serial sums would have skipped that changed something (the first 32 printed).
 static void TableSerialsUnsafe(const char* what) {
 	static std::atomic<uint32_t> count {0};
 	LiveCounters::Add(LiveCounters::SerialsUnsafe);
@@ -3688,7 +3692,7 @@ bool RenderExecutor::TableTransit(const TableImageSet& set, vk::CommandBuffer vk
 	// spec_copy_image_refuse: a speculation's set reused without a lookup (a catalog set, the role's last) holding an image
 	// whose bytes its open segment writes, as the read-only lookups refuse one (TextureCache): looked at only when the
 	// open segment writes anything at all.
-	const auto* const open_writer = ::arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 &&
+	const auto* const open_writer = ::kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 &&
 	                                        Spec::CopyImageRefuseOn()
 	                                    ? Spec::Current()
 	                                    : nullptr;
@@ -3774,7 +3778,7 @@ bool RenderExecutor::TableTransit(const TableImageSet& set, vk::CommandBuffer vk
 						spec->left_clears.push_back({image, serial, validity, spec->closed.size()});
 						break;
 					}
-					// (ARCH_SPEC_PREDICT_DCC: not where the normal path's FindTexture was seen to leave the clear pending,
+					// (KYTY_SPEC_PREDICT_DCC: not where the normal path's FindTexture was seen to leave the clear pending,
 					// TextureCache::DccClearSticks: the work after the hole finds it cleared still, and a "not cleared" fact
 					// would fail at its commit. Its later uses read the cache, and are holes too.)
 					if (!textures.DccClearSticks(address))
@@ -3786,7 +3790,7 @@ bool RenderExecutor::TableTransit(const TableImageSet& set, vk::CommandBuffer vk
 				// buffer, before the transitions below; what it leaves pending, the normal path binds as well).
 				if (Role() != 0 || !image->registered || image->depth_id || image->binding.needs_rebind) return false;
 				(void)textures.FindTexture(dep.id, dep.desc);
-				// (DccClearSticks; ARCH_SPECULATE unset or 0 keeps nothing, as the texture cache says.)
+				// (DccClearSticks; KYTY_SPECULATE unset or 0 keeps nothing, as the texture cache says.)
 				if (Spec::On()) textures.NoteDccClear(address, textures.IsMetaCleared(address, layer));
 				image = textures.m_slot_images.try_get(dep.id);
 				if (image == nullptr || image->serial != dep.serial ||
@@ -3796,7 +3800,7 @@ bool RenderExecutor::TableTransit(const TableImageSet& set, vk::CommandBuffer vk
 			}
 		}
 		// A depth image with an HTile clear pending: the normal path's FindTexture clears it first
-		// (ARCH_SAMPLE_PENDING_HTILE_CLEAR); the draw or dispatch is left to it.
+		// (KYTY_SAMPLE_PENDING_HTILE_CLEAR); the draw or dispatch is left to it.
 		if (image->info.IsDepth() && TextureCache::SampleHtileClearOn()) {
 			uint64_t meta    = 0;
 			bool     consume = false;
@@ -3811,7 +3815,7 @@ bool RenderExecutor::TableTransit(const TableImageSet& set, vk::CommandBuffer vk
 		}
 	}
 	// As CommitBindings': the transitions all precede the one draw or dispatch. A draw's image bound both as a texture
-	// and as storage that the shader writes: ordered after the last draw's write with ARCH_DRAW_READ_AFTER_WRITE=1
+	// and as storage that the shader writes: ordered after the last draw's write with KYTY_DRAW_READ_AFTER_WRITE=1
 	// (a dispatch: by the game's barriers).
 	const TransitGroup transit_group;
 	for (const auto& dep: set.images)
@@ -3825,7 +3829,7 @@ bool RenderExecutor::TableTransit(const TableImageSet& set, vk::CommandBuffer vk
 
 // (Read only, off the GPU thread, which transits images as it records: each image's barrier state is read under its
 // state lock, and its CPU-written state by its flags alone, game threads changing its dirty ranges. A DCC image's
-// pending clears, a depth image with HTile metadata (a pending HTile clear, ARCH_SAMPLE_PENDING_HTILE_CLEAR), a target
+// pending clears, a depth image with HTile metadata (a pending HTile clear, KYTY_SAMPLE_PENDING_HTILE_CLEAR), a target
 // the shaders sample, an image the shaders write and one in states of its own are left to TableTransit.)
 bool RenderExecutor::TableTransitPlaced(const TableImageSet& set, const NativeXprDrawState* draw_state) const {
 	auto&          textures = m_context.GetTextureCache();
@@ -3855,7 +3859,7 @@ bool RenderExecutor::TableTransitPlaced(const TableImageSet& set, const NativeXp
 	return true;
 }
 
-// ARCH_SCOUT (scout.h): the draw pair's view for the scout, when its stages take TableEvaluate's and TableGather's flat
+// KYTY_SCOUT (scout.h): the draw pair's view for the scout, when its stages take TableEvaluate's and TableGather's flat
 // paths with no indirect image; none otherwise.
 template <typename Pair>
 static void TableScoutPublish(Pair& pair) {
@@ -4027,7 +4031,7 @@ static void TableScoutApply(Table& table, const Pair& pair, const Scout::Ticket&
 	table.gathered = &pair;
 }
 
-// ARCH_SCOUT=2: the ticket against the render thread's own evaluation (`evaluated`: TableEvaluate's result, then
+// KYTY_SCOUT=2: the ticket against the render thread's own evaluation (`evaluated`: TableEvaluate's result, then
 // TableGather's), field by field; a difference is counted and the first ones reported, the first slot that differs with
 // both values.
 template <typename Table, typename Pair>
@@ -4109,13 +4113,13 @@ static void TableScoutVerify(const Table& table, const Pair& pair, const Scout::
 		            differ[4] ? " apply" : "", detail);
 }
 
-// A speculation worker's table index-buffer bind and indirect draws under ARCH_SPECULATE=4 (Spec::State::reloc_on)
+// A speculation worker's table index-buffer bind and indirect draws under KYTY_SPECULATE=4 (Spec::State::reloc_on)
 // recorded as packets that carry the buffer handle and offset in a cell of their own (the packet's copy in the passive
 // producer's chunk), which the commit may rewrite (Speculation::RelocPatch: a registration that joined or replaced the
 // buffer since, the range's live buffer written in before the segment is spliced; nothing reads a passive producer's
 // chunk before its splice, and a discard reads none of it). Only over a game buffer; else (a ring copy, no worker
 // packets) the call is recorded as before.
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 namespace TableReloc {
 struct Packet {
 	VkCommandBuffer command = VK_NULL_HANDLE;
@@ -4145,7 +4149,7 @@ static bool TableRelocRecord(vk::CommandBuffer vk_buffer, Spec::State& spec, uin
                              const std::pair<Buffer*, uint64_t>& used, uint64_t address, uint64_t size, uint32_t op,
                              uint32_t a, uint32_t b) {
 	if (used.first == nullptr || size == 0 || used.first->CpuAddress() == 0) return false; // (a ring's copy: as before)
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	if (LocalVulkanRecording::Passive()) {
 		TableReloc::Packet packet {static_cast<VkCommandBuffer>(vk_buffer), {}, op, a, b};
 		packet.cell.buffer = reinterpret_cast<uint64_t>(static_cast<VkBuffer>(used.first->Handle())); // NOLINT
@@ -4172,7 +4176,7 @@ static bool TableRelocRecord(vk::CommandBuffer vk_buffer, Spec::State& spec, uin
 // regions of a buffer range its open segment used (a superset of this draw's: its notes merge into them), and refused as
 // before otherwise. The commit's Changed() asks the same of those ranges since the speculation began.
 static bool TableWorkerKeepsMoved(const Spec::State& spec, const BufferCache& cache, uint64_t epoch) {
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) != 4) return false;
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 4) return false;
 	for (size_t i = spec.Sealed().buffer_ranges; i < spec.buffer_ranges.size(); ++i) {
 		const auto& range = spec.buffer_ranges[i];
 		if (cache.RegisteredSince(range.begin, range.end - range.begin, epoch)) return false;
@@ -4295,15 +4299,15 @@ RenderExecutor::TableResult RenderExecutor::TableDraw(CommandBuffer& buffer, Tab
                                                       const NativeXprDirectDraw* direct) {
 	if constexpr (P::worker) WeavePass(buffer, draw_state.rendering);
 	auto&       table  = TableOf<P>();
-	// (A speculative translation's state, read once behind a plain global: ARCH_SPECULATE unset, no thread-local
+	// (A speculative translation's state, read once behind a plain global: KYTY_SPECULATE unset, no thread-local
 	// reads in the draw. The mode kept for the set's target test below.)
-	const auto         speculate_mode = ::arch_local_speculate_mode.load(std::memory_order_relaxed);
+	const auto         speculate_mode = ::kyty_local_speculate_mode.load(std::memory_order_relaxed);
 	Spec::State* const spec_state     = speculate_mode != 0 ? Spec::Current() : nullptr;
 	// (A speculation's relocatable index buffer and draw arguments, TableRelocRecord: nothing of it runs without one.)
 	const bool reloc = spec_state != nullptr && spec_state->reloc_on;
 	const auto& sh     = buffer.GetShaders();
 	const auto  stages = pair.programs[1] != nullptr ? 2u : 1u;
-	// (ARCH_SPEC_PAIR_PUSH_FIT's row, mode 4 only: the mode in a register, the pair's flag not read in the other modes.)
+	// (KYTY_SPEC_PAIR_PUSH_FIT's row, mode 4 only: the mode in a register, the pair's flag not read in the other modes.)
 	if (speculate_mode == 4 && pair.push_fit) [[unlikely]] TableAdd<P>(LiveCounters::SpecPairPushFitDraws);
 	const std::array<std::span<const uint32_t>, 2> user_data {std::span<const uint32_t> {sh.GetVs().gs_user_sgpr.value},
 	                                                          std::span<const uint32_t> {sh.GetPs().ps_user_sgpr.value}};
@@ -4315,7 +4319,7 @@ RenderExecutor::TableResult RenderExecutor::TableDraw(CommandBuffer& buffer, Tab
 	}
 	std::optional<TableCensus<P>> phase;
 	phase.emplace(LiveCensus::DrawPhase, 0x7ab1e, 1);
-	// ARCH_SCOUT: the scout's evaluation when its ticket holds (2: compared with the render thread's own); not in a
+	// KYTY_SCOUT: the scout's evaluation when its ticket holds (2: compared with the render thread's own); not in a
 	// speculation (the scout follows the render thread's submissions), nor on a weave worker (its tickets are the GPU
 	// thread's packets').
 	const auto* scout = !P::worker && Scout::Running() && spec_state == nullptr ? TableScoutTicket(pair, user_data, stages, m_context.GetGpuResources()) : nullptr;
@@ -4354,7 +4358,7 @@ RenderExecutor::TableResult RenderExecutor::TableDraw(CommandBuffer& buffer, Tab
 	// Emission, as NativeXprEmit's: indices and arguments are read by the GPU; lookups may restart the
 	// scheduler, so the command buffer handle is taken after them.
 	auto& buffer_cache = m_context.GetBufferCache();
-	// (ARCH_SPEC_DRAW_INDIRECT: a draw of vertices of arguments the GPU reads, VkDrawIndirectCommand; obtained as a run's.)
+	// (KYTY_SPEC_DRAW_INDIRECT: a draw of vertices of arguments the GPU reads, VkDrawIndirectCommand; obtained as a run's.)
 	const bool     vertex_arguments = direct != nullptr && direct->indirect;
 	const uint64_t stride = vertex_arguments ? sizeof(vk::DrawIndirectCommand) : sizeof(vk::DrawIndexedIndirectCommand);
 	// A tracker region's epoch, read once in the draw (its buffers mostly share one: the line is another core's).
@@ -4397,7 +4401,7 @@ RenderExecutor::TableResult RenderExecutor::TableDraw(CommandBuffer& buffer, Tab
 			const auto epoch               = buffer_cache.CpuModificationEpoch(address, size);
 			const auto [found, id]         = buffer_cache.FindLiveBuffer(address, size);
 			if (found == nullptr) return {};
-			// (ARCH_WEAVE_KEEP_DIRTY bit 2, F: judged by its own pages; one proven so while a protection is queued
+			// (KYTY_WEAVE_KEEP_DIRTY bit 2, F: judged by its own pages; one proven so while a protection is queued
 			// in its regions (its epoch read 0) is noted with Weave::UnprovenEpoch, no entry kept. Dirty with that
 			// epoch: a hole.)
 			const bool own_pages = (t_weave_keep & 2u) != 0;
@@ -4416,7 +4420,7 @@ RenderExecutor::TableResult RenderExecutor::TableDraw(CommandBuffer& buffer, Tab
 			note_buffer(args, address, address + size, clean ? (epoch != 0 ? epoch : Weave::UnprovenEpoch) : ~epoch);
 			if (!clean) {
 				result.made.back().cpu_indices = true;
-				// (ARCH_WEAVE_TURN_CUTS bit 2: the draw listed once for the strand test.)
+				// (KYTY_WEAVE_TURN_CUTS bit 2: the draw listed once for the strand test.)
 				if (const auto at = static_cast<uint32_t>(result.made.size() - 1);
 				    result.cpu_index_listed && (result.cpu_index_draws.empty() || result.cpu_index_draws.back() != at))
 					result.cpu_index_draws.push_back(at);
@@ -4501,8 +4505,8 @@ RenderExecutor::TableResult RenderExecutor::TableDraw(CommandBuffer& buffer, Tab
 		});
 		if (indices.first == nullptr) return TableResult::Native;
 	}
-	// ARCH_WEAVE_DRAW_INDIRECT: a draw of vertices whose one record the GPU reads (NativeXprDirectDraw::gpu_args), the
-	// GPU thread's: its buffer obtained as a run's arguments are (ARCH_ARGS_UPLOAD's preparation acts on none the GPU
+	// KYTY_WEAVE_DRAW_INDIRECT: a draw of vertices whose one record the GPU reads (NativeXprDirectDraw::gpu_args), the
+	// GPU thread's: its buffer obtained as a run's arguments are (KYTY_ARGS_UPLOAD's preparation acts on none the GPU
 	// wrote). At 2 a fresh lookup, the normal path's bind (ObtainBuffer), checked against it: another buffer or offset
 	// is counted and the draw goes the normal way.
 	std::pair<Buffer*, uint64_t> gpu_record {};
@@ -4539,9 +4543,9 @@ RenderExecutor::TableResult RenderExecutor::TableDraw(CommandBuffer& buffer, Tab
 	auto&      texture_cache = m_context.GetTextureCache();
 	const auto images_epoch  = texture_cache.ImagesEpoch();
 	const bool own           = !P::worker && spec_state == nullptr;
-	// (A set with an image the draw reads and writes is transited for every draw: ARCH_DRAW_READ_AFTER_WRITE.)
+	// (A set with an image the draw reads and writes is transited for every draw: KYTY_DRAW_READ_AFTER_WRITE.)
 	const bool read_after_write =
-	    set->read_after_write && arch_local_draw_read_after_write.load(std::memory_order_relaxed) != 0;
+	    set->read_after_write && kyty_local_draw_read_after_write.load(std::memory_order_relaxed) != 0;
 	if constexpr (P::worker)
 		if (read_after_write) return WeaveMiss(Weave::Miss::Set), TableResult::Native; // (a barrier at every draw)
 	const bool in_place      = same_command && emit.state == &draw_state && table.last_set == set &&
@@ -4567,7 +4571,7 @@ RenderExecutor::TableResult RenderExecutor::TableDraw(CommandBuffer& buffer, Tab
 	const bool spec_in_place = spec_emit && same_command && emit.state == &draw_state && table.last_set == set &&
 	                           !read_after_write && TableSpecInPlace(table, *spec_state, images_epoch, draw_state.capture_id);
 	const size_t spec_facts_before = spec_emit ? TableSpecFacts(*spec_state) : 0;
-	// ARCH_TABLE_SERIALS: the checks again only when a serial sum moved (1), or as before with the sums counted (2).
+	// KYTY_TABLE_SERIALS: the checks again only when a serial sum moved (1), or as before with the sums counted (2).
 	const auto serials = own ? TableSerialsMode() : 0u;
 	if (!in_place && !spec_in_place) {
 		// The same for the targets apart, as this draw state's last emission left them, and the set's images, as its
@@ -4580,7 +4584,7 @@ RenderExecutor::TableResult RenderExecutor::TableDraw(CommandBuffer& buffer, Tab
 		const bool due_targets   = !P::worker && (serials == 1 ? sum_targets : epoch_targets);
 		if (serials != 0 && epoch_targets != sum_targets)
 			LiveCounters::Add(sum_targets ? LiveCounters::SerialsExtra : LiveCounters::SerialsSkipped);
-		// (ARCH_WEAVE_CONTRACT: a contract strand's draw marks the image ranges it brings, whose layouts the turn places
+		// (KYTY_WEAVE_CONTRACT: a contract strand's draw marks the image ranges it brings, whose layouts the turn places
 		// at the strand's first draw, in place of both tests; a range its strand used at another layout or access makes
 		// it a hole.)
 		[[maybe_unused]] bool contract = false;
@@ -4674,7 +4678,7 @@ RenderExecutor::TableResult RenderExecutor::TableDraw(CommandBuffer& buffer, Tab
 			const auto index = bindings.user_data_registers[i] - program.user_data_base;
 			push_data.dwords[bindings.push_data_start_dword + i] = index < user_data[st].size() ? user_data[st][index] : 0;
 		}
-		// (ARCH_SPEC_PAIR_DENSE_INDIRECT: a program with its LOD statistics words in its block has none here: TableEvaluate
+		// (KYTY_SPEC_PAIR_DENSE_INDIRECT: a program with its LOD statistics words in its block has none here: TableEvaluate
 		// put them there.)
 		if (program.stage == ShaderType::Pixel && !bindings.lod_stats_in_block)
 			for (size_t i = 0; i < table.lod_stats.size(); ++i)
@@ -4704,7 +4708,7 @@ RenderExecutor::TableResult RenderExecutor::TableDraw(CommandBuffer& buffer, Tab
 		if (indexed)
 			vk_buffer.drawIndexed(direct->index_count, direct->instance_count, 0, static_cast<int32_t>(vertex_offset),
 			                      first_instance);
-		else if (gpu_record.first != nullptr) // (ARCH_WEAVE_DRAW_INDIRECT: first vertex and instance from the record)
+		else if (gpu_record.first != nullptr) // (KYTY_WEAVE_DRAW_INDIRECT: first vertex and instance from the record)
 			vk_buffer.drawIndirect(gpu_record.first->Handle(), gpu_record.second, 1, sizeof(vk::DrawIndirectCommand));
 		else
 			vk_buffer.draw(direct->index_count, direct->instance_count, vertex_offset, first_instance);
@@ -4764,7 +4768,7 @@ RenderExecutor::TableResult RenderExecutor::TableDraw(CommandBuffer& buffer, Tab
 		made.gbuffer       = FrameGen::Enabled() && pair.programs[0] != nullptr &&
 		               FrameGen::IsGbufferVertexShader(pair.programs[0]->shader_hash);
 	}
-	if (!P::worker && vertex_arguments && groups != 0) { // (ARCH_SPEC_DRAW_INDIRECT_VERIFY: what it read)
+	if (!P::worker && vertex_arguments && groups != 0) { // (KYTY_SPEC_DRAW_INDIRECT_VERIFY: what it read)
 		auto&       noted  = m_table_args_emit;
 		const auto* source = arguments[0].first;
 		const auto  mapped = source->Mapped();
@@ -5002,7 +5006,7 @@ void RenderExecutor::TableStore(CommandBuffer& buffer, const DrawRenderState& st
 		            vertex->table_plan.images.size() + (pixel != nullptr ? pixel->table_plan.images.size() : 0),
 		            vertex->table_plan.samplers.size() + (pixel != nullptr ? pixel->table_plan.samplers.size() : 0));
 	} else if (pair->programs != programs) {
-		// (ARCH_TABLE_LEARN_PORTABLE: a state whose programs differ only in runtime-format buffers' V# format, as the
+		// (KYTY_TABLE_LEARN_PORTABLE: a state whose programs differ only in runtime-format buffers' V# format, as the
 		// resolver's refusals did (Demon's Souls' view save: 4 states, 173 draws a frame as holes in mode 4), learns those
 		// buffers as portable and the pair compiles again, instead of the state refused for good.)
 		if (TableLearnPortable() != 0) {
@@ -5057,7 +5061,7 @@ void RenderExecutor::TableStore(CommandBuffer& buffer, const DrawRenderState& st
 
 // --- Table dispatches ---------------------------------------------------------------------------------------------
 //
-// ARCH_TABLE_DISPATCH=1: a compute shader the normal path dispatched twice (its resource tables evaluated in full),
+// KYTY_TABLE_DISPATCH=1: a compute shader the normal path dispatched twice (its resource tables evaluated in full),
 // whose program allows table mode, is dispatched as table draws are drawn: its slots in a block, its read-only V#s
 // resolved once, its written ones obtained as written at every dispatch (the buffer cache tracks the GPU's writes),
 // its images and samplers in a set; the barriers and the compute chain as the normal path's DispatchDirect. Shaders
@@ -5083,7 +5087,7 @@ static uint64_t TableDispatchKey(const HW::ComputeShaderInfo& cs, bool thread_di
 
 // The normal path dispatched (`special`: one of its special paths took the dispatch).
 void RenderExecutor::TableDispatchSeen(const HW::ComputeShaderInfo& cs, const char* special, bool thread_dimensions) {
-	if (arch_local_table_dispatch_mode.load(std::memory_order_relaxed) == 0 || Role() != 0) return;
+	if (kyty_local_table_dispatch_mode.load(std::memory_order_relaxed) == 0 || Role() != 0) return;
 	auto&      dispatches = OwnTable().dispatches;
 	const auto key        = TableDispatchKey(cs, thread_dimensions);
 	auto       it         = dispatches.find(key);
@@ -5139,7 +5143,7 @@ bool RenderExecutor::TableDispatch(CommandBuffer& buffer, uint32_t groups_x, uin
 		if (Role() == 0) FrameGen::NoteScene();
 		else if (auto* spec = Spec::Current(); spec != nullptr) ++spec->scenes;
 	}
-	// ARCH_FRAMEGEN: the TAA dispatch goes the normal way, whose hook reads its depth and motion-vector images (all
+	// KYTY_FRAMEGEN: the TAA dispatch goes the normal way, whose hook reads its depth and motion-vector images (all
 	// dispatches did: +3 ms a frame at 1-1).
 	if (FrameGen::Enabled() && pair.programs[0] != nullptr && FrameGen::IsTaaShader(pair.programs[0]->shader_hash))
 		return m_dispatch_declined = "dispatch: frame generation inputs", false;
@@ -5227,7 +5231,7 @@ bool RenderExecutor::TableDispatch(CommandBuffer& buffer, uint32_t groups_x, uin
 	                                                          std::span<const uint32_t> {}};
 	std::optional<LiveCensus::Scope> phase;
 	phase.emplace(LiveCensus::DrawPhase, 0x7ab1f, 1);
-	if (arch_local_table_indirect_mode.load(std::memory_order_relaxed) == 0 &&
+	if (kyty_local_table_indirect_mode.load(std::memory_order_relaxed) == 0 &&
 	    (!pair.programs[0]->table_plan.indirect.empty() || pair.programs[0]->table_plan.dynamic_reads))
 		return m_dispatch_declined = "table: indirect off", false;
 	if (!TableEvaluate(pair, user_data)) return m_dispatch_declined = "table: tables unmapped", false;
@@ -5250,7 +5254,7 @@ bool RenderExecutor::TableDispatch(CommandBuffer& buffer, uint32_t groups_x, uin
 	// is refused as before, never taken again, so no recorded work outlives its notes. What the first take did besides
 	// its notes (ring copies no command reads, posted ranges) is what a refused packet's Rollback leaves too.
 	auto* const retry_spec =
-	    arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 ? Spec::Current() : nullptr;
+	    kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 ? Spec::Current() : nullptr;
 	std::optional<Spec::Counts> retry_mark;
 	bool                        retry_bda  = false;
 	uint64_t                    retry_work = 0;
@@ -5497,7 +5501,7 @@ std::unique_ptr<RenderExecutor::NativeXprDrawState> RenderExecutor::WorkerCaptur
 		else if (samples != target.desc.info.samples) return nullptr;
 		const auto& view   = target.desc.view_info;
 		const auto  layout = vk::ImageLayout::eColorAttachmentOptimal;
-		made->inherit.colors[i] = view.format; // (ARCH_WEAVE_SECONDARIES)
+		made->inherit.colors[i] = view.format; // (KYTY_WEAVE_SECONDARIES)
 		const auto  access = vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite;
 		const auto  extent = target.Extent();
 		rendering.width                             = std::min(rendering.width, extent.width);
@@ -5617,7 +5621,7 @@ static thread_local CaptureRefusals t_capture_refusals;
 
 // --- Mode 4: the worker that meets the draw makes the table entry -----------------------------------------------------
 //
-// Under ARCH_SPECULATE=4 (WorkerEntryOn), a speculation's draw whose pair is not in the catalog, or whose pair lacks the
+// Under KYTY_SPECULATE=4 (WorkerEntryOn), a speculation's draw whose pair is not in the catalog, or whose pair lacks the
 // draw-state key's variant or the key's captured state, was refused ("table store"): the GPU thread ran it as a hole, the
 // normal draw, and TableStore made the entry. Here the worker makes what TableStore would, from the same inputs, or nothing:
 //  - THE GATE (the recording): the draw's normal programs are permutations in memory (GetGraphicsPrograms with t_find_only:
@@ -5787,7 +5791,7 @@ std::optional<RenderExecutor::TableResult> RenderExecutor::TableWorkerEntry(Comm
 	// (An entry a worker made that is not in the catalog yet, before one of its own: TableEntryOverlay.)
 	if (const auto drawn = TableEntryOverlay(buffer, existing, commands, index_base, index_bytes, index_type, direct)) return *drawn;
 	std::array<const ShaderRecompiler::IR::CompiledShaderInfo*, 2> programs_held {};
-	bool push_fit_held = false; // (ARCH_SPEC_PAIR_PUSH_FIT: a new pair's programs the retry's: TablePair::push_fit)
+	bool push_fit_held = false; // (KYTY_SPEC_PAIR_PUSH_FIT: a new pair's programs the retry's: TablePair::push_fit)
 	std::array<uint32_t, 2>                                        portable {};
 	TableVariant*                                                  stored_variant = nullptr;
 	if (existing != nullptr) {
@@ -6330,7 +6334,7 @@ bool RenderExecutor::TableEntryResolveVirtual(TableEntryHolder& h, const void* s
 	return true;
 }
 
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 namespace TableVirtual {
 // A rendering's begin as CommandBuffer::BeginRendering makes it, its views cells (a no-image target's: written by the commit).
 struct Attachment {
@@ -6401,7 +6405,7 @@ bool RenderExecutor::TableVirtualRendering(void* data, vk::CommandBuffer command
 			if (rendering.pColorAttachments[i].imageView == v.Placeholder(j)) which[i] = static_cast<int32_t>(j), any = true;
 	if (!any) return false;
 	using Refusal = CommandScheduler::RecorderRefusal;
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	if (!LocalVulkanRecording::Passive()) throw Refusal {"no-image target: not a passive recording"};
 	if (rendering.pNext != nullptr || rendering.flags != vk::RenderingFlags {} || rendering.viewMask != 0 ||
 	    rendering.colorAttachmentCount > RENDER_COLOR_ATTACHMENTS_MAX)
@@ -6816,7 +6820,7 @@ void RenderExecutor::TableRetireEntryOrphans() {
 	}
 	if (list.empty()) return;
 	const auto write = CatalogWrite();
-	if (arch_local_speculations_live.load(std::memory_order_seq_cst) != 0) {
+	if (kyty_local_speculations_live.load(std::memory_order_seq_cst) != 0) {
 		const std::lock_guard lock(g_entry_orphans_mutex);
 		g_entry_orphans.insert(g_entry_orphans.end(), list.begin(), list.end());
 		g_entry_orphans_n.store(static_cast<uint32_t>(g_entry_orphans.size()), std::memory_order_relaxed);

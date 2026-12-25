@@ -17,7 +17,7 @@ class DescriptorHeap {
 public:
 	DescriptorHeap(GraphicContext& graphics, MasterSemaphore& master_semaphore);
 	~DescriptorHeap();
-	ARCH_CLASS_NO_COPY(DescriptorHeap);
+	KYTY_CLASS_NO_COPY(DescriptorHeap);
 
 	[[nodiscard]] vk::DescriptorSet Commit(vk::DescriptorSetLayout layout);
 

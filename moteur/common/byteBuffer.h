@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_BYTEBUFFER_H_
-#define ARCH_COMMON_BYTEBUFFER_H_
+#ifndef KYTY_COMMON_BYTEBUFFER_H_
+#define KYTY_COMMON_BYTEBUFFER_H_
 
 #include "common/assert.h"
 #include "common/common.h"
@@ -163,4 +163,4 @@ private:
 
 } // namespace Common
 
-#endif /* ARCH_COMMON_BYTEBUFFER_H_ */
+#endif /* KYTY_COMMON_BYTEBUFFER_H_ */

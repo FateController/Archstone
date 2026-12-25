@@ -12,33 +12,33 @@ namespace Libs::Dialog {
 
 namespace CommonDialog {
 
-int ARCH_SYSV_ABI  CommonDialogInitialize();
-bool ARCH_SYSV_ABI CommonDialogIsUsed();
+int KYTY_SYSV_ABI  CommonDialogInitialize();
+bool KYTY_SYSV_ABI CommonDialogIsUsed();
 
 } // namespace CommonDialog
 
 namespace LoginDialog {
 
-int ARCH_SYSV_ABI  LoginDialogInitialize();
-int ARCH_SYSV_ABI  LoginDialogTerminate();
-int ARCH_SYSV_ABI  LoginDialogOpen(const void* param);
-int ARCH_SYSV_ABI  LoginDialogClose();
-int ARCH_SYSV_ABI  LoginDialogUpdateStatus();
-int ARCH_SYSV_ABI  LoginDialogGetStatus();
-int ARCH_SYSV_ABI  LoginDialogGetResult(void* result);
-void ARCH_SYSV_ABI LoginDialogParamInitialize(void* param);
+int KYTY_SYSV_ABI  LoginDialogInitialize();
+int KYTY_SYSV_ABI  LoginDialogTerminate();
+int KYTY_SYSV_ABI  LoginDialogOpen(const void* param);
+int KYTY_SYSV_ABI  LoginDialogClose();
+int KYTY_SYSV_ABI  LoginDialogUpdateStatus();
+int KYTY_SYSV_ABI  LoginDialogGetStatus();
+int KYTY_SYSV_ABI  LoginDialogGetResult(void* result);
+void KYTY_SYSV_ABI LoginDialogParamInitialize(void* param);
 
 } // namespace LoginDialog
 
 namespace SigninDialog {
 
-int ARCH_SYSV_ABI SigninDialogInitialize();
-int ARCH_SYSV_ABI SigninDialogTerminate();
-int ARCH_SYSV_ABI SigninDialogOpen(const void* param);
-int ARCH_SYSV_ABI SigninDialogClose();
-int ARCH_SYSV_ABI SigninDialogUpdateStatus();
-int ARCH_SYSV_ABI SigninDialogGetStatus();
-int ARCH_SYSV_ABI SigninDialogGetResult(void* result);
+int KYTY_SYSV_ABI SigninDialogInitialize();
+int KYTY_SYSV_ABI SigninDialogTerminate();
+int KYTY_SYSV_ABI SigninDialogOpen(const void* param);
+int KYTY_SYSV_ABI SigninDialogClose();
+int KYTY_SYSV_ABI SigninDialogUpdateStatus();
+int KYTY_SYSV_ABI SigninDialogGetStatus();
+int KYTY_SYSV_ABI SigninDialogGetResult(void* result);
 
 } // namespace SigninDialog
 
@@ -70,31 +70,31 @@ void        SetVisibilityCallback(void (*callback)());
 bool        HostSelect(uint64_t generation, size_t index);
 bool        HostCancel(uint64_t generation);
 
-int ARCH_SYSV_ABI SaveDataDialogInitialize();
-int ARCH_SYSV_ABI SaveDataDialogGetStatus();
-int ARCH_SYSV_ABI SaveDataDialogUpdateStatus();
-int ARCH_SYSV_ABI SaveDataDialogGetResult(void* result);
-int ARCH_SYSV_ABI SaveDataDialogOpen(const void* param);
-int ARCH_SYSV_ABI SaveDataDialogClose(const void* close_param);
-int ARCH_SYSV_ABI SaveDataDialogIsReadyToDisplay();
-int ARCH_SYSV_ABI SaveDataDialogTerminate();
-int ARCH_SYSV_ABI SaveDataDialogProgressBarInc(int target, uint32_t delta);
-int ARCH_SYSV_ABI SaveDataDialogProgressBarSetValue(int target, uint32_t rate);
+int KYTY_SYSV_ABI SaveDataDialogInitialize();
+int KYTY_SYSV_ABI SaveDataDialogGetStatus();
+int KYTY_SYSV_ABI SaveDataDialogUpdateStatus();
+int KYTY_SYSV_ABI SaveDataDialogGetResult(void* result);
+int KYTY_SYSV_ABI SaveDataDialogOpen(const void* param);
+int KYTY_SYSV_ABI SaveDataDialogClose(const void* close_param);
+int KYTY_SYSV_ABI SaveDataDialogIsReadyToDisplay();
+int KYTY_SYSV_ABI SaveDataDialogTerminate();
+int KYTY_SYSV_ABI SaveDataDialogProgressBarInc(int target, uint32_t delta);
+int KYTY_SYSV_ABI SaveDataDialogProgressBarSetValue(int target, uint32_t rate);
 
 } // namespace SaveDataDialog
 
 namespace MsgDialog {
 
-int ARCH_SYSV_ABI MsgDialogInitialize();
-int ARCH_SYSV_ABI MsgDialogOpen(const void* param);
-int ARCH_SYSV_ABI MsgDialogUpdateStatus();
-int ARCH_SYSV_ABI MsgDialogGetStatus();
-int ARCH_SYSV_ABI MsgDialogGetResult(void* result);
-int ARCH_SYSV_ABI MsgDialogTerminate();
-int ARCH_SYSV_ABI MsgDialogClose();
-int ARCH_SYSV_ABI MsgDialogProgressBarInc(int target, uint32_t delta);
-int ARCH_SYSV_ABI MsgDialogProgressBarSetValue(int target, uint32_t rate);
-int ARCH_SYSV_ABI MsgDialogProgressBarSetMsg(int target, const char* msg);
+int KYTY_SYSV_ABI MsgDialogInitialize();
+int KYTY_SYSV_ABI MsgDialogOpen(const void* param);
+int KYTY_SYSV_ABI MsgDialogUpdateStatus();
+int KYTY_SYSV_ABI MsgDialogGetStatus();
+int KYTY_SYSV_ABI MsgDialogGetResult(void* result);
+int KYTY_SYSV_ABI MsgDialogTerminate();
+int KYTY_SYSV_ABI MsgDialogClose();
+int KYTY_SYSV_ABI MsgDialogProgressBarInc(int target, uint32_t delta);
+int KYTY_SYSV_ABI MsgDialogProgressBarSetValue(int target, uint32_t rate);
+int KYTY_SYSV_ABI MsgDialogProgressBarSetMsg(int target, const char* msg);
 
 } // namespace MsgDialog
 
@@ -115,12 +115,12 @@ VisualState GetVisualState() noexcept;
 void        SetVisibilityCallback(void (*callback)());
 bool        HostAccept(uint64_t generation);
 
-int ARCH_SYSV_ABI ErrorDialogInitialize();
-int ARCH_SYSV_ABI ErrorDialogOpen(const void* param);
-int ARCH_SYSV_ABI ErrorDialogClose();
-int ARCH_SYSV_ABI ErrorDialogTerminate();
-int ARCH_SYSV_ABI ErrorDialogUpdateStatus();
-int ARCH_SYSV_ABI ErrorDialogGetStatus();
+int KYTY_SYSV_ABI ErrorDialogInitialize();
+int KYTY_SYSV_ABI ErrorDialogOpen(const void* param);
+int KYTY_SYSV_ABI ErrorDialogClose();
+int KYTY_SYSV_ABI ErrorDialogTerminate();
+int KYTY_SYSV_ABI ErrorDialogUpdateStatus();
+int KYTY_SYSV_ABI ErrorDialogGetStatus();
 
 } // namespace ErrorDialog
 

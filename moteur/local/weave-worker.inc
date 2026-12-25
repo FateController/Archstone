@@ -96,7 +96,7 @@ struct WeaveRing {
 	}
 };
 
-// ARCH_WEAVE_SECONDARIES: a strand's pass formats and samples as its secondary inherits them (its first draw state's
+// KYTY_WEAVE_SECONDARIES: a strand's pass formats and samples as its secondary inherits them (its first draw state's
 // NativeXprDrawState::Inherit, copied inside that draw).
 struct WeaveInherit {
 	std::array<vk::Format, RENDER_COLOR_ATTACHMENTS_MAX> colors {};
@@ -134,7 +134,7 @@ struct WeaveWorker {
 	RenderState pass;
 	// Counted once at the parcel's end.
 	uint32_t holes = 0, holes_buffers = 0, holes_ring = 0;
-	// ARCH_WEAVE_SECONDARIES: its pool (WeaveSecondaryPool, made at the first use, never freed) and the GPU's clock.
+	// KYTY_WEAVE_SECONDARIES: its pool (WeaveSecondaryPool, made at the first use, never freed) and the GPU's clock.
 	void*                  secondaries = nullptr;
 	const MasterSemaphore* master      = nullptr;
 	// ... and the open strand's facts, taken inside its draws' scopes, so its secondary reads no draw state: its first
@@ -150,7 +150,7 @@ struct WeaveWorker {
 // The worker of the calling thread (null on every other thread): set at each parcel's begin.
 static thread_local WeaveWorker* t_weave_worker = nullptr;
 
-// ARCH_WEAVE_SECONDARIES: a worker's secondaries. Its command pool is its own thread's alone (allocate, begin, end);
+// KYTY_WEAVE_SECONDARIES: a worker's secondaries. Its command pool is its own thread's alone (allocate, begin, end);
 // a secondary handed back (by Record's execute, with the tick of the command buffer it went into, or by a release,
 // with 0) waits in `back` until the GPU has passed its tick. Never freed: a hand-back may come after its worker ends.
 struct WeaveSecondaryPool {
@@ -187,7 +187,7 @@ struct WeaveTurn {
 	const RenderExecutor*                      executor = nullptr;
 	std::array<WeaveWorker, Weave::MaxWorkers> workers;
 	uint32_t                                   worker_count = 0;
-	// ARCH_WEAVE_TURN_CUTS bit 1: a worker's Take found no room in its ring since the GPU thread last reclaimed (any
+	// KYTY_WEAVE_TURN_CUTS bit 1: a worker's Take found no room in its ring since the GPU thread last reclaimed (any
 	// worker sets it, the GPU thread clears it), and the GPU thread's draw packets since its last reclaim.
 	std::atomic<bool> slab_starved {false};
 	uint32_t          reclaim_calls = 0;
@@ -220,7 +220,7 @@ struct WeaveTurn {
 	struct Upload {
 		uint32_t made    = 0;
 		uint64_t address = 0, size = 0;
-		// (ARCH_WEAVE_KEEP_DIRTY, E: a held V#'s range, not the draw's indices; a formatted one's, synced as a texel
+		// (KYTY_WEAVE_KEEP_DIRTY, E: a held V#'s range, not the draw's indices; a formatted one's, synced as a texel
 		// buffer's.)
 		bool held = false, texel = false;
 	};
@@ -259,25 +259,25 @@ struct WeaveTurn {
 		uint32_t skip_begin = 0, skip_end = 0;
 		// Counted at the close.
 		uint64_t own = 0, spliced = 0, strands_spliced = 0, strands_cut = 0;
-		// ARCH_WEAVE_TURN_NOTES (RenderExecutor::WeaveTurnNotes), read as the parcel opens: the turn leaves a draw
+		// KYTY_WEAVE_TURN_NOTES (RenderExecutor::WeaveTurnNotes), read as the parcel opens: the turn leaves a draw
 		// state's targets and a set's images as they are while the note TableDraw keeps of their last placement holds
 		// (emitted_epoch; transit_epoch under transit_state), and notes those it places. The placements so skipped.
 		bool     notes         = false;
 		uint64_t notes_skipped = 0;
-		// ARCH_WEAVE_KEEP_DIRTY as the parcel opened (Weave::KeepDirty), and its counts.
+		// KYTY_WEAVE_KEEP_DIRTY as the parcel opened (Weave::KeepDirty), and its counts.
 		uint32_t keep = 0;
 		uint64_t keep_uploads = 0, keep_pending = 0;
-		// ARCH_WEAVE_TURN_CUTS as the parcel opened (Weave::TurnCuts), the strand tests that walked a worker's list of
+		// KYTY_WEAVE_TURN_CUTS as the parcel opened (Weave::TurnCuts), the strand tests that walked a worker's list of
 		// CPU-index draws (bit 2), and the parts whose layouts pushed on the worker's marks (bit 4).
 		uint32_t cuts         = 0;
 		uint64_t index_lists  = 0;
 		uint64_t marked_parts = 0;
-		// ARCH_WEAVE_TURN_LISTS as the parcel opened (Weave::TurnLists): the marked parts whose layouts loop walked the
+		// KYTY_WEAVE_TURN_LISTS as the parcel opened (Weave::TurnLists): the marked parts whose layouts loop walked the
 		// worker's events (bit 2), the events walked, and at bit 4 the parts whose list was compared, and differed.
 		uint32_t lists         = 0;
 		uint64_t list_parts    = 0, list_events = 0;
 		uint64_t list_verified = 0, list_mismatch = 0;
-		// ARCH_WEAVE_CONTRACT (the parcel's Result::contract): its counts.
+		// KYTY_WEAVE_CONTRACT (the parcel's Result::contract): its counts.
 		uint64_t contract_marked = 0, contract_own_parts = 0, contract_checked = 0, contract_mismatch = 0;
 		uint64_t contract_others = 0, contract_planted = 0;
 		// The free log over the parcel's objects (Result::objects), read from the parcel's begin clock and each entry
@@ -404,7 +404,7 @@ void WeaveLists(Weave::Result& r) {
 	};
 	r.objects.clear();
 	if ((t_weave_lean & 1u) != 0) {
-		// ARCH_WEAVE_LEAN_MAKE bit 1: each object and each touch once by the hash set, then only those sorted. The
+		// KYTY_WEAVE_LEAN_MAKE bit 1: each object and each touch once by the hash set, then only those sorted. The
 		// same lists: the free log's test searches the objects, and the open's touch-once walk takes a buffer's
 		// touches side by side.
 		uint64_t objects_in = 0;
@@ -543,7 +543,7 @@ void WeaveLists(Weave::Result& r) {
 		}
 		std::reverse(lists.placed.begin() + static_cast<std::ptrdiff_t>(placed_begin), lists.placed.end());
 		strand.placed = range_of(lists.placed, placed_begin);
-		// ARCH_WEAVE_TURN_CUTS bit 4: each draw marked when it is the strand's first of its draw state, and of its (set,
+		// KYTY_WEAVE_TURN_CUTS bit 4: each draw marked when it is the strand's first of its draw state, and of its (set,
 		// draw state); the turn's layouts push on the marks instead of searching what they placed.
 		if (r.firsts_marked) {
 			thread_local std::vector<const void*>                         states;
@@ -571,7 +571,7 @@ void WeaveLists(Weave::Result& r) {
 				made.first_set = sets.size() != before;
 			}
 		}
-		// ARCH_WEAVE_TURN_LISTS: the strand's draws its turn's layouts loop acts at, by the marks: a first use, or a
+		// KYTY_WEAVE_TURN_LISTS: the strand's draws its turn's layouts loop acts at, by the marks: a first use, or a
 		// pass begun.
 		const auto events_begin = lists.events.size();
 		if (r.turn_listed)
@@ -639,7 +639,7 @@ bool RenderExecutor::WeaveParcelBegin(uint32_t worker, Weave::Parcel& parcel, HW
 	r.log.counts.clear();
 	r.log.on = false;
 	r.pages.clear();
-	// ARCH_WEAVE_PAGE_CHAINS (WeavePageChains), read once a make, before any read: the form of its notes, which its end
+	// KYTY_WEAVE_PAGE_CHAINS (WeavePageChains), read once a make, before any read: the form of its notes, which its end
 	// and the open follow.
 	r.chains           = WeavePageChains().load(std::memory_order_relaxed) != 0;
 	r.chains_fell_back = false;
@@ -649,11 +649,11 @@ bool RenderExecutor::WeaveParcelBegin(uint32_t worker, Weave::Parcel& parcel, HW
 	r.objects.clear();
 	r.copies_used.clear();
 	r.cpu_index_draws.clear();
-	r.cpu_index_listed = (Weave::TurnCuts() & 2u) != 0; // (ARCH_WEAVE_TURN_CUTS bit 2: once a make)
+	r.cpu_index_listed = (Weave::TurnCuts() & 2u) != 0; // (KYTY_WEAVE_TURN_CUTS bit 2: once a make)
 	r.firsts_marked    = (Weave::TurnCuts() & 4u) != 0; // (bit 4: the same)
-	r.turn_listed      = r.firsts_marked && Weave::TurnLists() != 0; // (ARCH_WEAVE_TURN_LISTS: the same)
-	r.contract         = Weave::Contract();                          // (ARCH_WEAVE_CONTRACT: the same)
-	r.secondaries      = LocalVulkanRecording::SecondaryPasses();    // (ARCH_WEAVE_SECONDARIES: the same)
+	r.turn_listed      = r.firsts_marked && Weave::TurnLists() != 0; // (KYTY_WEAVE_TURN_LISTS: the same)
+	r.contract         = Weave::Contract();                          // (KYTY_WEAVE_CONTRACT: the same)
+	r.secondaries      = LocalVulkanRecording::SecondaryPasses();    // (KYTY_WEAVE_SECONDARIES: the same)
 	w.master           = &m_context.GetCommandScheduler().GetMasterSemaphore();
 	r.spoiled = r.lost = false;
 	// The clocks, before the parcel's first read: a host write after it is a later write clock, a moved epoch a later
@@ -686,7 +686,7 @@ bool RenderExecutor::WeaveParcelBegin(uint32_t worker, Weave::Parcel& parcel, HW
 			w.slab_device = w.ring.address + at;
 		} else {
 			LiveCounters::Add(LiveCounters::WeaveSlabRefused);
-			t.slab_starved.store(true, std::memory_order_release); // (ARCH_WEAVE_TURN_CUTS bit 1: reclaim at once)
+			t.slab_starved.store(true, std::memory_order_release); // (KYTY_WEAVE_TURN_CUTS bit 1: reclaim at once)
 		}
 	}
 	w.parcel = &parcel;
@@ -699,8 +699,8 @@ bool RenderExecutor::WeaveParcelBegin(uint32_t worker, Weave::Parcel& parcel, HW
 	w.pending              = true;
 	w.hole = w.started = w.pass_known = w.pass_opened = false;
 	w.holes = w.holes_buffers = w.holes_ring = 0;
-	t_weave_keep         = Weave::KeepDirty(); // (ARCH_WEAVE_KEEP_DIRTY: once a parcel)
-	t_weave_lean = static_cast<uint32_t>(WeaveLeanMakeSwitch().load(std::memory_order_relaxed)); // (ARCH_WEAVE_LEAN_MAKE)
+	t_weave_keep         = Weave::KeepDirty(); // (KYTY_WEAVE_KEEP_DIRTY: once a parcel)
+	t_weave_lean = static_cast<uint32_t>(WeaveLeanMakeSwitch().load(std::memory_order_relaxed)); // (KYTY_WEAVE_LEAN_MAKE)
 	t_weave_keep_taken   = 0;
 	t_weave_keep_pending = 0;
 	++w.forget;
@@ -722,7 +722,7 @@ void RenderExecutor::WeaveBreak() {
 		auto buffer = LocalVulkanRecording::EndApart(!w.pending);
 		if (!w.pending) {
 			w.result->strands.back().buffer = std::move(buffer);
-			if (w.result->secondaries) WeaveSecondary(); // (ARCH_WEAVE_SECONDARIES)
+			if (w.result->secondaries) WeaveSecondary(); // (KYTY_WEAVE_SECONDARIES)
 		}
 	}
 	LocalVulkanRecording::BeginApart();
@@ -730,7 +730,7 @@ void RenderExecutor::WeaveBreak() {
 	w.pending   = true;
 }
 
-// ARCH_WEAVE_SECONDARIES: the strand just ended (its buffer kept), when it is one pass, none of its draws tests stencil
+// KYTY_WEAVE_SECONDARIES: the strand just ended (its buffer kept), when it is one pass, none of its draws tests stencil
 // and its first draw's state knows the pass's formats, recorded into a secondary of the worker's: calls [0, its last
 // made draw's end), the part the turn splices when it takes the strand whole (from its first draw, last). Any failure
 // leaves it to today's replay.
@@ -791,13 +791,13 @@ void RenderExecutor::WeaveSecondary() {
 	// adds to before its flag goes down). Its calls reach the driver here, before the turn proves them.
 	const Weave::DrawScope scope(w.index);
 	struct Recording {
-		Recording() { arch_local_pipeline_recordings.fetch_add(1, std::memory_order_seq_cst); }
-		~Recording() { arch_local_pipeline_recordings.fetch_sub(1, std::memory_order_seq_cst); }
+		Recording() { kyty_local_pipeline_recordings.fetch_add(1, std::memory_order_seq_cst); }
+		~Recording() { kyty_local_pipeline_recordings.fetch_sub(1, std::memory_order_seq_cst); }
 		Recording(const Recording&)            = delete;
 		Recording& operator=(const Recording&) = delete;
 	} const recording;
 	if (Weave::FreedClock() != w.strand_freed || Weave::SlotClock() != w.strand_slots ||
-	    arch_local_pipelines_evicting.load(std::memory_order_seq_cst) != 0 ||
+	    kyty_local_pipelines_evicting.load(std::memory_order_seq_cst) != 0 ||
 	    PipelineEvictionCount() != w.strand_evictions) {
 		LiveCounters::Add(LiveCounters::WeaveSecondariesMoved);
 		return;
@@ -879,7 +879,7 @@ bool RenderExecutor::WeaveDraw(const uint32_t* packet, const uint32_t* packet_en
 	// (As NativeXprTry's callers: a draw of GPU-read arguments names them, a direct draw names none, a run is at most
 	// 64 draws, an indexed draw has indices.)
 	const bool indexed = direct == nullptr || direct->indexed;
-	if (arch_local_table_xpr_mode.load(std::memory_order_relaxed) == 0 || w.view->IsInvalid() ||
+	if (kyty_local_table_xpr_mode.load(std::memory_order_relaxed) == 0 || w.view->IsInvalid() ||
 	    (direct == nullptr || direct->indirect ? commands.empty() : !commands.empty()) || commands.size() > 64 ||
 	    (indexed && (index_base == 0 || index_bytes == 0))) {
 		WeaveHole(Weave::Miss::Packet);
@@ -888,7 +888,7 @@ bool RenderExecutor::WeaveDraw(const uint32_t* packet, const uint32_t* packet_en
 	// (No hold of the GPU thread's from here to the draw's end: what it reads of the shared caches holds still. A draw
 	// that fails leaves it before its hole, whose strand's end may record a secondary under a scope of its own.)
 	std::optional<Weave::DrawScope> scope(std::in_place, w.index);
-	// (ARCH_WEAVE_SECONDARIES: the pipelines evicted before this draw reads a handle, for a strand it begins.)
+	// (KYTY_WEAVE_SECONDARIES: the pipelines evicted before this draw reads a handle, for a strand it begins.)
 	const uint64_t evictions = w.pending ? PipelineEvictionCount() : 0;
 	// The epochs as the draw begins, before any of its reads: what it read is proven from them.
 	const uint64_t mapping      = m_context.GetGpuResources().MappingEpoch();
@@ -902,7 +902,7 @@ bool RenderExecutor::WeaveDraw(const uint32_t* packet, const uint32_t* packet_en
 	w.draw_packet = packet;
 	w.miss        = Weave::Miss::Other;
 	w.pass_opened = false;
-	// (ARCH_WEAVE_CONTRACT: a draw that begins a strand begins its image ranges afresh.)
+	// (KYTY_WEAVE_CONTRACT: a draw that begins a strand begins its image ranges afresh.)
 	if (w.pending) WeaveHere().ContractBegin(r.contract);
 	const uint32_t keep_taken = t_weave_keep_taken, keep_pending = t_weave_keep_pending;
 	{
@@ -943,7 +943,7 @@ bool RenderExecutor::WeaveDraw(const uint32_t* packet, const uint32_t* packet_en
 	made.touched      = {touched, size_of(r.touched)};
 	made.placed       = {placed, size_of(r.placed)};
 	made.proofs       = {proofs, size_of(r.proofs)};
-	if (r.secondaries) { // (ARCH_WEAVE_SECONDARIES: the strand's facts, read while this draw's scope holds)
+	if (r.secondaries) { // (KYTY_WEAVE_SECONDARIES: the strand's facts, read while this draw's scope holds)
 		const auto* drawn = static_cast<const NativeXprDrawState*>(made.state);
 		if (w.pending) {
 			w.strand_inherit = {};
@@ -1004,7 +1004,7 @@ void RenderExecutor::WeaveParcelEnd() {
 		auto buffer = LocalVulkanRecording::EndApart(!w.pending);
 		if (!w.pending) {
 			r.strands.back().buffer = std::move(buffer);
-			if (r.secondaries) WeaveSecondary(); // (ARCH_WEAVE_SECONDARIES)
+			if (r.secondaries) WeaveSecondary(); // (KYTY_WEAVE_SECONDARIES)
 		}
 		w.recording = false;
 	}
@@ -1019,7 +1019,7 @@ void RenderExecutor::WeaveParcelEnd() {
 	if (t_weave_keep_taken != 0) LiveCounters::Add(LiveCounters::WeaveKeepTaken, t_weave_keep_taken);
 	if (t_weave_keep_pending != 0) LiveCounters::Add(LiveCounters::WeaveKeepPending, t_weave_keep_pending);
 	t_weave_keep_taken = t_weave_keep_pending = 0;
-	if (auto& counts = t_weave_lean_counts; counts.lists != 0 || counts.keys != 0) { // (ARCH_WEAVE_LEAN_MAKE)
+	if (auto& counts = t_weave_lean_counts; counts.lists != 0 || counts.keys != 0) { // (KYTY_WEAVE_LEAN_MAKE)
 		if (counts.lists != 0) {
 			LiveCounters::Add(LiveCounters::WeaveLeanLists, counts.lists);
 			LiveCounters::Add(LiveCounters::WeaveLeanListsIn, counts.lists_in);

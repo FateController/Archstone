@@ -91,20 +91,20 @@ void ResetInputState();
 // centre; -1: the host's) and these buttons OR-ed into the host's.
 void SetScriptedInput(int left_x, int left_y, int right_x, int right_y, uint32_t buttons, double seconds);
 
-int ARCH_SYSV_ABI PadInit();
-int ARCH_SYSV_ABI PadOpen(int user_id, int type, int index, const void* param);
-int ARCH_SYSV_ABI PadGetHandle(int user_id, int type, int index);
-int ARCH_SYSV_ABI PadSetMotionSensorState(int handle, bool enable);
-int ARCH_SYSV_ABI PadSetAngularVelocityDeadbandState(int handle, bool enable);
-int ARCH_SYSV_ABI PadResetOrientation(int handle);
-int ARCH_SYSV_ABI PadGetControllerInformation(int handle, PadControllerInformation* info);
-int ARCH_SYSV_ABI PadReadState(int handle, PadData* data);
-int ARCH_SYSV_ABI PadRead(int handle, PadData* data, int num);
-int ARCH_SYSV_ABI PadSetVibration(int handle, const PadVibrationParam* param);
-int ARCH_SYSV_ABI PadSetTriggerEffect(int handle, const PadTriggerEffectParam* param);
-int ARCH_SYSV_ABI PadGetTriggerEffectState(int handle, PadTriggerEffectStateInformation* info);
-int ARCH_SYSV_ABI PadResetLightBar(int handle);
-int ARCH_SYSV_ABI PadSetLightBar(int handle, const PadLightBarParam* param);
+int KYTY_SYSV_ABI PadInit();
+int KYTY_SYSV_ABI PadOpen(int user_id, int type, int index, const void* param);
+int KYTY_SYSV_ABI PadGetHandle(int user_id, int type, int index);
+int KYTY_SYSV_ABI PadSetMotionSensorState(int handle, bool enable);
+int KYTY_SYSV_ABI PadSetAngularVelocityDeadbandState(int handle, bool enable);
+int KYTY_SYSV_ABI PadResetOrientation(int handle);
+int KYTY_SYSV_ABI PadGetControllerInformation(int handle, PadControllerInformation* info);
+int KYTY_SYSV_ABI PadReadState(int handle, PadData* data);
+int KYTY_SYSV_ABI PadRead(int handle, PadData* data, int num);
+int KYTY_SYSV_ABI PadSetVibration(int handle, const PadVibrationParam* param);
+int KYTY_SYSV_ABI PadSetTriggerEffect(int handle, const PadTriggerEffectParam* param);
+int KYTY_SYSV_ABI PadGetTriggerEffectState(int handle, PadTriggerEffectStateInformation* info);
+int KYTY_SYSV_ABI PadResetLightBar(int handle);
+int KYTY_SYSV_ABI PadSetLightBar(int handle, const PadLightBarParam* param);
 
 // The game's vibration as rumble on a pad without the DualSense's haptics (an Xbox controller, a Steam Deck's; issue
 // #236): the vibration port's audio (signed 16-bit, or float when `is_float`; `gains` the guest's per channel), its

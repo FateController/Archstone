@@ -1,11 +1,11 @@
-#ifndef CORE_LIBS_PRX_LIBSCEAGCDRIVER_ARCHSHIM_SRC_NATIVERT_HPP
-#define CORE_LIBS_PRX_LIBSCEAGCDRIVER_ARCHSHIM_SRC_NATIVERT_HPP
+#ifndef CORE_LIBS_PRX_LIBSCEAGCDRIVER_KYTYSHIM_SRC_NATIVERT_HPP
+#define CORE_LIBS_PRX_LIBSCEAGCDRIVER_KYTYSHIM_SRC_NATIVERT_HPP
 
 #include <optional>
 #include <string>
 #include <string_view>
 
-namespace ArchShim::NativeRt {
+namespace KytyShim::NativeRt {
 
 enum class Mode { Auto, Off, Required };
 

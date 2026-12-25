@@ -5,7 +5,7 @@
 #include "common/uniqueFunction.h"
 #include "graphics/host_gpu/renderer/masterSemaphore.h"
 #include "graphics/host_gpu/renderer/render.h"
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 #include "vulkan-recording.h"
 #endif
 
@@ -25,7 +25,7 @@ class CommandScheduler {
 public:
 	CommandScheduler(RenderContext& context, GraphicContext& graphics);
 	~CommandScheduler();
-	ARCH_CLASS_NO_COPY(CommandScheduler);
+	KYTY_CLASS_NO_COPY(CommandScheduler);
 
 	void           Begin(HW::Context& registers, HW::UserConfig& user_config, HW::Shader& shaders);
 	void           BeginRendering(const RenderState& state);
@@ -36,9 +36,9 @@ public:
 	void           Finish();
 	// Finish a complete dispatch; may submit, but never waits for the GPU.
 	void           CompleteDispatch();
-	// Finish `draws` complete draws; may submit (ARCH_DRAW_BATCH), but never waits for the GPU.
+	// Finish `draws` complete draws; may submit (KYTY_DRAW_BATCH), but never waits for the GPU.
 	void           CompleteDraws(uint32_t draws);
-	// A flush nothing waits on: deferred while the GPU has ARCH_FLUSH_DEFER submissions to run.
+	// A flush nothing waits on: deferred while the GPU has KYTY_FLUSH_DEFER submissions to run.
 	void           DeferrableFlush();
 	// The deferred flush, if one is pending (before the GPU thread waits for work).
 	void           FlushDeferred();
@@ -73,7 +73,7 @@ public:
 	// copies gathered as one indirect copy).
 	void SetPrologueHook(std::function<void(vk::CommandBuffer)> hook) { m_prologue_hook = std::move(hook); }
 	// Called as the open buffer closes for submission, outside a render pass: commands batched for its end
-	// (ARCH_FEEDBACK_BATCH: BufferCache's copy-feedback snapshots).
+	// (KYTY_FEEDBACK_BATCH: BufferCache's copy-feedback snapshots).
 	void SetEpilogueHook(std::function<void(CommandBuffer&)> hook) { m_epilogue_hook = std::move(hook); }
 	// Advances with every command buffer this scheduler begins.
 	[[nodiscard]] uint64_t CommandSerial() const noexcept { return m_command_serial; }
@@ -102,8 +102,8 @@ public:
 			size_t   index          = 0;     // in buffers
 			bool     ended          = false; // else the submission ends it (recorded through a recording stream)
 			uint32_t timestamp_slot = UINT32_MAX;
-			bool     empty          = false; // nothing recorded into it after its begin (ARCH_SPECULATE_KEEP_PASS)
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+			bool     empty          = false; // nothing recorded into it after its begin (KYTY_SPECULATE_KEEP_PASS)
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 			// Worker packets (live spec_worker_packets): the segment's packets, recorded by the speculation thread's
 			// passive producer against the placeholder; spliced into this scheduler's open buffer by SubmitRecorded
 			// (index unused).
@@ -136,19 +136,19 @@ public:
 	void BeginRecording(Recorder& recorder, HW::Context& registers, HW::UserConfig& user_config, HW::Shader& shaders);
 	void EndRecording(Recorder& recorder);
 	// The first `count` recorded buffers, in order, after this scheduler's open one (submitted first): the tick of
-	// the last (0: none submitted, ARCH_SPECULATE_KEEP_PASS's empty ones).
+	// the last (0: none submitted, KYTY_SPECULATE_KEEP_PASS's empty ones).
 	uint64_t SubmitRecorded(Recorder& recorder, size_t count);
-	// SubmitRecorded's buffers held for one submission with what follows (ARCH_SPECULATE_BATCH_SUBMITS: a speculation's
+	// SubmitRecorded's buffers held for one submission with what follows (KYTY_SPECULATE_BATCH_SUBMITS: a speculation's
 	// segments of one commit, ~100 submissions a frame otherwise): submitted now, or with the next Submit.
 	void FlushRecorded();
 	static constexpr size_t MaxSubmitEntries = 24; // command buffers in one submission
 	// Drops what was recorded (never submitted): the buffers are free again.
 	void DiscardRecorded(Recorder& recorder);
-	// One recorded buffer dropped (DiscardRecorded's, and an empty one's: ARCH_SPECULATE_KEEP_PASS).
+	// One recorded buffer dropped (DiscardRecorded's, and an empty one's: KYTY_SPECULATE_KEEP_PASS).
 	void DiscardOne(Recorder& recorder, const Recorder::Recorded& recorded);
 	// spec_stop_as_hole: the first `count` recorded buffers dropped (a segment the GPU thread runs itself).
 	void DiscardFirst(Recorder& recorder, size_t count);
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	// SubmitRecorded's worker packets path.
 	uint64_t SpliceRecorded(Recorder& recorder, size_t count);
 #endif
@@ -158,7 +158,7 @@ private:
 	public:
 		CommandPool(GraphicContext& graphics, MasterSemaphore& master);
 		~CommandPool();
-		ARCH_CLASS_NO_COPY(CommandPool);
+		KYTY_CLASS_NO_COPY(CommandPool);
 
 		vk::CommandBuffer Commit();
 

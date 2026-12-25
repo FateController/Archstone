@@ -61,7 +61,7 @@
 #include <utility>
 #include <vector>
 
-namespace ArchShim::Entry {
+namespace KytyShim::Entry {
 
 Libs::Graphics::RenderContext& Renderer();
 void JoinPrestart(bool rethrow);
@@ -69,7 +69,7 @@ std::shared_ptr<AgcDriver::IVideoOutput> VideoOutput(std::uint32_t handle);
 
 }
 
-namespace ArchShim::Present {
+namespace KytyShim::Present {
 
 
 namespace {
@@ -119,11 +119,11 @@ PresentationState& State() {
             LibcAwaitExit_nid_postfix();
         } catch (...) {
         }
-        std::fprintf(stderr, "[arch-videoout] %s: process shutdown outside an exit\n", where);
+        std::fprintf(stderr, "[kyty-videoout] %s: process shutdown outside an exit\n", where);
     } catch (const std::exception& failure) {
-        std::fprintf(stderr, "[arch-videoout] %s: %s\n", where, failure.what());
+        std::fprintf(stderr, "[kyty-videoout] %s: %s\n", where, failure.what());
     } catch (...) {
-        std::fprintf(stderr, "[arch-videoout] %s: unknown failure\n", where);
+        std::fprintf(stderr, "[kyty-videoout] %s: unknown failure\n", where);
     }
     std::fflush(stderr);
     LibcTerminate_nid_no_patch(1);
@@ -177,14 +177,14 @@ PFN_vkGetInstanceProcAddr LoaderGetInstanceProcAddr() {
         const LoaderLock lock;
 #ifdef _WIN32
         const HMODULE library = LoadLibraryW(L"vulkan-1.dll");
-        if (library == nullptr) EXIT("arch presentation: cannot load vulkan-1.dll: error %lu\n", static_cast<unsigned long>(GetLastError()));
+        if (library == nullptr) EXIT("kyty presentation: cannot load vulkan-1.dll: error %lu\n", static_cast<unsigned long>(GetLastError()));
         const auto found = reinterpret_cast<PFN_vkGetInstanceProcAddr>(reinterpret_cast<void*>(GetProcAddress(library, "vkGetInstanceProcAddr")));
-        if (found == nullptr) EXIT("arch presentation: vulkan-1.dll has no vkGetInstanceProcAddr\n");
+        if (found == nullptr) EXIT("kyty presentation: vulkan-1.dll has no vkGetInstanceProcAddr\n");
 #else
         void* const library = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
-        if (library == nullptr) EXIT("arch presentation: cannot load libvulkan.so.1: %s\n", dlerror());
+        if (library == nullptr) EXIT("kyty presentation: cannot load libvulkan.so.1: %s\n", dlerror());
         const auto found = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(library, "vkGetInstanceProcAddr"));
-        if (found == nullptr) EXIT("arch presentation: libvulkan.so.1 has no vkGetInstanceProcAddr\n");
+        if (found == nullptr) EXIT("kyty presentation: libvulkan.so.1 has no vkGetInstanceProcAddr\n");
 #endif
         return found;
     }();
@@ -194,7 +194,7 @@ PFN_vkGetInstanceProcAddr LoaderGetInstanceProcAddr() {
 template <typename Function>
 Function LoaderGlobal(const char* name) {
     const auto function = reinterpret_cast<Function>(LoaderGetInstanceProcAddr()(VK_NULL_HANDLE, name));
-    if (function == nullptr) EXIT("arch presentation: the Vulkan loader has no %s\n", name);
+    if (function == nullptr) EXIT("kyty presentation: the Vulkan loader has no %s\n", name);
     return function;
 }
 
@@ -221,7 +221,7 @@ VKAPI_ATTR VkResult VKAPI_CALL LockedEnumerateInstanceVersion(std::uint32_t* ver
 VKAPI_ATTR VkResult VKAPI_CALL LockedEnumeratePhysicalDevices(VkInstance instance, std::uint32_t* count, VkPhysicalDevice* devices) {
     const LoaderLock lock;
     const auto enumerate = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(LoaderGetInstanceProcAddr()(instance, "vkEnumeratePhysicalDevices"));
-    if (enumerate == nullptr) EXIT("arch presentation: the Vulkan loader has no vkEnumeratePhysicalDevices\n");
+    if (enumerate == nullptr) EXIT("kyty presentation: the Vulkan loader has no vkEnumeratePhysicalDevices\n");
     return enumerate(instance, count, devices);
 }
 
@@ -249,11 +249,11 @@ PFN_vkGetInstanceProcAddr LoadVulkanLoader() {
 
 std::vector<const char*> SurfaceInstanceExtensions(PFN_vkGetInstanceProcAddr proc) {
     const auto enumerate = reinterpret_cast<PFN_vkEnumerateInstanceExtensionProperties>(proc(VK_NULL_HANDLE, "vkEnumerateInstanceExtensionProperties"));
-    if (enumerate == nullptr) EXIT("arch presentation: the Vulkan loader has no vkEnumerateInstanceExtensionProperties\n");
+    if (enumerate == nullptr) EXIT("kyty presentation: the Vulkan loader has no vkEnumerateInstanceExtensionProperties\n");
     std::uint32_t count = 0;
-    if (enumerate(nullptr, &count, nullptr) != VK_SUCCESS) EXIT("arch presentation: cannot list the Vulkan instance extensions\n");
+    if (enumerate(nullptr, &count, nullptr) != VK_SUCCESS) EXIT("kyty presentation: cannot list the Vulkan instance extensions\n");
     std::vector<VkExtensionProperties> available(count);
-    if (enumerate(nullptr, &count, available.data()) != VK_SUCCESS) EXIT("arch presentation: cannot list the Vulkan instance extensions\n");
+    if (enumerate(nullptr, &count, available.data()) != VK_SUCCESS) EXIT("kyty presentation: cannot list the Vulkan instance extensions\n");
     available.resize(count);
 #ifdef _WIN32
     static constexpr const char* Candidates[] = {VK_KHR_SURFACE_EXTENSION_NAME, "VK_KHR_win32_surface"};
@@ -269,7 +269,7 @@ std::vector<const char*> SurfaceInstanceExtensions(PFN_vkGetInstanceProcAddr pro
             }
         }
     }
-    if (enabled.empty() || enabled.front() != Candidates[0] || enabled.size() == 1) EXIT("arch presentation: the Vulkan loader offers no window surface extension (win32 on Windows; xlib, xcb or wayland on Linux)\n");
+    if (enabled.empty() || enabled.front() != Candidates[0] || enabled.size() == 1) EXIT("kyty presentation: the Vulkan loader offers no window surface extension (win32 on Windows; xlib, xcb or wayland on Linux)\n");
     return enabled;
 }
 
@@ -328,12 +328,12 @@ HWND NotreFenetre() {   // la plus grande fenetre visible du jeu : sert a lire l
 Libs::Graphics::WindowContext& AttachedWindow(const AgcDriver::PresentationWindow& window) {
     auto& state = State();
     std::lock_guard lock(state.mutex);
-    if (state.window == nullptr || state.windowHandle == nullptr || state.windowHandle != window.context) throw std::runtime_error("arch presentation: the presentation window is not attached");
+    if (state.window == nullptr || state.windowHandle == nullptr || state.windowHandle != window.context) throw std::runtime_error("kyty presentation: the presentation window is not attached");
     return *state.window;
 }
 
 void UpdateDrawableSize(Libs::Graphics::WindowContext& host, const AgcDriver::PresentationWindow& window) {
-    if (window.getDrawableSize == nullptr) throw std::runtime_error("arch presentation: missing window drawable size query");
+    if (window.getDrawableSize == nullptr) throw std::runtime_error("kyty presentation: missing window drawable size query");
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     window.getDrawableSize(window.context, &width, &height);
@@ -345,12 +345,12 @@ void UpdateDrawableSize(Libs::Graphics::WindowContext& host, const AgcDriver::Pr
 
 Libs::Graphics::ImageInfo DisplayImageInfo(const AgcDriver::DisplayBuffer& buffer) {
     const auto compression = Libs::Graphics::ClassifyVideoOutCompression(buffer.dccAddress != 0, buffer.dccAddress, buffer.dccControl, buffer.dccClearColor);
-    if (compression == Libs::Graphics::VideoOutCompression::Unsupported) throw std::runtime_error("arch presentation: unsupported DCC display buffer, metadata " + std::to_string(buffer.dccAddress) + ", control " + std::to_string(buffer.dccControl) + ", clear color " + std::to_string(buffer.dccClearColor));
-    if (buffer.tilingMode != 0 || buffer.pitchInPixel != 0) throw std::runtime_error("arch presentation: only render-target tiled display buffers are supported, tiling " + std::to_string(buffer.tilingMode) + ", pitch " + std::to_string(buffer.pitchInPixel));
-    if (buffer.width == 0 || buffer.height == 0 || buffer.width > 16384 || buffer.height > 16384) throw std::runtime_error("arch presentation: invalid display buffer extent");
-    if (buffer.address == 0 || (buffer.address & 65535u) != 0) throw std::runtime_error("arch presentation: display buffer address is not 64 KiB aligned");
+    if (compression == Libs::Graphics::VideoOutCompression::Unsupported) throw std::runtime_error("kyty presentation: unsupported DCC display buffer, metadata " + std::to_string(buffer.dccAddress) + ", control " + std::to_string(buffer.dccControl) + ", clear color " + std::to_string(buffer.dccClearColor));
+    if (buffer.tilingMode != 0 || buffer.pitchInPixel != 0) throw std::runtime_error("kyty presentation: only render-target tiled display buffers are supported, tiling " + std::to_string(buffer.tilingMode) + ", pitch " + std::to_string(buffer.pitchInPixel));
+    if (buffer.width == 0 || buffer.height == 0 || buffer.width > 16384 || buffer.height > 16384) throw std::runtime_error("kyty presentation: invalid display buffer extent");
+    if (buffer.address == 0 || (buffer.address & 65535u) != 0) throw std::runtime_error("kyty presentation: display buffer address is not 64 KiB aligned");
     Libs::Graphics::VideoOutPixelFormatInfo format{};
-    if (!Libs::Graphics::DecodeVideoOutPixelFormat(buffer.pixelFormat, format)) throw std::runtime_error("arch presentation: unsupported display pixel format " + std::to_string(buffer.pixelFormat));
+    if (!Libs::Graphics::DecodeVideoOutPixelFormat(buffer.pixelFormat, format)) throw std::runtime_error("kyty presentation: unsupported display pixel format " + std::to_string(buffer.pixelFormat));
     Libs::Graphics::ImageInfo info{};
     info.data = {buffer.address, 0};
     info.pixel_format = format.format;
@@ -364,7 +364,7 @@ Libs::Graphics::ImageInfo DisplayImageInfo(const AgcDriver::DisplayBuffer& buffe
     info.bgra16 = format.bgra16;
     info.pitch = Libs::Graphics::TileGetTexturePitch(format.guest_format, buffer.width, info.tile_mode);
     Libs::Graphics::TileSizeAlign total{};
-    if (!Libs::Graphics::TileGetTextureTotalSize(format.guest_format, buffer.width, buffer.height, 1, 1, info.tile_mode, false, total) || total.size == 0 || total.align != 65536) throw std::runtime_error("arch presentation: invalid display buffer footprint");
+    if (!Libs::Graphics::TileGetTextureTotalSize(format.guest_format, buffer.width, buffer.height, 1, 1, info.tile_mode, false, total) || total.size == 0 || total.align != 65536) throw std::runtime_error("kyty presentation: invalid display buffer footprint");
     info.data.size     = total.size;
     info.mip_layout[0] = {0, total.size, info.pitch, buffer.height};
     if (compression != Libs::Graphics::VideoOutCompression::Uncompressed) {
@@ -374,7 +374,7 @@ Libs::Graphics::ImageInfo DisplayImageInfo(const AgcDriver::DisplayBuffer& buffe
         info.metadata.compression = compression;
     }
     Libs::Graphics::ImageOps::Validate(info);
-    if (!Libs::Graphics::IsSupportedVideoOutFormat(info)) throw std::runtime_error("arch presentation: unsupported normalized display format");
+    if (!Libs::Graphics::IsSupportedVideoOutFormat(info)) throw std::runtime_error("kyty presentation: unsupported normalized display format");
     return info;
 }
 
@@ -415,7 +415,7 @@ std::optional<ReadyFlip> TakeReadyFlip(const void* context, Libs::Graphics::Pres
     if (!taken.has_value()) {
         static std::atomic<bool> told{false};
         if (!told.exchange(true)) {
-            std::fprintf(stderr, "[arch-videoout] a presentation matches no flip request of the Arch GPU: the frame is prepared now, out of the flip's command buffer\n");
+            std::fprintf(stderr, "[kyty-videoout] a presentation matches no flip request of the Kyty GPU: the frame is prepared now, out of the flip's command buffer\n");
             std::fflush(stderr);
         }
     }
@@ -426,12 +426,12 @@ std::optional<ReadyFlip> TakeReadyFlip(const void* context, Libs::Graphics::Pres
 
 void SubmitCpuFlip(Libs::Graphics::GuestGpu& gpu, const AgcDriver::FlipInfo& info) {
     const auto output = Entry::VideoOutput(info.handle);
-    if (output == nullptr) throw std::runtime_error("arch presentation: CPU flip on unregistered output " + std::to_string(info.handle));
+    if (output == nullptr) throw std::runtime_error("kyty presentation: CPU flip on unregistered output " + std::to_string(info.handle));
     {
         output->WaitForFlipRoom();
     }
     PendingFlip pending{output->Reserve(info), info.handle, info.index, std::nullopt, nullptr};
-    if (pending.request == nullptr) throw std::runtime_error("arch presentation: the video output refused a CPU flip reservation");
+    if (pending.request == nullptr) throw std::runtime_error("kyty presentation: the video output refused a CPU flip reservation");
     std::uint64_t id = 0;
     {
         auto& state = State();
@@ -484,34 +484,34 @@ VideoOutDriver::Impl& VideoOutDriver::State() noexcept {
 
 int VideoOutDriver::SubmitFlipFromGpu(Graphics::CommandBuffer& buffer, int handle, int index, int flip_mode, int64_t flip_arg, uint64_t& request_id) {
     try {
-        const auto output = ArchShim::Entry::VideoOutput(static_cast<std::uint32_t>(handle));
+        const auto output = KytyShim::Entry::VideoOutput(static_cast<std::uint32_t>(handle));
         if (output == nullptr) return VIDEO_OUT_ERROR_INVALID_HANDLE;
         {
-            auto& etat = ArchShim::Present::State();
+            auto& etat = KytyShim::Present::State();
             std::lock_guard verrou(etat.mutex);
             etat.dernier = static_cast<std::uint32_t>(handle);
         }
         auto request = output->TryReserve(AgcDriver::FlipInfo{static_cast<std::uint32_t>(handle), index, static_cast<std::uint32_t>(flip_mode), flip_arg});
         if (request == nullptr) return VIDEO_OUT_ERROR_FLIP_QUEUE_FULL;
-        ArchShim::Present::PendingFlip pending{std::move(request), static_cast<std::uint32_t>(handle), index, std::nullopt, nullptr};
-        ArchShim::Present::PrepareSource(pending, State().presenter, buffer);
-        auto& state = ArchShim::Present::State();
+        KytyShim::Present::PendingFlip pending{std::move(request), static_cast<std::uint32_t>(handle), index, std::nullopt, nullptr};
+        KytyShim::Present::PrepareSource(pending, State().presenter, buffer);
+        auto& state = KytyShim::Present::State();
         std::lock_guard lock(state.mutex);
         request_id = state.nextFlip++;
         state.flips.emplace(request_id, std::move(pending));
         return OK;
     } catch (const ProcessShutdown&) {
-        request_id = ArchShim::Present::DropFlip(static_cast<std::uint32_t>(handle), index);
+        request_id = KytyShim::Present::DropFlip(static_cast<std::uint32_t>(handle), index);
         return OK;
     } catch (...) {
-        ArchShim::Present::Stop("GPU flip submission", std::current_exception());
+        KytyShim::Present::Stop("GPU flip submission", std::current_exception());
     }
 }
 
 void VideoOutDriver::PrepareFlip(uint64_t request_id, Graphics::CommandBuffer& buffer) {
     try {
-        ArchShim::Present::PendingFlip pending;
-        auto& state = ArchShim::Present::State();
+        KytyShim::Present::PendingFlip pending;
+        auto& state = KytyShim::Present::State();
         {
             std::lock_guard lock(state.mutex);
             const auto found = state.flips.find(request_id);
@@ -519,22 +519,22 @@ void VideoOutDriver::PrepareFlip(uint64_t request_id, Graphics::CommandBuffer& b
             if (found->second.frame != nullptr || found->second.source.has_value()) throw std::runtime_error("flip request " + std::to_string(request_id) + " prepared twice");
             pending.request = found->second.request;
         }
-        ArchShim::Present::PrepareSource(pending, State().presenter, buffer);
+        KytyShim::Present::PrepareSource(pending, State().presenter, buffer);
         std::lock_guard lock(state.mutex);
         auto& flip = state.flips.at(request_id);
         flip.source = std::move(pending.source);
         flip.frame = pending.frame;
     } catch (...) {
-        ArchShim::Present::Stop("CPU flip preparation", std::current_exception());
+        KytyShim::Present::Stop("CPU flip preparation", std::current_exception());
     }
 }
 
 void VideoOutDriver::CompleteFlip(uint64_t request_id) {
-    ::ArchShim::SpinYield::OnFlip();
+    ::KytyShim::SpinYield::OnFlip();
     try {
         std::shared_ptr<AgcDriver::IFlipRequest> request;
         {
-            auto& state = ArchShim::Present::State();
+            auto& state = KytyShim::Present::State();
             std::lock_guard lock(state.mutex);
             const auto found = state.flips.find(request_id);
             if (found == state.flips.end()) throw std::runtime_error("flip completion for an unknown request " + std::to_string(request_id));
@@ -550,7 +550,7 @@ void VideoOutDriver::CompleteFlip(uint64_t request_id) {
         request->GpuReady(std::make_shared<AgcDriver::FrameTiming>(request_id));
     } catch (const ProcessShutdown&) {
     } catch (...) {
-        ArchShim::Present::Stop("GPU flip completion", std::current_exception());
+        KytyShim::Present::Stop("GPU flip completion", std::current_exception());
     }
 }
 
@@ -558,36 +558,36 @@ void VideoOutDriver::WaitForSubmitSlot() {
     try {
         std::uint32_t handle = 0;
         {
-            auto& state = ArchShim::Present::State();
+            auto& state = KytyShim::Present::State();
             std::lock_guard lock(state.mutex);
             handle = state.dernier;
         }
-        const auto output = ArchShim::Entry::VideoOutput(handle);
+        const auto output = KytyShim::Entry::VideoOutput(handle);
         if (output == nullptr) throw std::runtime_error("flip slot wait on unregistered output " + std::to_string(handle));
-        ArchShim::Present::AttendreEnServant([output] { output->WaitForFlipRoom(); }, &Graphics::GuestGpu::CommandsPending, &Graphics::GuestGpu::ServePendingCommands);
+        KytyShim::Present::AttendreEnServant([output] { output->WaitForFlipRoom(); }, &Graphics::GuestGpu::CommandsPending, &Graphics::GuestGpu::ServePendingCommands);
     } catch (const ProcessShutdown&) {
     } catch (...) {
-        ArchShim::Present::Stop("flip slot wait", std::current_exception());
+        KytyShim::Present::Stop("flip slot wait", std::current_exception());
     }
 }
 
 void VideoOutDriver::WaitFlipDone(int handle, int index, bool (*pending)(), void (*serve)()) {
     try {
-        const auto output = ArchShim::Entry::VideoOutput(static_cast<std::uint32_t>(handle));
+        const auto output = KytyShim::Entry::VideoOutput(static_cast<std::uint32_t>(handle));
         if (output == nullptr) throw std::runtime_error("rendering wait on unregistered output " + std::to_string(handle));
         const auto wait = output->CaptureRenderingWait(static_cast<std::uint32_t>(index));
-        ArchShim::Present::AttendreEnServant([wait] { wait->Wait(); }, pending, serve);
+        KytyShim::Present::AttendreEnServant([wait] { wait->Wait(); }, pending, serve);
     } catch (const ProcessShutdown&) {
     } catch (...) {
-        ArchShim::Present::Stop("rendering wait", std::current_exception());
+        KytyShim::Present::Stop("rendering wait", std::current_exception());
     }
 }
 
-void VideoOutDriver::InterruptFlipWait() { ArchShim::Present::g_reveil.notify_all(); }
-void VideoOutDriver::SubmitFlipPreparation(uint64_t request_id) { ArchShim::Entry::Renderer().GetGpu().SubmitFlipPreparation(request_id); }
+void VideoOutDriver::InterruptFlipWait() { KytyShim::Present::g_reveil.notify_all(); }
+void VideoOutDriver::SubmitFlipPreparation(uint64_t request_id) { KytyShim::Entry::Renderer().GetGpu().SubmitFlipPreparation(request_id); }
 
 VideoOutDriver& VideoOutInit(uint32_t width, uint32_t height, Graphics::Presenter& presenter) {
-    auto& state = ArchShim::Present::State();
+    auto& state = KytyShim::Present::State();
     std::lock_guard lock(state.mutex);
     EXIT_IF(state.driver != nullptr);
     state.driver = std::make_unique<VideoOutDriver>(width, height, presenter);
@@ -597,7 +597,7 @@ VideoOutDriver& VideoOutInit(uint32_t width, uint32_t height, Graphics::Presente
 void VideoOutShutdown() {
     std::unique_ptr<VideoOutDriver> driver;
     {
-        auto& state = ArchShim::Present::State();
+        auto& state = KytyShim::Present::State();
         std::lock_guard lock(state.mutex);
         driver = std::move(state.driver);
         state.flips.clear();
@@ -611,18 +611,18 @@ namespace Libs::Graphics {
 
 static std::jthread g_avancement;
 Presenter& WindowInit(uint32_t width, uint32_t height) {
-    auto& state = ArchShim::Present::State();
+    auto& state = KytyShim::Present::State();
     {
         std::lock_guard lock(state.mutex);
         EXIT_IF(state.window != nullptr);
     }
-    FrameGen::Initialize();   // [greffe2] ARCH_UPSCALER=dlss : NGX avant l'instance Vulkan, comme leur fenetre
+    FrameGen::Initialize();   // [greffe2] KYTY_UPSCALER=dlss : NGX avant l'instance Vulkan, comme leur fenetre
     auto host = std::make_unique<WindowContext>();
     host->graphic_ctx.screen_width = width;
     host->graphic_ctx.screen_height = height;
-    host->host_get_instance_proc_addr = ArchShim::Present::LoadVulkanLoader();
-    host->host_extensions = ArchShim::Present::SurfaceInstanceExtensions(host->host_get_instance_proc_addr);
-    host->host_create_surface = &ArchShim::Present::CreateHostSurface;
+    host->host_get_instance_proc_addr = KytyShim::Present::LoadVulkanLoader();
+    host->host_extensions = KytyShim::Present::SurfaceInstanceExtensions(host->host_get_instance_proc_addr);
+    host->host_create_surface = &KytyShim::Present::CreateHostSurface;
     host->CreateVulkan();   // sur la fenetre cachee
     auto& presenter = *host->presenter;
     // [ecran-chargement] (Fate, 23/12 13h50 : plus d'ecran de chargement) la preparation tourne a cote du jeu ; libSceVideoOut peint son avancement
@@ -646,7 +646,7 @@ Presenter& WindowInit(uint32_t width, uint32_t height) {
                 reel = std::max(reel, pipelines ? 0.5 + f * 0.5 : f * 0.5);
             } else if ((vu && t - dernier > std::chrono::milliseconds(600)) || t - debut > std::chrono::seconds(10)) { fini = true; reel = 1.0; }   // (un blanc entre les deux etapes ne compte pas)
             if (!fenetre) {
-                auto& etat = ArchShim::Present::State();
+                auto& etat = KytyShim::Present::State();
                 std::lock_guard verrou(etat.mutex);
                 if (etat.windowHandle != nullptr) {   // et, lance par Archstone, quand son rideau est tombe
                     static const HANDLE parti = OpenEventW(SYNCHRONIZE, FALSE, L"Local\\ArchstoneLanceurParti");
@@ -657,14 +657,17 @@ Presenter& WindowInit(uint32_t width, uint32_t height) {
             if (fenetre && t >= visible) {
                 const double f = std::min(reel, std::chrono::duration<double>(t - visible).count() / 2.0);
                 const auto n = static_cast<std::uint32_t>(std::max(total, 100.0)), a = static_cast<std::uint32_t>(f * n);
-                ArchShim::ShaderScreen::Manifest(true, a + (f >= 1.0), n + 1, f >= 1.0 ? 0 : 1, n - a, a, n, f >= 1.0, 1);
+                KytyShim::ShaderScreen::Manifest(true, a + (f >= 1.0), n + 1, f >= 1.0 ? 0 : 1, n - a, a, n, f >= 1.0, 1);
                 if (fini && f >= 1.0) break;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(40));
         }
-        for (int i = 0; i < 14 && !fin.stop_requested(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));   // la barre se remplit
+        const bool skipIntro = std::getenv("ARCHSTONE_SKIP_INTRO") != nullptr && std::getenv("ARCHSTONE_SKIP_INTRO")[0] == '1';
+        const int holdTicks = skipIntro ? 22 : 14;   // [skip-intro] garde le rideau noir le temps de passer les ecrans sautes sans flash
+        for (int i = 0; i < holdTicks && !fin.stop_requested(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));   // la barre se remplit
         const auto n = static_cast<std::uint32_t>(std::max(total, 100.0));
-        ArchShim::ShaderScreen::Manifest(false, n + 1, n + 1, 0, 0, n, n, 1, 1);   // totaux gardes : le jeu repart tout de suite, sans ses 4 s d'attente
+        ReglagesVif::DeclencherFondu(320, 40); // [fondu-menu] fondu noir doux apres la fermeture du rideau shaders
+        KytyShim::ShaderScreen::Manifest(false, n + 1, n + 1, 0, 0, n, n, 1, 1);   // totaux gardes : le jeu repart tout de suite, sans ses 4 s d'attente
     });
     std::lock_guard lock(state.mutex);
     state.window = std::move(host);
@@ -675,7 +678,7 @@ void WindowShutdown() {
     if (g_avancement.joinable()) { g_avancement.request_stop(); g_avancement.join(); }
     std::unique_ptr<WindowContext> window;
     {
-        auto& state = ArchShim::Present::State();
+        auto& state = KytyShim::Present::State();
         std::lock_guard lock(state.mutex);
         window = std::move(state.window);
         state.windowHandle = nullptr;
@@ -685,7 +688,7 @@ void WindowShutdown() {
 void WindowRun() {}
 void WindowHoldForShaderPrefetch() {}
 void WindowOutputSize(uint32_t* width, uint32_t* height) {
-    auto& state = ArchShim::Present::State();
+    auto& state = KytyShim::Present::State();
     std::lock_guard lock(state.mutex);
     *width  = state.window != nullptr ? state.window->graphic_ctx.screen_width : 0;
     *height = state.window != nullptr ? state.window->graphic_ctx.screen_height : 0;
@@ -713,7 +716,8 @@ bool SystemOverlay::PrepareFrame(vk::Extent2D taille, vk::Format format, uint32_
     m_impl->taille  = taille;
     m_impl->message = AgcDriver::SystemOverlayLayout(VkExtent2D {taille.width, taille.height});
     if (m_impl->message) return true;
-    if (!archHudEnabled()) return false;
+    const uint8_t fondu = ReglagesVif::AlphaFondu();
+    if (!archHudEnabled() && fondu == 0) return false;
     if (!m_impl->panneaux || m_impl->format != format) {
         auto p = std::make_unique<PanelRenderer>(m_impl->graphics);
         if (!p->init(format)) return false;
@@ -756,14 +760,20 @@ void SystemOverlay::Record(vk::CommandBuffer commande, vk::ImageView cible) {
         commande.endRendering();
         return;
     }
-    m_impl->panneaux->draw(commande, m_impl->taille, false);
-    m_impl->panneaux->draw(commande, m_impl->taille, true);
+    const uint8_t fondu = ReglagesVif::AlphaFondu();
+    if (archHudEnabled()) {
+        m_impl->panneaux->draw(commande, m_impl->taille, false);
+        if (fondu == 0) m_impl->panneaux->draw(commande, m_impl->taille, true);
+    }
+    if (fondu > 0) m_impl->panneaux->drawFade(commande, m_impl->taille, fondu);
     commande.endRendering();
 }
 void SystemOverlay::ReleaseVulkan() { m_impl->panneaux.reset(); }
 SystemOverlayVisualState GetSystemOverlayVisualState() noexcept {
     const auto f = archHudEnabled() ? ArchHud::read() : ArchHud::Frame {};
-    return {AgcDriver::SystemOverlayShown() || f.menu.width > 0 || f.fps.width > 0, f.menu.revision + (uint64_t {f.fps.revision} << 32u)};
+    const uint8_t fondu = ReglagesVif::AlphaFondu();
+    return {AgcDriver::SystemOverlayShown() || f.menu.width > 0 || f.fps.width > 0 || fondu > 0,
+            f.menu.revision + (uint64_t {f.fps.revision} << 32u) + (uint64_t {fondu} << 48u)};
 }
 void InitializeSystemOverlayInput() {}
 void ShutdownSystemOverlayInput() {}
@@ -772,26 +782,26 @@ bool ProcessSystemOverlayInput(const SDL_Event&) { return false; }
 }
 
 extern "C" void AgcDriverAttachWindow_nid_postfix(const AgcDriver::PresentationWindow& window) {
-    if (window.context == nullptr || window.createSurface == nullptr || window.getDrawableSize == nullptr) throw std::runtime_error("arch presentation: incomplete presentation window");
-    ArchShim::Entry::JoinPrestart(true);
-    static_cast<void>(ArchShim::Entry::Renderer());
-    auto& state = ArchShim::Present::State();
+    if (window.context == nullptr || window.createSurface == nullptr || window.getDrawableSize == nullptr) throw std::runtime_error("kyty presentation: incomplete presentation window");
+    KytyShim::Entry::JoinPrestart(true);
+    static_cast<void>(KytyShim::Entry::Renderer());
+    auto& state = KytyShim::Present::State();
     Libs::Graphics::WindowContext* host = nullptr;
     {
         std::lock_guard lock(state.mutex);
-        if (state.window == nullptr) throw std::runtime_error("arch presentation: the Arch GPU started without its window context");
-        if (state.attaching || state.windowHandle != nullptr) throw std::runtime_error("arch presentation: the Arch presenter is already bound to a window and cannot move to another one");
+        if (state.window == nullptr) throw std::runtime_error("kyty presentation: the Kyty GPU started without its window context");
+        if (state.attaching || state.windowHandle != nullptr) throw std::runtime_error("kyty presentation: the Kyty presenter is already bound to a window and cannot move to another one");
         for (const char* needed : window.extensions) {
             bool enabled = false;
             for (const char* name : state.window->host_extensions) enabled = enabled || std::strcmp(name, needed) == 0;
-            if (!enabled) throw std::runtime_error(std::string("arch presentation: the window needs the Vulkan instance extension ") + needed + ", which the Arch instance did not enable");
+            if (!enabled) throw std::runtime_error(std::string("kyty presentation: the window needs the Vulkan instance extension ") + needed + ", which the Kyty instance did not enable");
         }
         state.createSurface = window.createSurface;
         state.attaching = true;
         host = state.window.get();
     }
-    ArchShim::Present::UpdateDrawableSize(*host, window);
-    host->host_hwnd.store(ArchShim::Present::NotreFenetre());
+    KytyShim::Present::UpdateDrawableSize(*host, window);
+    host->host_hwnd.store(KytyShim::Present::NotreFenetre());
     host->host_new_context.store(window.context);   // le presenteur refait surface et images au prochain affichage
     host->presenter->RequestSwapchainRecreate();
     std::fprintf(stderr, "[greffe2] fenetre branchee (%ux%u)\n", host->graphic_ctx.screen_width, host->graphic_ctx.screen_height);
@@ -800,7 +810,7 @@ extern "C" void AgcDriverAttachWindow_nid_postfix(const AgcDriver::PresentationW
     state.attaching = false;
 }
 
-namespace ArchShim::Present {
+namespace KytyShim::Present {
 namespace {
 // Secours : une image demandee sans passer par le tampon de commandes.
 Libs::Graphics::Presenter::Frame& PreparerMaintenant(Libs::Graphics::RenderContext& renderer, Libs::Graphics::Presenter& presenter, const AgcDriver::DisplayBuffer& buffer) {
@@ -890,7 +900,7 @@ void Compter() {
     if (s < periode) return;
     std::fprintf(stderr, "[greffe2] fps=%.1f fautes=%llu perdues=%llu\n", n / s, static_cast<unsigned long long>(ArchstoneGreffe2Fautes(0)), static_cast<unsigned long long>(ArchstoneGreffe2Fautes(1)));
     std::fflush(stderr);
-    static std::uint64_t avant[LiveCounters::Count] {};   // memes compteurs que ArchGPU-DSW (LIVE_COUNTERS), par image
+    static std::uint64_t avant[LiveCounters::Count] {};   // memes compteurs que KytyPS5-DSW (LIVE_COUNTERS), par image
     std::string ligne = "[greffe2-compteurs]";
     char mot[96];
     for (std::uint32_t i = 0; i < LiveCounters::Count; ++i) {
@@ -914,44 +924,44 @@ void DirePlan(const AgcDriver::DisplayBuffer* plan) {
 }
 
 extern "C" void AgcDriverPresentBuffer_nid_postfix(const AgcDriver::PresentationWindow& window, const AgcDriver::DisplayBuffer& buffer, const AgcDriver::DisplayBuffer* plane, void (*gpuReady)(void*), void* context) {
-    if (gpuReady == nullptr || context == nullptr) throw std::runtime_error("arch presentation: missing GPU completion callback");
-    auto& host = ArchShim::Present::AttachedWindow(window);
-    ArchShim::Present::UpdateDrawableSize(host, window);
-    ArchShim::Present::DirePlan(plane);
+    if (gpuReady == nullptr || context == nullptr) throw std::runtime_error("kyty presentation: missing GPU completion callback");
+    auto& host = KytyShim::Present::AttachedWindow(window);
+    KytyShim::Present::UpdateDrawableSize(host, window);
+    KytyShim::Present::DirePlan(plane);
     auto& presenter = *host.presenter;
-    const auto flip = ArchShim::Present::TakeReadyFlip(context, presenter);
+    const auto flip = KytyShim::Present::TakeReadyFlip(context, presenter);
     if (flip.has_value() && flip->frame != nullptr && flip->source == buffer) {
         presenter.Submit(*flip->frame);
     } else {
         if (flip.has_value() && flip->frame != nullptr) presenter.Discard(*flip->frame);
-        presenter.Submit(ArchShim::Present::PreparerMaintenant(*host.render_context, presenter, buffer));
+        presenter.Submit(KytyShim::Present::PreparerMaintenant(*host.render_context, presenter, buffer));
     }
-    ArchShim::Present::Compter();
+    KytyShim::Present::Compter();
     gpuReady(context);
 }
 
 extern "C" void AgcDriverPresentClear_nid_postfix(const AgcDriver::PresentationWindow& window, bool opaque, const AgcDriver::DisplayBuffer* plane, void (*gpuReady)(void*), void* context) {
     if (gpuReady == nullptr && context == nullptr) {   // menu F1 ouvert, jeu en pause : la derniere image, avec le menu a jour
-        auto& host = ArchShim::Present::AttachedWindow(window);
-        ArchShim::Present::UpdateDrawableSize(host, window);
+        auto& host = KytyShim::Present::AttachedWindow(window);
+        KytyShim::Present::UpdateDrawableSize(host, window);
         auto& p = *host.presenter;
         for (int i = 0; i < 50 && !p.PresentIdle(); ++i) Sleep(1);
         if (p.PresentIdle()) if (auto* derniere = p.PrepareLastFrame()) p.Submit(*derniere, true);
         return;
     }
-    if (gpuReady == nullptr || context == nullptr) throw std::runtime_error("arch presentation: missing GPU completion callback");
-    if (window.width == 0 || window.height == 0) throw std::runtime_error("arch presentation: invalid output extent");
-    auto& host = ArchShim::Present::AttachedWindow(window);
-    ArchShim::Present::UpdateDrawableSize(host, window);
-    ArchShim::Present::DirePlan(plane);
+    if (gpuReady == nullptr || context == nullptr) throw std::runtime_error("kyty presentation: missing GPU completion callback");
+    if (window.width == 0 || window.height == 0) throw std::runtime_error("kyty presentation: invalid output extent");
+    auto& host = KytyShim::Present::AttachedWindow(window);
+    KytyShim::Present::UpdateDrawableSize(host, window);
+    KytyShim::Present::DirePlan(plane);
     auto& presenter = *host.presenter;
-    if (const auto flip = ArchShim::Present::TakeReadyFlip(context, presenter); flip.has_value() && flip->frame != nullptr) presenter.Discard(*flip->frame);
+    if (const auto flip = KytyShim::Present::TakeReadyFlip(context, presenter); flip.has_value() && flip->frame != nullptr) presenter.Discard(*flip->frame);
     presenter.SubmitBlank(window.width, window.height, opaque);
     gpuReady(context);
 }
 
 extern "C" void AgcDriverReleaseWindow_nid_postfix(void* window) {
-    auto& state = ArchShim::Present::State();
+    auto& state = KytyShim::Present::State();
     std::lock_guard lock(state.mutex);
     if (window != nullptr && state.windowHandle == window) state.windowHandle = nullptr;
 }

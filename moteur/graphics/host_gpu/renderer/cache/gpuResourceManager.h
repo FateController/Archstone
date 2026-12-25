@@ -28,7 +28,7 @@ class GpuResourceManager {
 public:
 	GpuResourceManager(GraphicContext& graphics, CommandScheduler& scheduler);
 	~GpuResourceManager();
-	ARCH_CLASS_NO_COPY(GpuResourceManager);
+	KYTY_CLASS_NO_COPY(GpuResourceManager);
 
 	[[nodiscard]] BufferCache&  GetBufferCache() { return m_buffer_cache; }
 	[[nodiscard]] TextureCache& GetTextureCache() { return m_texture_cache; }
@@ -44,7 +44,7 @@ public:
 		return m_page_manager.WatchedSpan(vaddr, size, first, end);
 	}
 	void SyncProtection(uint64_t vaddr, uint64_t size) { m_page_manager.SyncProtection(vaddr, size); }
-	// ARCH_READ_GUARD: the page's trackers' protection after its read guard's fault was served (PageManager).
+	// KYTY_READ_GUARD: the page's trackers' protection after its read guard's fault was served (PageManager).
 	void SettleProtection(uint64_t vaddr) { m_page_manager.SettleProtection(vaddr); }
 	// (PageManager::WatchedRuns: for a holder of the guest address-space lock.)
 	void WatchedRuns(uint64_t vaddr, uint64_t size, std::vector<PageManager::WatchedRun>* runs) const {
@@ -69,7 +69,7 @@ public:
 	void UnmapMemoryBatch(const std::vector<std::pair<uint64_t, uint64_t>>& ranges, bool releasing = false);
 	// The game freed the range and keeps it mapped (LibKernel::Memory::NoteGameFree): queued for the GPU thread, whose
 	// commands run before any later submission (and between the packets of the one under way), without waiting. The
-	// buffers it holds go as for an unmap (BufferCache::DropFreedRange). ARCH_ENGINE_FREE_BUFFERS=0: nothing; =2: their
+	// buffers it holds go as for an unmap (BufferCache::DropFreedRange). KYTY_ENGINE_FREE_BUFFERS=0: nothing; =2: their
 	// GPU-written bytes dropped instead of read back first.
 	void               FreedByGame(uint64_t vaddr, uint64_t size);
 	// GPU thread, while it has nothing else to do (GuestGpu::ThreadRun): a freed range whose copies completed written back
@@ -113,7 +113,7 @@ public:
 	[[nodiscard]] int UnmappedSinceLogged(uint64_t epoch, uint64_t vaddr, uint64_t size) const noexcept;
 
 	bool PrepareBdaReadRanges(std::span<const GuestRange> ranges);
-	// (ARCH_SPECULATE=4: EnsureBdaReadable for the ranges not known held at the registration epoch that stands.)
+	// (KYTY_SPECULATE=4: EnsureBdaReadable for the ranges not known held at the registration epoch that stands.)
 	void EnsureBdaReadableMemo(std::span<const GuestRange> ranges);
 	// After each completed submission: its shaders' fault records and the image downloads.
 	void               EndSubmission();
@@ -166,7 +166,7 @@ private:
 	static constexpr uint64_t UnmapGranuleBits = 14, UnmapLeafBits = 16;
 	std::unordered_map<uint64_t, std::unique_ptr<uint64_t[]>> m_unmap_epochs;
 	uint64_t m_unmap_latest = 0; // the latest unmap's mapping epoch
-	// spec_unmap_list (under ARCH_SPECULATE=4 only, the mode read at each use): the unmaps
+	// spec_unmap_list (under KYTY_SPECULATE=4 only, the mode read at each use): the unmaps
 	// in epoch order, rounded out to granules (GPU
 	// thread); `m_unmap_log_dropped` the newest epoch dropped from its front. The commit's Changed asks for one `since` (the
 	// result's mapping epoch) over every range it read, ~40,000 a frame in an area transition, each a hash lookup and a

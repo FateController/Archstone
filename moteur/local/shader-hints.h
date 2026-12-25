@@ -1,11 +1,11 @@
 #pragma once
-// arch_shader_precompile --make-hints and --apply-hints (shader-hints.cpp): the shaders as recorded play specialized
+// kyty_shader_precompile --make-hints and --apply-hints (shader-hints.cpp): the shaders as recorded play specialized
 // them (warmup recordings, PipelineCache's), without the game's code, which a release ships for each game version
 // (tools/local/static-precompile/hints-<title>_<version>.hints). A recorded seed file holds the game's code, so only
 // the PC that played has one; the hints are completed on every other PC with the code of its own seed file (made
 // from its game files by --make-seeds), into the recorded seed file precompile-windows.ps1 compiles with the seeds.
 //
-// A hint file: the identity line "ArchShaderHints1:<title>_<version>\n", the XXH3-64 of the body, the body
+// A hint file: the identity line "KytyShaderHints1:<title>_<version>\n", the XXH3-64 of the body, the body
 // compressed (one zstd frame). The body is a seed file's (each list: its count, then each entry's word count and
 // words): records as the warmup schema writes them (shader-warmup-cache.h Visit), but with the code and the back
 // code each [word count, XXH3-64 low, high] and no static key (BuildStageStaticKey makes it from the input info),

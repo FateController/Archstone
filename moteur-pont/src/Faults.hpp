@@ -1,11 +1,11 @@
-#ifndef CORE_LIBS_PRX_LIBSCEAGCDRIVER_ARCHSHIM_SRC_FAULTS_HPP
-#define CORE_LIBS_PRX_LIBSCEAGCDRIVER_ARCHSHIM_SRC_FAULTS_HPP
+#ifndef CORE_LIBS_PRX_LIBSCEAGCDRIVER_KYTYSHIM_SRC_FAULTS_HPP
+#define CORE_LIBS_PRX_LIBSCEAGCDRIVER_KYTYSHIM_SRC_FAULTS_HPP
 
 #ifndef _WIN32
 #include <csignal>
 #endif
 
-namespace ArchShim {
+namespace KytyShim {
 
 void InstallFaultChain();
 void RemoveFaultChain();

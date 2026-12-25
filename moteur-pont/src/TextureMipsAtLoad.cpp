@@ -1,7 +1,7 @@
 // TextureMipsAtLoad.cpp - le streamer de textures de Demon's Souls ne charge plus les 1 ou 2 plus grands niveaux
 // des grosses textures compressees (Claude, 05/12).
 //
-// Logique reprise de ArchGPU (loader/demonsSoulsTextureMips.cpp, GPL-2), reecrite pour ArchShim. Chez Arch
+// Logique reprise de KytyPS5 (loader/demonsSoulsTextureMips.cpp, GPL-2), reecrite pour KytyShim. Chez Kyty
 // (RTX 2060, une heure de changements de monde) : 163 images lentes -> 31, pire image 149 ms -> 60 ms,
 // 33,2 -> 35,6 fps.
 //
@@ -13,7 +13,7 @@
 // sinon le GPU lirait des niveaux jamais streames.
 //
 // Site : 10 octets (sub r15d, esi ; mov rsi, [rip+d]) remplaces par un saut rel32 vers un stub a moins de 2 Gio.
-// Le chargement RIP-relatif deplace est reemis en absolu. esi et r8 sont libres a cet endroit (Arch, verifie :
+// Le chargement RIP-relatif deplace est reemis en absolu. esi et r8 sont libres a cet endroit (Kyty, verifie :
 // le code apres le site les recharge avant usage).
 //
 // Levier : APS5_TEXTURE_MIPS_LOAD = 1 ou 2 (niveaux retires). 0 ou absent (DEFAUT) : inerte, aucun journal.

@@ -64,20 +64,20 @@ const char* StageName(ShaderType stage) {
 	}
 }
 
-// ARCH_SHADER_DUMP_ONLY=<hash,hash,...>: ARCH_SHADER_DUMP writes only these programs.
+// KYTY_SHADER_DUMP_ONLY=<hash,hash,...>: KYTY_SHADER_DUMP writes only these programs.
 bool DumpSelected(uint64_t hash) {
 	static const std::string only = [] {
-		const char* value = std::getenv("ARCH_SHADER_DUMP_ONLY");
+		const char* value = std::getenv("KYTY_SHADER_DUMP_ONLY");
 		return value != nullptr ? std::string(value) : std::string();
 	}();
 	return only.empty() || only.find(fmt::format("{:016x}", hash)) != std::string::npos;
 }
 
-// ARCH_SHADER_DUMP=<dir>: the guest ISA and its disassembly for every translated shader, once
+// KYTY_SHADER_DUMP=<dir>: the guest ISA and its disassembly for every translated shader, once
 // per stage and hash (<dir>/<stage>_<hash>.bin and .rdna2), without the debug logging.
 void DumpDecodedShader(const CompileOptions& options, std::span<const uint32_t> code,
                        const Decoder::Program& decoded) {
-	static const char* const dir = std::getenv("ARCH_SHADER_DUMP");
+	static const char* const dir = std::getenv("KYTY_SHADER_DUMP");
 	if (dir == nullptr || *dir == '\0' || !DumpSelected(options.shader_hash)) {
 		return;
 	}
@@ -99,10 +99,10 @@ void DumpDecodedShader(const CompileOptions& options, std::span<const uint32_t> 
 	}
 }
 
-// With ARCH_SHADER_DUMP: the renderer-facing resource table (index = the slot a frame capture
+// With KYTY_SHADER_DUMP: the renderer-facing resource table (index = the slot a frame capture
 // reports) and the final IR, as <stage>_<hash>.ir, once per stage and hash.
 void DumpShaderIr(const CompileOptions& options, const IR::Program& ir) {
-	static const char* const dir = std::getenv("ARCH_SHADER_DUMP");
+	static const char* const dir = std::getenv("KYTY_SHADER_DUMP");
 	if (dir == nullptr || *dir == '\0' || !DumpSelected(options.shader_hash)) {
 		return;
 	}

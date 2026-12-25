@@ -1,5 +1,5 @@
 #version 450
-// DLSS's image sharpened (ARCH_DLSS_SHARPNESS, renderSuperResolution.cpp; issue #224: the game's own TAA sharpens its
+// DLSS's image sharpened (KYTY_DLSS_SHARPNESS, renderSuperResolution.cpp; issue #224: the game's own TAA sharpens its
 // image, DLSS in its place does not): read from DLSS's own output (source) into the game's (target), with the game's
 // exposure as sr-exposure.comp applies it. The sharpening is RCAS, FSR 1's robust contrast adaptive sharpening: a cross
 // of five taps, the centre pushed away from its four neighbours as far as their range allows without clipping, less in
@@ -14,7 +14,7 @@ layout(push_constant) uniform Parameters {
     uint  width;
     uint  height;
     uint  index;
-    float sharpness; // the lobe's scale: 2^(2 s - 2) for ARCH_DLSS_SHARPNESS s, as FSR 3 maps its sharpness
+    float sharpness; // the lobe's scale: 2^(2 s - 2) for KYTY_DLSS_SHARPNESS s, as FSR 3 maps its sharpness
 } parameters;
 
 vec3 Tap(ivec2 p, float scale) {

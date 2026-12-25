@@ -19,7 +19,7 @@ public:
 	// The owner must stop all PageManager callers before destruction.
 	~PageManager();
 
-	ARCH_CLASS_NO_COPY(PageManager);
+	KYTY_CLASS_NO_COPY(PageManager);
 
 	[[nodiscard]] uint64_t GetPageSize() const;
 	// A hint only: callers must still check exact GPU ownership before reading
@@ -34,16 +34,16 @@ public:
 	// changed behind the tracker's back (a guest mprotect). Unwatched pages keep theirs.
 	void ReapplyProtection(uint64_t vaddr, uint64_t size);
 
-	// ARCH_ASYNC_REPROTECT: while a sink is set on this thread, adding write watchers
+	// KYTY_ASYNC_REPROTECT: while a sink is set on this thread, adding write watchers
 	// updates the page state but records the address ranges instead of changing the host
 	// protection; ReapplyProtection of those ranges applies the current state later.
 	struct DeferredRange {
 		uint64_t address = 0, size = 0;
 	};
 	static void SetDeferredWriteProtectSink(std::vector<DeferredRange>* sink) noexcept;
-	// ARCH_SPEC_PROTECT_ASYNC (live spec_protect_async; ARCH_SPECULATE=4 only): the calling thread (the GPU thread,
+	// KYTY_SPEC_PROTECT_ASYNC (live spec_protect_async; KYTY_SPECULATE=4 only): the calling thread (the GPU thread,
 	// deferring its read protections and keeping their per-page marks) may hand an upload of a buffer GPU work writes its
-	// write protection as ARCH_ASYNC_REPROTECT hands a read-only one's (MemoryTracker::ForEachUploadRange); the job is
+	// write protection as KYTY_ASYNC_REPROTECT hands a read-only one's (MemoryTracker::ForEachUploadRange); the job is
 	// ReapplyWrittenProtection: ReapplyProtection, except that a page whose no access the GPU thread still holds pending
 	// gets its write watchers' protection (read-only), the no access left to that flush.
 	// `jobs`: the queued jobs this call does (NoteWrittenArmQueued counts each as it is pushed; merged ones together).
@@ -78,7 +78,7 @@ public:
 	// after a submission, a label or a guest command of the GPU thread: it flushes before each of them.
 	static void DeferReadProtection(bool on) noexcept;
 	static void FlushDeferredProtection() noexcept;
-	// ARCH_SPEC_PROTECT_ASYNC (live spec_protect_async; ARCH_SPECULATE=4 only): as FlushDeferredProtection, at a
+	// KYTY_SPEC_PROTECT_ASYNC (live spec_protect_async; KYTY_SPECULATE=4 only): as FlushDeferredProtection, at a
 	// submission (CommandScheduler::SubmitBuffers, before it takes its upload sequence): the pending no-access ranges
 	// handed to the upload worker, each a job `push` queues there, instead of applied here. Each is applied once, by the
 	// job or by the GPU thread's next other flush (FlushDeferredProtection, DeferReadProtection(false)), whichever comes
@@ -93,11 +93,11 @@ public:
 	// which the guest can learn that work it submitted ran (above). Until then the guest writes no memory that work
 	// reads: guest memory the GPU thread's translation reads twice in one epoch was not changed by the guest in
 	// between, unless the guest raced its own GPU work. A game thread's own serve of GPU results (S299,
-	// ARCH_SELF_SERVE) is such a point too: SelfServeObserved, before the serve gives its pages back, moves every
+	// KYTY_SELF_SERVE) is such a point too: SelfServeObserved, before the serve gives its pages back, moves every
 	// thread's epoch (a count added to it).
 	[[nodiscard]] static uint64_t ObservationEpoch() noexcept;
 	static void                   SelfServeObserved() noexcept;
-	// S299 (ARCH_SELF_SERVE) guard 2: game threads' serves (BufferCache::SelfServe), armed by the GPU thread between
+	// S299 (KYTY_SELF_SERVE) guard 2: game threads' serves (BufferCache::SelfServe), armed by the GPU thread between
 	// packets. A serve gives GPU-written pages back on its own thread: their read watcher goes, under the page's region
 	// lock, while this thread may still hold a no access for them pending (DeferReadProtection), which its flush would
 	// apply after the give-back, unchecked, leaving a page the GPU no longer owns without access. Armed, the GPU thread
@@ -115,7 +115,7 @@ public:
 	// protecting the page meanwhile is not undone.
 	[[nodiscard]] bool RestoreIfUnwatched(uint64_t vaddr) noexcept;
 	// The page's protection as its watchers have it, or the guest's own when none holds it, under the page's lock
-	// (ARCH_READ_GUARD: a guard armed again after its fault may outlive a change another thread made meanwhile).
+	// (KYTY_READ_GUARD: a guard armed again after its fault may outlive a change another thread made meanwhile).
 	void SettleProtection(uint64_t vaddr) noexcept;
 	// From the first to the end of the last page of [vaddr, vaddr + size) a watcher holds (its host protection is the
 	// trackers'), by the pages' state: no system call. False when no page of the range has one.

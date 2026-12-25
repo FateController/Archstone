@@ -26,7 +26,7 @@ class Builder {
 public:
 	explicit Builder(uint32_t version = 0x00010300u);
 	~Builder();
-	ARCH_CLASS_DEFAULT_COPY(Builder);
+	KYTY_CLASS_DEFAULT_COPY(Builder);
 
 	uint32_t AllocateId();
 	void     RequireVersion(uint32_t version);

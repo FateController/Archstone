@@ -1,5 +1,5 @@
-#ifndef ARCH_LIBS_DUALSENSE_BLUETOOTH_H_
-#define ARCH_LIBS_DUALSENSE_BLUETOOTH_H_
+#ifndef KYTY_LIBS_DUALSENSE_BLUETOOTH_H_
+#define KYTY_LIBS_DUALSENSE_BLUETOOTH_H_
 
 #include <cstdint>
 
@@ -11,4 +11,4 @@ void     Close(Stream* stream);
 void     Shutdown();
 } // namespace Libs::Controller::DualSenseBluetooth
 
-#endif /* ARCH_LIBS_DUALSENSE_BLUETOOTH_H_ */
+#endif /* KYTY_LIBS_DUALSENSE_BLUETOOTH_H_ */

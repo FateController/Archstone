@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_THREADS_H_
-#define ARCH_COMMON_THREADS_H_
+#ifndef KYTY_COMMON_THREADS_H_
+#define KYTY_COMMON_THREADS_H_
 
 #include "common/common.h"
 
@@ -46,7 +46,7 @@ public:
 	// The id is unique and can't be reused by another thread.
 	static int GetThreadIdUnique();
 
-	ARCH_CLASS_NO_COPY(Thread);
+	KYTY_CLASS_NO_COPY(Thread);
 
 private:
 	std::unique_ptr<ThreadPrivate> m_thread;
@@ -63,7 +63,7 @@ public:
 
 	friend class CondVar;
 
-	ARCH_CLASS_NO_COPY(Mutex);
+	KYTY_CLASS_NO_COPY(Mutex);
 
 private:
 	std::unique_ptr<MutexPrivate> m_mutex;
@@ -82,7 +82,7 @@ public:
 	static void SignalThread(int thread_id);
 	static void SetWaitPollCallback(wait_poll_func_t callback);
 
-	ARCH_CLASS_NO_COPY(CondVar);
+	KYTY_CLASS_NO_COPY(CondVar);
 
 private:
 	std::unique_ptr<CondVarPrivate> m_cond_var;
@@ -97,7 +97,7 @@ public:
 
 	~LockGuard() { m_mutex.Unlock(); }
 
-	ARCH_CLASS_NO_COPY(LockGuard);
+	KYTY_CLASS_NO_COPY(LockGuard);
 
 private:
 	mutex_type& m_mutex;
@@ -105,4 +105,4 @@ private:
 
 } // namespace Common
 
-#endif /* ARCH_COMMON_THREADS_H_ */
+#endif /* KYTY_COMMON_THREADS_H_ */

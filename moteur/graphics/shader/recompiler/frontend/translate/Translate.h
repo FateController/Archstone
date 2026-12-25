@@ -71,7 +71,7 @@ constexpr uint32_t TranslatorFeatureNativeFloatMinMax = 4u;
 // RTX 5090 at 1-1, 4K: GPU -3%; the heaviest compute shaders 4-14% fewer instructions).
 constexpr uint32_t TranslatorFeatureExecSelects = 8u;
 // Address loads from one base in a block share the first one's page walk where they stay in its page (LoadBda). Measured
-// on the Steam Deck only: in the Steam Deck build's default set; elsewhere ARCH_BDA_GROUP_WALKS=1.
+// on the Steam Deck only: in the Steam Deck build's default set; elsewhere KYTY_BDA_GROUP_WALKS=1.
 constexpr uint32_t TranslatorFeatureBdaGroupWalks = 16u;
 // Pixel shaders' DPP quad_perm moves read by quad operations, defined on helper pixels where a shuffle is not (the
 // derivatives at triangle edges: the debug menu font's lines, PR #243); with the GPU's quad operations only.
@@ -87,7 +87,7 @@ constexpr uint32_t TranslatorFeatureUnfusedMad = 64u;
 // meet in one barrier-free stretch (LdsBarriers: the two halves of a lane-local wave are two subgroups, not in lockstep);
 // DS_*_ADDTID through the wave's lane (IR WaveLaneId), a lane's own slot of a 64-dword window whose base (M0 a constant
 // on every path) the proof knows, so two of one window or of disjoint windows need no barrier; DPP whose row mask treats
-// the halves apart refused. Off unless ARCH_LANE_LOCAL_WIDE=1 (not in TranslatorFeatures until measured: it
+// the halves apart refused. Off unless KYTY_LANE_LOCAL_WIDE=1 (not in TranslatorFeatures until measured: it
 // changes those programs' SPIR-V).
 constexpr uint32_t TranslatorFeatureLaneLocalWide = 128u;
 // Pixel shaders that read the barycentrics (the I/J the GCN pixel shader starts with in v0/v1) without any per-vertex
@@ -110,7 +110,7 @@ constexpr uint32_t TranslatorFeatures = TranslatorFeatureCooperativeHalves | Tra
                                         TranslatorFeatureNativeFloatMinMax | TranslatorFeatureExecSelects |
                                         TranslatorFeaturePixelQuadReads | TranslatorFeatureUnfusedMad |
                                         TranslatorFeatureAmdBarycentrics | TranslatorFeaturePixelInterlock
-#if defined(ARCH_STEAM_DECK)
+#if defined(KYTY_STEAM_DECK)
                                         | TranslatorFeatureBdaGroupWalks
 #endif
     ;
@@ -124,17 +124,17 @@ constexpr uint32_t TranslatorFeaturesWithNextPrecompile = TranslatorFeatureExecS
 // change 19,787 of the 1.07 seeds' 20,043 programs.
 constexpr uint32_t TranslatorFeaturesBroad = TranslatorFeatureExecSelects | TranslatorFeatureUnfusedMad;
 // Those the translation uses (default: all; the emulator sets those its static store was made with before it translates
-// anything). ARCH_LANE_LOCAL_COOP=0/1 overrides the cooperative halves either way, ARCH_TABLE_SLOTS_AT_USE=0/1 the
-// table slots' loads, ARCH_NATIVE_FLOAT_MIN_MAX=0/1 the float min/max, ARCH_EXEC_SELECTS=0/1 the EXEC selects,
-// ARCH_BDA_GROUP_WALKS=0/1 the shared page walks, ARCH_PIXEL_QUAD_READS=0/1 the pixel shaders' quad reads,
-// ARCH_UNFUSED_MAD=0/1 the multiply-adds, ARCH_AMD_BARYCENTRICS=0/1 the AMD barycentrics (1 only to look at that
+// anything). KYTY_LANE_LOCAL_COOP=0/1 overrides the cooperative halves either way, KYTY_TABLE_SLOTS_AT_USE=0/1 the
+// table slots' loads, KYTY_NATIVE_FLOAT_MIN_MAX=0/1 the float min/max, KYTY_EXEC_SELECTS=0/1 the EXEC selects,
+// KYTY_BDA_GROUP_WALKS=0/1 the shared page walks, KYTY_PIXEL_QUAD_READS=0/1 the pixel shaders' quad reads,
+// KYTY_UNFUSED_MAD=0/1 the multiply-adds, KYTY_AMD_BARYCENTRICS=0/1 the AMD barycentrics (1 only to look at that
 // translation elsewhere: a GPU without VK_AMD_shader_explicit_vertex_parameter refuses its pipelines),
-// ARCH_PIXEL_INTERLOCK=0/1 the pixel interlock (1 only where the device has it: whatever the store was made with).
+// KYTY_PIXEL_INTERLOCK=0/1 the pixel interlock (1 only where the device has it: whatever the store was made with).
 void                   SetTranslatorFeatures(uint32_t features);
 [[nodiscard]] uint32_t TranslatorFeatureSet();
 // Those this GPU's translation may use (default: all) and those it uses whatever the store was made with (`required`,
 // default: none), set with the device before anything is translated: TranslatorFeatureSet() holds no others (but those
-// ARCH_LANE_LOCAL_COOP=1 / ARCH_TABLE_SLOTS_AT_USE=1 / ARCH_NATIVE_FLOAT_MIN_MAX=1 force), and a static store made
+// KYTY_LANE_LOCAL_COOP=1 / KYTY_TABLE_SLOTS_AT_USE=1 / KYTY_NATIVE_FLOAT_MIN_MAX=1 force), and a static store made
 // without the others is up to date.
 void                   SetTranslatorDeviceFeatures(uint32_t features, uint32_t required = 0);
 [[nodiscard]] uint32_t TranslatorDeviceFeatures();

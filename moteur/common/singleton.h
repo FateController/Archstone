@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_SINGLETON_H_
-#define ARCH_COMMON_SINGLETON_H_
+#ifndef KYTY_COMMON_SINGLETON_H_
+#define KYTY_COMMON_SINGLETON_H_
 
 #include <cstdlib>
 #include <new>
@@ -19,7 +19,7 @@ public:
 		return g_m_instance;
 	}
 
-	ARCH_CLASS_NO_COPY(Singleton);
+	KYTY_CLASS_NO_COPY(Singleton);
 
 protected:
 	Singleton();
@@ -33,4 +33,4 @@ private:
 
 } // namespace Common
 
-#endif /* ARCH_COMMON_SINGLETON_H_ */
+#endif /* KYTY_COMMON_SINGLETON_H_ */

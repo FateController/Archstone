@@ -1,4 +1,4 @@
-// [greffe2] std::atomic::wait / notify de ce module par WaitOnAddress de Windows, comme la version Windows de ArchGPU-DSW.
+// [greffe2] std::atomic::wait / notify de ce module par WaitOnAddress de Windows, comme la version Windows de KytyPS5-DSW.
 // La bibliotheque du compilateur les fait avec un verrou et une condition : 20 % du fil de rendu en attentes et reveils (partie7).
 // Ces quatre fonctions remplacent, dans ce module seulement, celles de libstdc++-6.dll (contrat : bits/atomic_wait.h de GCC 16.2).
 #include <atomic>

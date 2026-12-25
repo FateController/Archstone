@@ -134,7 +134,7 @@ public:
 	[[nodiscard]] size_t Copied() const { return m_copied.load(std::memory_order_relaxed); }
 	[[nodiscard]] size_t Captured() const { return m_captured.load(std::memory_order_relaxed); }
 	[[nodiscard]] size_t LeftOut() const { return m_left_out.load(std::memory_order_relaxed); }
-	// ARCH_PRECOMPILE_CLAIMS=<dir>: the shards of one precompile share the keys they hold (a file each),
+	// KYTY_PRECOMPILE_CLAIMS=<dir>: the shards of one precompile share the keys they hold (a file each),
 	// so a pipeline the seeds of several shards make is compiled by one of them, not by each.
 	[[nodiscard]] bool   Claimed(const PipelineBinaries::Key& key) const;
 	[[nodiscard]] size_t ClaimedElsewhere() const { return m_claimed.load(std::memory_order_relaxed); }

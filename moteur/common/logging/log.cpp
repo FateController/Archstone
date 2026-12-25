@@ -87,14 +87,14 @@ static void SetupLogger() {
 
 	switch (g_direction) {
 		case Direction::Silent:
-			g_logger = MakeLogger("arch", std::make_shared<spdlog::sinks::null_sink_mt>());
+			g_logger = MakeLogger("kyty", std::make_shared<spdlog::sinks::null_sink_mt>());
 			break;
 		case Direction::Console:
-			g_logger = MakeLogger("arch", std::make_shared<spdlog::sinks::stdout_sink_mt>());
+			g_logger = MakeLogger("kyty", std::make_shared<spdlog::sinks::stdout_sink_mt>());
 			break;
 		case Direction::File:
 			if (!g_output_file.empty()) {
-				g_logger = MakeFileLogger("arch", g_output_file);
+				g_logger = MakeFileLogger("kyty", g_output_file);
 			}
 			break;
 	}

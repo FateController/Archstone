@@ -6,7 +6,7 @@
 #include <atomic>
 #include <cstdio>
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 #include <windows.h> // IWYU pragma: keep
 
 #include <csignal>
@@ -45,7 +45,7 @@ static_assert(decltype(g_handler)::is_always_lock_free);
 static_assert(decltype(g_install_state)::is_always_lock_free);
 #endif
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_LINUX
+#if KYTY_PLATFORM == KYTY_PLATFORM_LINUX
 
 // macOS uses the same POSIX platform setting and needs a signal stack too.
 class ThreadSignalStack {
@@ -75,7 +75,7 @@ public:
 
 	[[nodiscard]] bool IsInitialized() const { return m_memory != nullptr; }
 
-	ARCH_CLASS_NO_COPY(ThreadSignalStack)
+	KYTY_CLASS_NO_COPY(ThreadSignalStack)
 
 private:
 	void*   m_memory = nullptr;
@@ -90,7 +90,7 @@ bool InitializeThreadSignalStack() {
 
 #endif
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 
 static std::atomic<GuardPageHandler> g_guard_page_handler {nullptr};
 
@@ -113,7 +113,7 @@ void SetProbeHandler(ProbeHandler handler) {
 }
 
 // RunOnGuestStack (pthread.cpp) runs guest code with the TEB's stack range set to the guest stacks' region
-// (ARCH_GUEST_TEB_STACK_RANGE_ASM; zeros where the host stack is not above it). Windows cannot dispatch an exception
+// (KYTY_GUEST_TEB_STACK_RANGE_ASM; zeros where the host stack is not above it). Windows cannot dispatch an exception
 // through the guest frames there (guest code has no unwind data): the process ends with the exception's code, whatever
 // a frame would have done with it.
 static bool OnGuestStack() {
@@ -242,7 +242,7 @@ static LONG WINAPI ExceptionFilter(PEXCEPTION_POINTERS exception) noexcept {
 	auto* exception_record = exception->ExceptionRecord;
 	++t_exceptions;
 
-	// A guest page's read guard (ARCH_READ_GUARD): served as the access violation no access raises.
+	// A guest page's read guard (KYTY_READ_GUARD): served as the access violation no access raises.
 	bool read_guard = false;
 	if (exception_record->ExceptionCode == STATUS_GUARD_PAGE_VIOLATION) {
 		// (First: guest stacks, whose guards the guard-page handler takes, lie among guest memory's addresses but are
@@ -441,7 +441,7 @@ static void SignalHandler(int signal_number, siginfo_t* signal_info, void* nativ
 	if (signal_number == SIGSEGV || signal_number == SIGBUS) {
 		info.type             = ExceptionType::AccessViolation;
 		const auto error_code = static_cast<uint64_t>(gregs[REG_ERR]);
-		// A minor-mode page's missing PTE first (sysLinuxVirtual.cpp, ARCH_UFFD_MINOR): mapped again, the access runs again;
+		// A minor-mode page's missing PTE first (sysLinuxVirtual.cpp, KYTY_UFFD_MINOR): mapped again, the access runs again;
 		// so does a write whose page the kernel write-protects while its bits say none.
 		if (signal_number == SIGBUS &&
 		    SysVirtualResolveMinorFault(reinterpret_cast<uint64_t>(signal_info->si_addr),
@@ -496,7 +496,7 @@ static void SignalHandler(int signal_number, siginfo_t* signal_info, void* nativ
 
 #endif
 
-#if ARCH_PLATFORM != ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM != KYTY_PLATFORM_WINDOWS
 // (The signal frame keeps the whole extended state: nothing to count.)
 uint64_t ThreadExceptions() noexcept {
 	return 0;
@@ -515,7 +515,7 @@ bool InstallHandler(Handler handler) {
 
 	g_handler.store(handler, std::memory_order_release);
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 	if (AddVectoredExceptionHandler(0, ExceptionFilter) == nullptr) {
 		g_handler.store(nullptr, std::memory_order_release);
 		g_install_state.store(0, std::memory_order_release);

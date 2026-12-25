@@ -32,7 +32,7 @@ DescriptorHeap::~DescriptorHeap() {
 }
 
 vk::DescriptorSet DescriptorHeap::Commit(vk::DescriptorSetLayout layout) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	EXIT_IF(layout == nullptr);
 
 	auto& batch = m_sets[layout];

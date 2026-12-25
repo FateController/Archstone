@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_FP_ENV_H_
-#define ARCH_COMMON_FP_ENV_H_
+#ifndef KYTY_COMMON_FP_ENV_H_
+#define KYTY_COMMON_FP_ENV_H_
 
 #include <cstdint>
 #include <cstdlib>
@@ -20,10 +20,10 @@ struct FpEnv {
 // cycles) per operation that makes or reads one.
 inline constexpr FpEnv GuestFpEnv {0x9fc0, 0x037f};
 
-// ARCH_GUEST_FP_ENV=0: guest threads keep the host's environment (as before 12 Nov 2026).
+// KYTY_GUEST_FP_ENV=0: guest threads keep the host's environment (as before 12 Nov 2026).
 inline bool GuestFpEnvOn() {
 	static const bool on = [] {
-		const char* value = std::getenv("ARCH_GUEST_FP_ENV");
+		const char* value = std::getenv("KYTY_GUEST_FP_ENV");
 		return value == nullptr || *value == '\0' || value[0] != '0';
 	}();
 	return on;
@@ -41,11 +41,11 @@ inline void WriteFpEnv(FpEnv env) {
 	asm volatile("fldcw %0" : : "m"(env.control) : "memory");
 }
 
-// A thread about to run guest code: the console's environment (unless ARCH_GUEST_FP_ENV=0).
+// A thread about to run guest code: the console's environment (unless KYTY_GUEST_FP_ENV=0).
 inline void EnterGuestFpEnv() {
 	if (GuestFpEnvOn()) WriteFpEnv(GuestFpEnv);
 }
 
 } // namespace Common
 
-#endif /* ARCH_COMMON_FP_ENV_H_ */
+#endif /* KYTY_COMMON_FP_ENV_H_ */

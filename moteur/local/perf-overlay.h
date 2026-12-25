@@ -1,6 +1,6 @@
 #ifndef EMULATOR_SRC_LOCAL_PERF_OVERLAY_H_
 #define EMULATOR_SRC_LOCAL_PERF_OVERLAY_H_
-// The numbers of the frame rate panel (ARCH_FPS_HUD, drawn by SystemOverlay): the guest's frame times (flip to flip,
+// The numbers of the frame rate panel (KYTY_FPS_HUD, drawn by SystemOverlay): the guest's frame times (flip to flip,
 // with the render thread's busy part of each) and, in the detailed panel, the machine's: the GPU (NVIDIA: the
 // driver's NVML), video memory, the processor's cores and memory.
 #include <cstddef>
@@ -10,7 +10,7 @@
 
 namespace PerfOverlay {
 
-// 0 off, 1 the frame rate with the frame-time graph, 2 detailed (GPU, processor, memory): ARCH_FPS_HUD at start-up
+// 0 off, 1 the frame rate with the frame-time graph, 2 detailed (GPU, processor, memory): KYTY_FPS_HUD at start-up
 // (the launcher's Overlay), then F8 in the game (CycleLevel).
 [[nodiscard]] int Level();
 // The next level (off, frame rate, detailed, off...); returns it.

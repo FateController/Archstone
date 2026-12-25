@@ -28,7 +28,7 @@
 #include "graphics/shader/recompiler/ir/passes/ResourceMaterialization.h"
 #include "graphics/shader/shader.h"
 #include "kernel/memory.h"
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 #include "vulkan-recording.h"
 #endif
 
@@ -48,7 +48,7 @@
 #endif
 
 extern "C" {
-[[gnu::used]] volatile std::atomic_uint32_t arch_local_binding_scratch_mode {1};
+[[gnu::used]] volatile std::atomic_uint32_t kyty_local_binding_scratch_mode {1};
 }
 
 namespace Libs::Graphics {
@@ -179,7 +179,7 @@ NativeStorageBuffer(RenderContext& context, const PreparedBindings::BufferSource
 	}
 	SetVulkanObjectNameF(
 	    graphics.device, result.buffer,
-	    "Arch.{}.StorageBuffer[slot={} guest=0x{:016x} size=0x{:x} access={} formatted={}]",
+	    "Kyty.{}.StorageBuffer[slot={} guest=0x{:016x} size=0x{:x} access={} formatted={}]",
 	    ShaderStageResourceName(stage), slot, address, size, access, resource.formatted);
 	return result;
 }
@@ -563,21 +563,21 @@ static bool TextureFromLevel(const ImageInfo& full, uint32_t first, ImageInfo& o
 	return true;
 }
 
-// ARCH_TEXTURE_PREFIX=1|0 (default: on with less than 12 GiB of video memory): a sampled 2D texture whose T# starts at
+// KYTY_TEXTURE_PREFIX=1|0 (default: on with less than 12 GiB of video memory): a sampled 2D texture whose T# starts at
 // level k > 0 is held as the texture of its levels k.. (TextureFromLevel), not whole. The game streams a texture in from
 // its smallest levels and samples a larger one once it is loaded: at 1-1 on an 8 GB laptop 495 of the 913 textures
 // were never sampled from level 0, their larger levels 1.7 GB of the 3.9 GB the textures took, on a card holding 10 GB
 // in its 7.3 GB budget. An image of the whole texture, or of the texture from a lower level, serves the view as before;
 // when the game samples a larger level, the lookup makes the texture from that level (or the whole), and the smaller
 // image goes unused (a new image over its memory ends the resolution cache's hold on it). On with FSR frame generation
-// too (ARCH_FRAMEGEN_BACKEND=fsr): its allocations take about the video memory these levels give back, and none of
+// too (KYTY_FRAMEGEN_BACKEND=fsr): its allocations take about the video memory these levels give back, and none of
 // them is a level the game samples.
 static bool TexturePrefixEnabled(bool small_video_memory) {
-	static const char* const value = std::getenv("ARCH_TEXTURE_PREFIX");
+	static const char* const value = std::getenv("KYTY_TEXTURE_PREFIX");
 	return value != nullptr && value[0] != '\0' ? value[0] != '0' : small_video_memory || FrameGen::UsesFsr();
 }
 
-// ARCH_TEXTURE_REDUCE=0|1|2 (default: 1 on a card of 12 GiB of video memory or less, else 0:
+// KYTY_TEXTURE_REDUCE=0|1|2 (default: 1 on a card of 12 GiB of video memory or less, else 0:
 // GraphicContext::reduce_texture_levels): a sampled 2D block-compressed
 // texture of at least 1024 texels on a side is held without its 1 or 2 largest levels, as a T# from that level would be
 // (TextureFromLevel): its kept levels are the first bytes of its memory, so the left-out ones take no video memory and
@@ -590,13 +590,13 @@ static bool TexturePrefixEnabled(bool small_video_memory) {
 // (loader/demonsSoulsTextureMips.cpp).
 uint32_t TextureReduceLevels(bool reduce_texture_levels) {
 	static const uint32_t levels = [&] {
-		const char*    value  = std::getenv("ARCH_TEXTURE_REDUCE");
+		const char*    value  = std::getenv("KYTY_TEXTURE_REDUCE");
 		const uint32_t chosen = value != nullptr && value[0] != '\0'
 		                            ? static_cast<uint32_t>(std::clamp(std::atoi(value), 0, 2))
 		                            : (reduce_texture_levels ? 1u : 0u);
 		if (chosen != 0) {
 			std::printf("Textures: large block-compressed textures held without their %u largest level(s) "
-			            "(ARCH_TEXTURE_REDUCE=0 keeps them whole)\n",
+			            "(KYTY_TEXTURE_REDUCE=0 keeps them whole)\n",
 			            chosen);
 			std::fflush(stdout);
 		}
@@ -643,7 +643,7 @@ static void HoldFromBaseLevel(TextureCache& cache, TextureCache::ImageDesc& desc
 	desc.view_info.level_count = last - first_held + 1u;
 }
 
-// ARCH_TEXTURE_LAYER_RANGE=1|0 (default: on): a sampled array texture of one
+// KYTY_TEXTURE_LAYER_RANGE=1|0 (default: on): a sampled array texture of one
 // level whose view starts past its first layer is held as the array of the layers the view reads, not whole. The
 // game's streamed texture pool is one T# of ~1700 1024x1024 BC layers (1.7 GB at 0x1009000000, over the shadow-map
 // pool's lent layers) of which a view samples one (base layer 737 at 2-3, 1617 at 4-1): the whole array was made, its
@@ -660,7 +660,7 @@ static void HoldFromBaseLevel(TextureCache& cache, TextureCache::ImageDesc& desc
 // device at 2-3 and 4-1, each new layer count of the pool a whole new image uploaded (issue #9); a 32 GB RTX 5090 held
 // no layer range in a 4-1 tour or a 2-3 walk, the same frames and pictures as without.)
 static bool TextureLayerRangeEnabled() {
-	static const char* const value = std::getenv("ARCH_TEXTURE_LAYER_RANGE");
+	static const char* const value = std::getenv("KYTY_TEXTURE_LAYER_RANGE");
 	return value == nullptr || value[0] != '0';
 }
 
@@ -708,11 +708,11 @@ static void HoldLayerRange(TextureCache& cache, TextureCache::ImageDesc& desc, u
 
 // A sampled array's view: its layers from the base, no more than the shader can reach (ImageResource::max_array_index).
 // The texture-pool views of 1-1 and Stonefang read 256 of up to 2,255 layers; held whole they were images of up to
-// 1 GiB, uploaded in seconds (issue #174, an 8 GB card that then lost the device). ARCH_TEXTURE_LAYER_BOUND=0: every
+// 1 GiB, uploaded in seconds (issue #174, an 8 GB card that then lost the device). KYTY_TEXTURE_LAYER_BOUND=0: every
 // layer to the T#'s last, as before.
 static uint32_t ArrayViewLayers(const ShaderRecompiler::IR::ImageResource& resource, uint32_t layers) {
 	static const bool bound = [] {
-		const char* value = std::getenv("ARCH_TEXTURE_LAYER_BOUND");
+		const char* value = std::getenv("KYTY_TEXTURE_LAYER_BOUND");
 		return value == nullptr || value[0] != '0';
 	}();
 	return bound && resource.max_array_index < layers ? resource.max_array_index + 1u : layers;
@@ -1056,7 +1056,7 @@ TextureBinding RenderExecutor::ResolveTextureUncached(
 	desc.view_info = TextureViewInfo(resource, descriptor, view_format, surface_format, storage,
 	                                 view_levels, desc.info.resources.layers);
 	desc.type = storage ? TextureCache::BindingType::Storage : TextureCache::BindingType::Texture;
-	if (static const bool log_views = std::getenv("ARCH_UPLOAD_LOG") != nullptr; log_views && levels > 1 && !storage) {
+	if (static const bool log_views = std::getenv("KYTY_UPLOAD_LOG") != nullptr; log_views && levels > 1 && !storage) {
 		std::printf("[tsc %llu] TSHARP addr=0x%llx size=0x%llx fmt=%u %ux%u levels=%u base=%u last=%u min_lod=%u warn=%u "
 		            "stats=%d\n",
 		            static_cast<unsigned long long>(__rdtsc()), static_cast<unsigned long long>(address),
@@ -1084,11 +1084,11 @@ TextureBinding RenderExecutor::ResolveTextureUncached(
 	if (!storage && (type == Prospero::ImageType::kColor2D || type == Prospero::ImageType::kColor2DArray)) {
 		HoldFromBaseLevel(texture_cache, desc, m_context.GetGraphics());
 	}
-	// ARCH_TEST_MAX_ARRAY_LAYERS=<n>: textures held as if the GPU's images held no more than n layers. 2048 = NVIDIA's: an
+	// KYTY_TEST_MAX_ARRAY_LAYERS=<n>: textures held as if the GPU's images held no more than n layers. 2048 = NVIDIA's: an
 	// AMD GPU (8192) then binds the texture-pool views past it null as NVIDIA does (issue #24: a picture broken on AMD
-	// alone, after some play); with ARCH_TEXTURE_LAYER_RANGE=0 too, every view of such a pool, as before c3a332ba.
+	// alone, after some play); with KYTY_TEXTURE_LAYER_RANGE=0 too, every view of such a pool, as before c3a332ba.
 	static const uint32_t test_max_layers = [] {
-		const char* value = std::getenv("ARCH_TEST_MAX_ARRAY_LAYERS");
+		const char* value = std::getenv("KYTY_TEST_MAX_ARRAY_LAYERS");
 		return value != nullptr ? static_cast<uint32_t>(std::strtoul(value, nullptr, 10)) : 0u;
 	}();
 	const uint32_t max_layers =
@@ -1247,7 +1247,7 @@ PreparedBindings RenderExecutor::PrepareBindings(const ShaderStageRuntime& runti
 
 void RenderExecutor::PrepareBindingsInto(const ShaderStageRuntime& runtime,
                                          PreparedBindings& prepared) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	EXIT_IF(!runtime);
 	const auto& program  = *runtime.program;
 	const auto& snapshot = runtime.resources;
@@ -1295,7 +1295,7 @@ void RenderExecutor::PrepareBindingsInto(const ShaderStageRuntime& runtime,
 }
 
 void RenderExecutor::FindBuffers(PreparedBindings& prepared) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	EXIT_IF(prepared.runtime == nullptr || !*prepared.runtime);
 	const auto& program  = *prepared.runtime->program;
 	const auto& snapshot = prepared.runtime->resources;
@@ -1324,7 +1324,7 @@ void RenderExecutor::FindBuffers(PreparedBindings& prepared) {
 }
 
 void RenderExecutor::RebindBuffers(PreparedBindings& prepared) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	EXIT_IF(prepared.runtime == nullptr || !*prepared.runtime);
 	const auto& program   = *prepared.runtime->program;
 	const auto& snapshot  = prepared.runtime->resources;
@@ -1334,7 +1334,7 @@ void RenderExecutor::RebindBuffers(PreparedBindings& prepared) {
 	prepared.buffers.clear();
 	prepared.buffers.reserve(program.info.buffers.size());
 	EXIT_IF(prepared.shader_data.size() != layout.ShaderDataDwords());
-	// (ARCH_SPEC_PAIR_DENSE_INDIRECT: a program whose LOD statistics words are in its table block has no shader-data words
+	// (KYTY_SPEC_PAIR_DENSE_INDIRECT: a program whose LOD statistics words are in its table block has no shader-data words
 	// for them (TableBlockDword). Only a table program has them there (BindingLayout), and the table path binds through
 	// PrepareBindingsInto and RebindImages, never here: one reaching here is a table program on the normal path.)
 	EXIT_IF(layout.lod_stats_in_block);
@@ -1380,7 +1380,7 @@ bool RenderExecutor::AcquirableImage(const TextureBinding& binding) {
 }
 
 void RenderExecutor::RebindImages(PreparedBindings& prepared) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	EXIT_IF(prepared.runtime == nullptr || !*prepared.runtime);
 	const auto& program  = *prepared.runtime->program;
 	const auto& snapshot = prepared.runtime->resources;
@@ -1608,7 +1608,7 @@ void RenderExecutor::PrepareBdaBindings(const PreparedBindings& first, const Pre
 	m_context.GetGpuResources().PrepareBda();
 }
 
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 #include "vulkan-descriptor-packet.inc"
 #endif
 
@@ -1620,7 +1620,7 @@ void RenderExecutor::CommitBindings(CommandBuffer&                     buffer,
 	// call, and none of them records a command, so repeats inside it are safe to
 	// drop.
 	const TransitGroup transit_group;
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	auto   vk_buffer        = compute_chain ? buffer.ChainHandle() : buffer.Handle();
 	size_t descriptor_count = 0;
 	size_t write_count      = 0;
@@ -1716,7 +1716,7 @@ void RenderExecutor::CommitBindings(CommandBuffer&                     buffer,
 				                                            ? vk::AccessFlagBits2::eShaderWrite
 				                                            : vk::AccessFlags2 {};
 				// A draw's shader reads the image it writes (the deferred decals' G-buffer): ordered after the last
-				// draw's write with ARCH_DRAW_READ_AFTER_WRITE=1 (Image::GetBarriers, issue #315). A dispatch is
+				// draw's write with KYTY_DRAW_READ_AFTER_WRITE=1 (Image::GetBarriers, issue #315). A dispatch is
 				// ordered by the game's own barriers.
 				image.Transit(vk::ImageLayout::eGeneral,
 				              vk::AccessFlagBits2::eShaderRead | storage_access, {}, vk_buffer,
@@ -1734,7 +1734,7 @@ void RenderExecutor::CommitBindings(CommandBuffer&                     buffer,
 		}
 
 	}
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	if (RecordLocalDescriptors(m_context, vk_buffer, pipeline_bind_point, pipeline,
 	                           prepared_bindings, m_descriptor_buffers, m_descriptor_images)) return;
 #endif

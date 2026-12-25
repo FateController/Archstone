@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_LOGGING_LOG_H_
-#define ARCH_COMMON_LOGGING_LOG_H_
+#ifndef KYTY_COMMON_LOGGING_LOG_H_
+#define KYTY_COMMON_LOGGING_LOG_H_
 
 #include "common/common.h"
 
@@ -63,4 +63,4 @@ inline constexpr auto BrightWhite   = fmt::fg(fmt::terminal_color::bright_white)
 		}                                                                                          \
 	} while (false)
 
-#endif /* ARCH_COMMON_LOGGING_LOG_H_ */
+#endif /* KYTY_COMMON_LOGGING_LOG_H_ */

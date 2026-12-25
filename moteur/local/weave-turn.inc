@@ -27,13 +27,13 @@ static vk::Buffer WeaveBufferHandle(uint64_t bits) {
 	return vk::Buffer(std::bit_cast<VkBuffer>(bits));
 }
 
-// ARCH_WEAVE_TOUCH_ONCE (live weave_touch_once; 1 with the weave): at a parcel's open, one use a buffer it took.
+// KYTY_WEAVE_TOUCH_ONCE (live weave_touch_once; 1 with the weave): at a parcel's open, one use a buffer it took.
 static std::atomic<int64_t>& WeaveTouchOnceSwitch() {
 	static auto& value = LiveSwitch::FindBase("weave_touch_once");
 	return value;
 }
 
-// ARCH_WEAVE_REGION_EPOCHS (live weave_region_epochs; 1 with the weave): the strand test reads a tracker region's CPU
+// KYTY_WEAVE_REGION_EPOCHS (live weave_region_epochs; 1 with the weave): the strand test reads a tracker region's CPU
 // epoch once.
 static std::atomic<int64_t>& WeaveRegionEpochsSwitch() {
 	static auto& value = LiveSwitch::FindBase("weave_region_epochs");
@@ -228,13 +228,13 @@ bool RenderExecutor::WeaveOpen(Weave::Parcel& parcel, bool copies_matched,
 	o.strands_cut     = 0;
 	o.notes           = WeaveTurnNotes().load(std::memory_order_relaxed) != 0;
 	o.notes_skipped   = 0;
-	o.keep            = Weave::KeepDirty(); // (ARCH_WEAVE_KEEP_DIRTY: once an open)
+	o.keep            = Weave::KeepDirty(); // (KYTY_WEAVE_KEEP_DIRTY: once an open)
 	o.keep_uploads    = 0;
 	o.keep_pending    = 0;
-	o.cuts            = Weave::TurnCuts(); // (ARCH_WEAVE_TURN_CUTS: once an open)
+	o.cuts            = Weave::TurnCuts(); // (KYTY_WEAVE_TURN_CUTS: once an open)
 	o.index_lists     = 0;
 	o.marked_parts    = 0;
-	o.lists           = Weave::TurnLists(); // (ARCH_WEAVE_TURN_LISTS: once an open)
+	o.lists           = Weave::TurnLists(); // (KYTY_WEAVE_TURN_LISTS: once an open)
 	o.list_parts      = 0;
 	o.list_events     = 0;
 	o.list_verified   = 0;
@@ -249,7 +249,7 @@ bool RenderExecutor::WeaveOpen(Weave::Parcel& parcel, bool copies_matched,
 	o.refreshes.clear();
 	// The buffers its draws took, each touched once here (their last use, which the worker's lookups owe).
 	auto& buffers = m_context.GetBufferCache();
-	// (ARCH_WEAVE_TOUCH_ONCE: one use a buffer. Its entries are side by side, and the first of them that holds gives
+	// (KYTY_WEAVE_TOUCH_ONCE: one use a buffer. Its entries are side by side, and the first of them that holds gives
 	// the use the rest would repeat within the same collection tick, which changes nothing.)
 	const bool          once    = WeaveTouchOnceSwitch().load(std::memory_order_relaxed) != 0;
 	const Weave::Touch* touched = nullptr;
@@ -264,7 +264,7 @@ bool RenderExecutor::WeaveOpen(Weave::Parcel& parcel, bool copies_matched,
 	return true;
 }
 
-// ARCH_TABLE_UPLOAD (table-uploads.h): the open parcel's new slab copies noted as the GPU thread notes its own (a
+// KYTY_TABLE_UPLOAD (table-uploads.h): the open parcel's new slab copies noted as the GPU thread notes its own (a
 // refused draw's too: the GPU thread draws it, copying the same ranges).
 void RenderExecutor::WeaveNoteTableCopies(const Weave::Parcel& parcel) {
 	const auto& r = *parcel.result;
@@ -289,7 +289,7 @@ void RenderExecutor::WeaveNeedsAt(const uint32_t* packet) {
 	}
 	auto&                          scheduler = m_context.GetCommandScheduler();
 	auto&                          textures  = m_context.GetTextureCache();
-	const bool                     raw_on    = arch_local_draw_read_after_write.load(std::memory_order_relaxed) != 0;
+	const bool                     raw_on    = kyty_local_draw_read_after_write.load(std::memory_order_relaxed) != 0;
 	std::optional<RenderLockGuard> lock;
 	while (o.stretch_cursor < r.stretches.size() && r.stretches[o.stretch_cursor].first_packet <= packet) {
 		const auto  index   = o.stretch_cursor++;
@@ -352,7 +352,7 @@ void RenderExecutor::WeaveNeedsAt(const uint32_t* packet) {
 						break;
 					case Weave::NeedKind::Transit:
 						// (TableDraw transits a set the draw reads and writes at every draw,
-						// ARCH_DRAW_READ_AFTER_WRITE.)
+						// KYTY_DRAW_READ_AFTER_WRITE.)
 						if (o.notes && set != nullptr && !(set->read_after_write && raw_on) &&
 						    set->transit_epoch == textures.ImagesEpoch() && set->transit_state == state) {
 							done = true;
@@ -532,7 +532,7 @@ void RenderExecutor::WeaveTest(uint32_t s) {
 		    WeavePipelineBits(static_cast<const PipelineCache::Pipeline*>(item.pipeline)->pipeline) !=
 		        r.made[first + item.first].pipeline_handle)
 			cut(first + item.first);
-	// ARCH_FRAMEGEN: while the frame has no camera, its first G-buffer draw goes the GPU thread's normal way, whose
+	// KYTY_FRAMEGEN: while the frame has no camera, its first G-buffer draw goes the GPU thread's normal way, whose
 	// hook reads the camera (TableTry's rule; the strands are tested in order, and no flip is inside a parcel).
 	if (FrameGen::Enabled() && FrameGen::WantsCamera())
 		for (auto i = first; i < end; ++i)
@@ -637,7 +637,7 @@ void RenderExecutor::WeaveTest(uint32_t s) {
 				o.refreshes.push_back({.made = at, .set = item.set, .state = item.state});
 		}
 	// The held ranges the guest wrote since: noted here, then asked draw by draw from the first that holds one.
-	// (ARCH_WEAVE_KEEP_DIRTY bit 2, F: by the range's own pages only, TableRangeOwnClean's argument.)
+	// (KYTY_WEAVE_KEEP_DIRTY bit 2, F: by the range's own pages only, TableRangeOwnClean's argument.)
 	const uint32_t keep        = o.keep;
 	const auto     range_dirty = [&](uint64_t address, uint64_t size) {
 		if ((keep & 2u) == 0)
@@ -646,7 +646,7 @@ void RenderExecutor::WeaveTest(uint32_t s) {
 				if (cache.DeferredProtectionPending(region * TRACKER_REGION_SIZE)) return true;
 		return cache.IsRegionCpuModified(address, size);
 	};
-	// ARCH_WEAVE_KEEP_DIRTY bit 1 (E): whether the GPU thread may make held V# `use` of made draw `made` current now
+	// KYTY_WEAVE_KEEP_DIRTY bit 1 (E): whether the GPU thread may make held V# `use` of made draw `made` current now
 	// instead of cutting at it, as its own draw's EnsureBufferContents and ObtainBuffer would (read only): a range,
 	// aligned, no page GPU-written, no guest readback pending over it, and for a formatted V# (`texel`, synced as a
 	// texel buffer's) no image starting at it. The strand's registration test proves the buffer is the one the worker
@@ -667,7 +667,7 @@ void RenderExecutor::WeaveTest(uint32_t s) {
 	thread_local std::vector<Weave::ListRange> failing;
 	failing.clear();
 	uint32_t failing_first = UINT32_MAX;
-	// (ARCH_WEAVE_REGION_EPOCHS: a tracker region's CPU epoch read once a test, as the table path reads it once a
+	// (KYTY_WEAVE_REGION_EPOCHS: a tracker region's CPU epoch read once a test, as the table path reads it once a
 	// lookup: it is the region's, so the ranges within one give the same. A range over several asks as before.)
 	const bool region_epochs = WeaveRegionEpochsSwitch().load(std::memory_order_relaxed) != 0;
 	std::array<std::pair<uint64_t, uint64_t>, 64> known;
@@ -730,7 +730,7 @@ void RenderExecutor::WeaveTest(uint32_t s) {
 				cut(i);
 		}
 	}
-	// The CPU-written indices the worker took as they are, uploaded first. (ARCH_WEAVE_TURN_CUTS bit 2: from the
+	// The CPU-written indices the worker took as they are, uploaded first. (KYTY_WEAVE_TURN_CUTS bit 2: from the
 	// worker's list of the draws that took them, when it made one; ascending, as the walk of every draw finds them.)
 	const auto upload_indices = [&](uint32_t i) {
 		if (const auto& draw = r.made[i];
@@ -832,7 +832,7 @@ std::atomic<int64_t>& RenderExecutor::WeaveTurnNotes() {
 	return value;
 }
 
-// ARCH_WEAVE_TURN_LISTS bit 4 (the verify value 6): a marked part whose worker's events are not the draws today's loop
+// KYTY_WEAVE_TURN_LISTS bit 4 (the verify value 6): a marked part whose worker's events are not the draws today's loop
 // finds (weave_turn_list_mismatch). The first 16 printed, as the contract's mismatches are.
 static void WeaveTurnListMismatch(uint64_t& mismatches, uint32_t strand_draws, uint32_t part_begin, uint32_t part_end,
                                   size_t events, size_t stopped) {
@@ -866,7 +866,7 @@ bool RenderExecutor::WeaveTurnAt(const uint32_t* packet, const uint32_t*& until)
 	auto&          strand = r.strands[s];
 	auto&          st     = o.strands[s];
 	if (!st.tested) WeaveTest(s);
-	// ARCH_WEAVE_CONTRACT: a contract strand's layouts are placed for it whole at its first draw, from its worker's
+	// KYTY_WEAVE_CONTRACT: a contract strand's layouts are placed for it whole at its first draw, from its worker's
 	// marks, and it is spliced from there only: a later draw of it (a late part, a resumed one) is the GPU thread's.
 	const bool contract = r.contract != 0 && strand.contract;
 	if (contract && index != strand.first_made) {
@@ -1032,9 +1032,9 @@ bool RenderExecutor::WeaveTurnAt(const uint32_t* packet, const uint32_t*& until)
 		// of the strand only when the GPU thread has nothing to do before it: its stretch noted no needs and, with the
 		// epoch moved, its targets and images are in place now (NativeXprTargetsPlaced, TableTransitPlaced). Else the
 		// part ends before that pass, and the next part begins there.
-		// (ARCH_WEAVE_CONTRACT: a contract strand's worker tested none of its layouts, so they are placed whatever the
+		// (KYTY_WEAVE_CONTRACT: a contract strand's worker tested none of its layouts, so they are placed whatever the
 		// epoch: at 1 its marked draws only; at 2, the verify, every first use as today's loop places it, the calls value
-		// 1 makes not and those it makes again after them measured, ARCH_WEAVE_CONTRACT's mismatches.)
+		// 1 makes not and those it makes again after them measured, KYTY_WEAVE_CONTRACT's mismatches.)
 		const bool verify     = contract && r.contract >= 2;
 		const bool plant      = verify && r.contract == 3;
 		const bool by_marks   = contract && !verify;
@@ -1043,7 +1043,7 @@ bool RenderExecutor::WeaveTurnAt(const uint32_t* packet, const uint32_t*& until)
 		uint32_t   pass_first = begin, stretch_at = o.stretch_cursor;
 		// (How many of `states` and `sets` are in place, for the turn's notes below: all but one a refusal left.)
 		size_t placed_states = states.size(), placed_sets = sets.size();
-		// (ARCH_WEAVE_TURN_CUTS bit 4: a part from the strand's first draw finds a draw state or set the loop placed
+		// (KYTY_WEAVE_TURN_CUTS bit 4: a part from the strand's first draw finds a draw state or set the loop placed
 		// already by the worker's marks, a draw not its strand's first of it having been placed at an earlier draw of
 		// the part; it still searches the entries placed before the loop, the needs' and the depth clear's.)
 		const bool   firsts = (o.cuts & 4u) != 0 && r.firsts_marked && begin == strand.first_made && !resume;
@@ -1063,7 +1063,7 @@ bool RenderExecutor::WeaveTurnAt(const uint32_t* packet, const uint32_t*& until)
 			const auto seeded = sets.begin() + static_cast<std::ptrdiff_t>(seeded_sets);
 			return std::find(sets.begin(), seeded, key) != seeded;
 		};
-		// (ARCH_WEAVE_TURN_LISTS bit 2: a marked part walks only its strand's events, the draws at which the body
+		// (KYTY_WEAVE_TURN_LISTS bit 2: a marked part walks only its strand's events, the draws at which the body
 		// below acts: under the marks a draw neither a first use nor a pass begun is known for both searches. At bit 4
 		// the events are compared with the marks over the strand, and today's loop runs.)
 		const bool listed = marked && r.turn_listed && o.lists != 0 && strand.events.end > strand.events.begin;
@@ -1081,7 +1081,7 @@ bool RenderExecutor::WeaveTurnAt(const uint32_t* packet, const uint32_t*& until)
 				WeaveTurnListMismatch(o.list_mismatch, strand.count, static_cast<uint32_t>(begin - strand.first_made),
 				                      static_cast<uint32_t>(end - strand.first_made), events.size(), k);
 		}
-		// (ARCH_WEAVE_CONTRACT 2: a difference, the first 16 printed.)
+		// (KYTY_WEAVE_CONTRACT 2: a difference, the first 16 printed.)
 		const auto mismatch = [&](uint32_t i, const char* what) {
 			++o.contract_mismatch;
 			static std::atomic<uint32_t> printed {0};
@@ -1089,7 +1089,7 @@ bool RenderExecutor::WeaveTurnAt(const uint32_t* packet, const uint32_t*& until)
 				std::printf("Weave: contract mismatch: %s at draw %u of a strand of %u (part %u..%u)\n", what,
 				            i - strand.first_made, strand.count, begin - strand.first_made, end - strand.first_made);
 		};
-		// (ARCH_WEAVE_CONTRACT 2 and 3: a checked call is measured by the images epoch's moves this thread made during it
+		// (KYTY_WEAVE_CONTRACT 2 and 3: a checked call is measured by the images epoch's moves this thread made during it
 		// (ThreadImagesMoves). Another thread's move meanwhile, as a game thread's write fault moves Image::CpuDirtyEpoch,
 		// is counted apart (weave_contract_others) and is no mismatch. At 3, every 64th checked call gets a move of the GPU
 		// thread's own inside its window (weave_contract_planted), each of which must be a mismatch.)
@@ -1177,7 +1177,7 @@ bool RenderExecutor::WeaveTurnAt(const uint32_t* packet, const uint32_t*& until)
 			for (auto i = begin; i < end; ++i)
 				if (at_draw(i)) break;
 		}
-		// (ARCH_WEAVE_CONTRACT 2: the marked draws' calls made again once the part's first uses are placed. One that
+		// (KYTY_WEAVE_CONTRACT 2: the marked draws' calls made again once the part's first uses are placed. One that
 		// moves the images epoch found a later use of the part moving its images, which value 1 would leave so.)
 		if (verify)
 			for (auto i = begin; i < end; ++i) {
@@ -1216,7 +1216,7 @@ bool RenderExecutor::WeaveTurnAt(const uint32_t* packet, const uint32_t*& until)
 		if (resume_at != 0 &&
 		    std::ranges::any_of(clear_later, [&](const auto& deferred) { return deferred.made >= end; }))
 			resume_at = 0;
-		// (ARCH_WEAVE_CONTRACT: no resumed part; the strand's later draws are the GPU thread's.)
+		// (KYTY_WEAVE_CONTRACT: no resumed part; the strand's later draws are the GPU thread's.)
 		if (contract && resume_at != 0) {
 			resume_at = 0;
 			++o.contract_own_parts;
@@ -1237,7 +1237,7 @@ bool RenderExecutor::WeaveTurnAt(const uint32_t* packet, const uint32_t*& until)
 			}
 			const uint64_t from = begin == strand.first_made ? 0 : r.made[begin].commands_begin;
 			const bool     last = resume_at == 0;
-			// (ARCH_WEAVE_SECONDARIES: the strand whole, in one pass begun for secondaries, may run as its worker recorded it.)
+			// (KYTY_WEAVE_SECONDARIES: the strand whole, in one pass begun for secondaries, may run as its worker recorded it.)
 			const uint64_t secondary_tick = from == 0 && last && passes == 1 && buffer.SecondaryContents() &&
 			                                        LocalVulkanRecording::SecondaryPasses()
 			                                    ? scheduler.CurrentTick()
@@ -1272,7 +1272,7 @@ bool RenderExecutor::WeaveTurnAt(const uint32_t* packet, const uint32_t*& until)
 	o.skip          = log.on && log.draws.size() == r.made.size();
 	o.skip_begin    = begin;
 	o.skip_end      = end;
-	if (o.skip && (o.cuts & 8u) != 0) // (ARCH_WEAVE_TURN_CUTS bit 8: by the log's sums)
+	if (o.skip && (o.cuts & 8u) != 0) // (KYTY_WEAVE_TURN_CUTS bit 8: by the log's sums)
 		o.spliced += log.draws[end - 1].packets_sum - (begin == 0 ? 0u : log.draws[begin - 1].packets_sum);
 	else if (o.skip)
 		for (auto i = begin; i < end; ++i)
@@ -1335,7 +1335,7 @@ void RenderExecutor::WeaveRelease(Weave::Parcel& parcel, bool used) {
 
 void RenderExecutor::WeaveReclaim(bool sparing) {
 	if (!g_weave_turn) return;
-	// (ARCH_WEAVE_TURN_CUTS bit 1, `sparing`: at every 16th call, or at once after a worker's Take found no room. A slab
+	// (KYTY_WEAVE_TURN_CUTS bit 1, `sparing`: at every 16th call, or at once after a worker's Take found no room. A slab
 	// reclaimed later only holds its ring's space longer.)
 	if (sparing) {
 		auto& t = *g_weave_turn;

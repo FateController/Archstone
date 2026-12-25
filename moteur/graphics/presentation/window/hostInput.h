@@ -1,5 +1,5 @@
-#ifndef ARCH_GRAPHICS_PRESENTATION_WINDOW_HOST_INPUT_H_
-#define ARCH_GRAPHICS_PRESENTATION_WINDOW_HOST_INPUT_H_
+#ifndef KYTY_GRAPHICS_PRESENTATION_WINDOW_HOST_INPUT_H_
+#define KYTY_GRAPHICS_PRESENTATION_WINDOW_HOST_INPUT_H_
 
 #include <cstdint>
 
@@ -11,7 +11,7 @@ void               HostInputInit();
 void               HostInputKey(int key_code, bool down);
 // The keymap (--keymap) gives that key to a control of the pad, alone or in a combo.
 [[nodiscard]] bool HostInputMapsKey(int key_code);
-// Whether the keyboard's default keys count (false in the Steam Deck build unless ARCH_DECK_KEYBOARD=1: there Steam's
+// Whether the keyboard's default keys count (false in the Steam Deck build unless KYTY_DECK_KEYBOARD=1: there Steam's
 // desktop layout sends keys for the Deck's own buttons).
 [[nodiscard]] bool HostInputDefaultKeysUsed();
 // The keymap's held mouse buttons, and its held keys too with `keys`, let go of the controls they pressed, as if
@@ -25,4 +25,4 @@ void               HostInputToggleMouseToJoystick();
 
 } // namespace Libs::Graphics
 
-#endif /* ARCH_GRAPHICS_PRESENTATION_WINDOW_HOST_INPUT_H_ */
+#endif /* KYTY_GRAPHICS_PRESENTATION_WINDOW_HOST_INPUT_H_ */

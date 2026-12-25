@@ -19,11 +19,11 @@ class Block;
 class Inst;
 
 // Whether translations run the IR consistency checks (ValidateProgram, duplicate uses): debug builds, or
-// ARCH_IR_VALIDATE in release. They only ever stop the emulator, and they were a fifth of a release
+// KYTY_IR_VALIDATE in release. They only ever stop the emulator, and they were a fifth of a release
 // translation's time (the first-encounter hitches).
 bool ValidationEnabled();
 
-// ARCH_PLAN_HEAP (LocalPlatform::PlanHeap: Windows, on with the weave; read at the first IR block, then kept):
+// KYTY_PLAN_HEAP (LocalPlatform::PlanHeap: Windows, on with the weave; read at the first IR block, then kept):
 // the IR's values on a heap of their own, every Inst's vectors (PlanAllocator) and the value blocks (PlanValues), and a
 // plan's own vectors (PlanVector), the translations' as well as the plans', so each block goes back to the heap that
 // made it. A shader plan sweep hands
@@ -150,7 +150,7 @@ struct Use {
 
 	bool operator==(const Use&) const = default;
 };
-// A value's uses (ARCH_PLAN_HEAP: PlanAllocator).
+// A value's uses (KYTY_PLAN_HEAP: PlanAllocator).
 using UseList = std::vector<Use, PlanAllocator<Use>>;
 
 class Inst {

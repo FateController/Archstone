@@ -7,10 +7,10 @@
 
 namespace Libs::Graphics::ShaderRecompiler::Spirv::Emitter {
 
-// ARCH_PS_WAVE_OR=0 turns off the reduction below (IsWaveOrScanRead).
+// KYTY_PS_WAVE_OR=0 turns off the reduction below (IsWaveOrScanRead).
 static bool PsWaveOrEnabled() {
 	static const bool enabled = [] {
-		const char* value = std::getenv("ARCH_PS_WAVE_OR");
+		const char* value = std::getenv("KYTY_PS_WAVE_OR");
 		return value == nullptr || value[0] != '0';
 	}();
 	return enabled;

@@ -32,35 +32,35 @@
 #include <type_traits>
 #include <vector>
 
-#define ARCH_HW_CTX_PARSER_ARGS                                                                    \
+#define KYTY_HW_CTX_PARSER_ARGS                                                                    \
 	[[maybe_unused]] CommandProcessor &cp, uint32_t cmd_id, [[maybe_unused]] uint32_t cmd_offset,  \
 	    const uint32_t *buffer, [[maybe_unused]] uint32_t dw
-#define ARCH_HW_UC_PARSER_ARGS                                                                     \
+#define KYTY_HW_UC_PARSER_ARGS                                                                     \
 	[[maybe_unused]] CommandProcessor &cp, uint32_t cmd_id, [[maybe_unused]] uint32_t cmd_offset,  \
 	    const uint32_t *buffer, [[maybe_unused]] uint32_t dw
-#define ARCH_HW_SH_PARSER_ARGS                                                                     \
+#define KYTY_HW_SH_PARSER_ARGS                                                                     \
 	[[maybe_unused]] CommandProcessor &cp, uint32_t cmd_id, [[maybe_unused]] uint32_t cmd_offset,  \
 	    const uint32_t *buffer, [[maybe_unused]] uint32_t dw
 
-#define ARCH_HW_CTX_PARSER(f) uint32_t f(ARCH_HW_CTX_PARSER_ARGS)
-#define ARCH_HW_UC_PARSER(f)  uint32_t f(ARCH_HW_UC_PARSER_ARGS)
-#define ARCH_HW_SH_PARSER(f)  uint32_t f(ARCH_HW_SH_PARSER_ARGS)
+#define KYTY_HW_CTX_PARSER(f) uint32_t f(KYTY_HW_CTX_PARSER_ARGS)
+#define KYTY_HW_UC_PARSER(f)  uint32_t f(KYTY_HW_UC_PARSER_ARGS)
+#define KYTY_HW_SH_PARSER(f)  uint32_t f(KYTY_HW_SH_PARSER_ARGS)
 
-#define ARCH_HW_CTX_INDIRECT_ARGS                                                                  \
+#define KYTY_HW_CTX_INDIRECT_ARGS                                                                  \
 	CommandProcessor &cp, [[maybe_unused]] uint32_t cmd_offset, uint32_t value
-#define ARCH_HW_UC_INDIRECT_ARGS                                                                   \
+#define KYTY_HW_UC_INDIRECT_ARGS                                                                   \
 	CommandProcessor &cp, [[maybe_unused]] uint32_t cmd_offset, uint32_t value
-#define ARCH_HW_SH_INDIRECT_ARGS                                                                   \
+#define KYTY_HW_SH_INDIRECT_ARGS                                                                   \
 	CommandProcessor &cp, [[maybe_unused]] uint32_t cmd_offset, uint32_t value
 
-#define ARCH_CP_OP_PARSER_ARGS                                                                     \
+#define KYTY_CP_OP_PARSER_ARGS                                                                     \
 	[[maybe_unused]] CommandProcessor &cp, [[maybe_unused]] uint32_t cmd_id,                       \
 	    [[maybe_unused]] const uint32_t *buffer, [[maybe_unused]] uint32_t dw,                     \
 	    [[maybe_unused]] uint32_t num_dw
-#define ARCH_CP_OP_PARSER(f) uint32_t f(ARCH_CP_OP_PARSER_ARGS)
+#define KYTY_CP_OP_PARSER(f) uint32_t f(KYTY_CP_OP_PARSER_ARGS)
 
 extern "C" {
-extern volatile std::atomic_uint32_t arch_local_speculate_mode; // ARCH_SPECULATE (graphics/guest_gpu/speculation.cpp)
+extern volatile std::atomic_uint32_t kyty_local_speculate_mode; // KYTY_SPECULATE (graphics/guest_gpu/speculation.cpp)
 }
 
 namespace Libs::Graphics {
@@ -94,10 +94,10 @@ constexpr uint32_t NormalizeRegisterOffset(uint32_t raw_offset) {
 [[nodiscard]] bool SyncCommandMemory(uint64_t address, uint64_t bytes, const char* what) {
 	// (A state pass syncs nothing off the GPU thread, and reads the table in a guarded copy, GuardTable: ~18% of the pass
 	// went here per table, the counters it shares with the GPU thread among it.)
-	// (ARCH_SPECULATE unset: a plain global, not the two thread-locals, on every indirect table.)
-	const bool speculating = ::arch_local_speculate_mode.load(std::memory_order_relaxed) != 0;
+	// (KYTY_SPECULATE unset: a plain global, not the two thread-locals, on every indirect table.)
+	const bool speculating = ::kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0;
 	if (speculating && Spec::Record() != nullptr) return true;
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	// (Nor the weave's reader and workers: they read the table in GuardTable's guarded copy, and the readback and the
 	// counters are the GPU thread's.)
 	if (Weave::OffGpuThread()) return true;
@@ -140,7 +140,7 @@ void ReportOtherData(uint32_t cmd_id, uint32_t offset) {
 // (`packet`: the packet the table is of, for ProcessPm4Spec's copy, t_indirect_table_copy.)
 [[nodiscard]] bool GuardTable(uint32_t*& table, uint32_t pairs, uint32_t bank, const uint32_t* packet) {
 	if (GuestGpu::IsGpuThread()) {
-		// (ARCH_WRITE_GUARD: a table on a page a pending guest write guards, through the backing view: the bytes this
+		// (KYTY_WRITE_GUARD: a table on a page a pending guest write guards, through the backing view: the bytes this
 		// thread wrote, local/write-guard.h.)
 		if (const auto* backing = WriteGuard::GuardedBacking(reinterpret_cast<uint64_t>(table), uint64_t {pairs} * 8u))
 			table = const_cast<uint32_t*>(static_cast<const uint32_t*>(backing));
@@ -159,13 +159,13 @@ void ReportOtherData(uint32_t cmd_id, uint32_t offset) {
 	} else {
 		copy.resize(size_t {pairs} * 2u);
 		words = copy.data();
-		// (ARCH_WRITE_GUARD_SPEC: a table on a guarded page, through the backing view: the bytes the GPU thread wrote.)
+		// (KYTY_WRITE_GUARD_SPEC: a table on a guarded page, through the backing view: the bytes the GPU thread wrote.)
 		if (const auto* backing = WriteGuard::GuardedBacking(reinterpret_cast<uint64_t>(table), uint64_t {pairs} * 8u)) {
 			std::memcpy(words, backing, uint64_t {pairs} * 8u);
 		} else {
 			bool read = false;
 #if !defined(_WIN32)
-			// (Linux, ARCH_SPEC_BACKING_READS / live spec_backing_reads 1: GuardedCopy is a pread of
+			// (Linux, KYTY_SPEC_BACKING_READS / live spec_backing_reads 1: GuardedCopy is a pread of
 			// /proc/self/mem there, a system call per table under the mmap lock (~6000 a frame at the
 			// 1-1 stand). A table a read watcher guards is refused, as the fault refuses it on Windows;
 			// any other is read through the backing view.)
@@ -176,7 +176,7 @@ void ReportOtherData(uint32_t cmd_id, uint32_t offset) {
 					if (Spec::Current() != nullptr) Spec::Refuse("GPU-written guest memory");
 					return false;
 				}
-				// (ARCH_WEAVE_WORKER_READS: a weave worker's without the reader slot.)
+				// (KYTY_WEAVE_WORKER_READS: a weave worker's without the reader slot.)
 				read = Libs::LibKernel::Memory::TryReadBackingWorker(address, words, uint64_t {pairs} * 8u);
 			}
 #endif
@@ -213,10 +213,10 @@ void ReportOtherData(uint32_t cmd_id, uint32_t offset) {
 	return true;
 }
 
-// A speculation's or a state pass's thread (ARCH_SPECULATE set, a plain global first; off the GPU thread): ProcessPm4Spec
+// A speculation's or a state pass's thread (KYTY_SPECULATE set, a plain global first; off the GPU thread): ProcessPm4Spec
 // runs its handlers in a RecoverableExitScope there, so an exit refuses the packet ("malformed packet") or ends the pass.
 [[nodiscard]] bool OnSpecWorker() {
-	return ::arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 && !GuestGpu::IsGpuThread() &&
+	return ::kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 && !GuestGpu::IsGpuThread() &&
 	       (Spec::Current() != nullptr || Spec::Record() != nullptr);
 }
 
@@ -276,14 +276,14 @@ void LogUnknownReleaseMemGcr(uint32_t gcr_cntl) {
 static HW::BlendControl DecodeBlendControl(uint32_t value) {
 	HW::BlendControl r {};
 
-	r.color_srcblend       = ARCH_PM4_GET(value, CB_BLEND0_CONTROL, COLOR_SRCBLEND);
-	r.color_comb_fcn       = ARCH_PM4_GET(value, CB_BLEND0_CONTROL, COLOR_COMB_FCN);
-	r.color_destblend      = ARCH_PM4_GET(value, CB_BLEND0_CONTROL, COLOR_DESTBLEND);
-	r.alpha_srcblend       = ARCH_PM4_GET(value, CB_BLEND0_CONTROL, ALPHA_SRCBLEND);
-	r.alpha_comb_fcn       = ARCH_PM4_GET(value, CB_BLEND0_CONTROL, ALPHA_COMB_FCN);
-	r.alpha_destblend      = ARCH_PM4_GET(value, CB_BLEND0_CONTROL, ALPHA_DESTBLEND);
-	r.separate_alpha_blend = ARCH_PM4_GET(value, CB_BLEND0_CONTROL, SEPARATE_ALPHA_BLEND) != 0;
-	r.enable               = ARCH_PM4_GET(value, CB_BLEND0_CONTROL, ENABLE) != 0;
+	r.color_srcblend       = KYTY_PM4_GET(value, CB_BLEND0_CONTROL, COLOR_SRCBLEND);
+	r.color_comb_fcn       = KYTY_PM4_GET(value, CB_BLEND0_CONTROL, COLOR_COMB_FCN);
+	r.color_destblend      = KYTY_PM4_GET(value, CB_BLEND0_CONTROL, COLOR_DESTBLEND);
+	r.alpha_srcblend       = KYTY_PM4_GET(value, CB_BLEND0_CONTROL, ALPHA_SRCBLEND);
+	r.alpha_comb_fcn       = KYTY_PM4_GET(value, CB_BLEND0_CONTROL, ALPHA_COMB_FCN);
+	r.alpha_destblend      = KYTY_PM4_GET(value, CB_BLEND0_CONTROL, ALPHA_DESTBLEND);
+	r.separate_alpha_blend = KYTY_PM4_GET(value, CB_BLEND0_CONTROL, SEPARATE_ALPHA_BLEND) != 0;
+	r.enable               = KYTY_PM4_GET(value, CB_BLEND0_CONTROL, ENABLE) != 0;
 
 	return r;
 }
@@ -291,43 +291,43 @@ static HW::BlendControl DecodeBlendControl(uint32_t value) {
 static HW::ClipControl DecodeClipControl(uint32_t value) {
 	HW::ClipControl r {};
 
-	r.user_clip_planes          = ARCH_PM4_GET(value, PA_CL_CLIP_CNTL, UCP_ENA);
-	r.user_clip_plane_mode      = ARCH_PM4_GET(value, PA_CL_CLIP_CNTL, PS_UCP_MODE);
-	r.dx_clip_space             = ARCH_PM4_GET(value, PA_CL_CLIP_CNTL, DX_CLIP_SPACE_DEF) != 0;
-	r.vertex_kill_any           = ARCH_PM4_GET(value, PA_CL_CLIP_CNTL, VTX_KILL_OR) != 0;
-	r.min_z_clip_disable        = ARCH_PM4_GET(value, PA_CL_CLIP_CNTL, ZCLIP_NEAR_DISABLE) != 0;
-	r.max_z_clip_disable        = ARCH_PM4_GET(value, PA_CL_CLIP_CNTL, ZCLIP_FAR_DISABLE) != 0;
-	r.user_clip_plane_negate_y  = ARCH_PM4_GET(value, PA_CL_CLIP_CNTL, PS_UCP_Y_SCALE_NEG) != 0;
-	r.clip_disable              = ARCH_PM4_GET(value, PA_CL_CLIP_CNTL, CLIP_DISABLE) != 0;
-	r.user_clip_plane_cull_only = ARCH_PM4_GET(value, PA_CL_CLIP_CNTL, UCP_CULL_ONLY_ENA) != 0;
+	r.user_clip_planes          = KYTY_PM4_GET(value, PA_CL_CLIP_CNTL, UCP_ENA);
+	r.user_clip_plane_mode      = KYTY_PM4_GET(value, PA_CL_CLIP_CNTL, PS_UCP_MODE);
+	r.dx_clip_space             = KYTY_PM4_GET(value, PA_CL_CLIP_CNTL, DX_CLIP_SPACE_DEF) != 0;
+	r.vertex_kill_any           = KYTY_PM4_GET(value, PA_CL_CLIP_CNTL, VTX_KILL_OR) != 0;
+	r.min_z_clip_disable        = KYTY_PM4_GET(value, PA_CL_CLIP_CNTL, ZCLIP_NEAR_DISABLE) != 0;
+	r.max_z_clip_disable        = KYTY_PM4_GET(value, PA_CL_CLIP_CNTL, ZCLIP_FAR_DISABLE) != 0;
+	r.user_clip_plane_negate_y  = KYTY_PM4_GET(value, PA_CL_CLIP_CNTL, PS_UCP_Y_SCALE_NEG) != 0;
+	r.clip_disable              = KYTY_PM4_GET(value, PA_CL_CLIP_CNTL, CLIP_DISABLE) != 0;
+	r.user_clip_plane_cull_only = KYTY_PM4_GET(value, PA_CL_CLIP_CNTL, UCP_CULL_ONLY_ENA) != 0;
 	r.cull_on_clipping_error_disable =
-	    ARCH_PM4_GET(value, PA_CL_CLIP_CNTL, DIS_CLIP_ERR_DETECT) != 0;
+	    KYTY_PM4_GET(value, PA_CL_CLIP_CNTL, DIS_CLIP_ERR_DETECT) != 0;
 	r.linear_attribute_clip_enable =
-	    ARCH_PM4_GET(value, PA_CL_CLIP_CNTL, DX_LINEAR_ATTR_CLIP_ENA) != 0;
+	    KYTY_PM4_GET(value, PA_CL_CLIP_CNTL, DX_LINEAR_ATTR_CLIP_ENA) != 0;
 	r.force_viewport_index_from_vs_enable =
-	    ARCH_PM4_GET(value, PA_CL_CLIP_CNTL, VTE_VPORT_PROVOKE_DISABLE) != 0;
+	    KYTY_PM4_GET(value, PA_CL_CLIP_CNTL, VTE_VPORT_PROVOKE_DISABLE) != 0;
 
 	return r;
 }
 
 static HW::ColorControl DecodeColorControl(uint32_t value) {
 	HW::ColorControl r {};
-	r.mode = ARCH_PM4_GET(value, CB_COLOR_CONTROL, MODE);
-	r.op   = ARCH_PM4_GET(value, CB_COLOR_CONTROL, ROP3);
+	r.mode = KYTY_PM4_GET(value, CB_COLOR_CONTROL, MODE);
+	r.op   = KYTY_PM4_GET(value, CB_COLOR_CONTROL, ROP3);
 	return r;
 }
 
 static HW::DepthControl DecodeDepthControl(uint32_t value) {
 	HW::DepthControl r {};
 
-	r.stencil_enable      = ARCH_PM4_GET(value, DB_DEPTH_CONTROL, STENCIL_ENABLE) != 0;
-	r.z_enable            = ARCH_PM4_GET(value, DB_DEPTH_CONTROL, Z_ENABLE) != 0;
-	r.z_write_enable      = ARCH_PM4_GET(value, DB_DEPTH_CONTROL, Z_WRITE_ENABLE) != 0;
-	r.depth_bounds_enable = ARCH_PM4_GET(value, DB_DEPTH_CONTROL, DEPTH_BOUNDS_ENABLE) != 0;
-	r.zfunc               = ARCH_PM4_GET(value, DB_DEPTH_CONTROL, ZFUNC);
-	r.backface_enable     = ARCH_PM4_GET(value, DB_DEPTH_CONTROL, BACKFACE_ENABLE) != 0;
-	r.stencilfunc         = ARCH_PM4_GET(value, DB_DEPTH_CONTROL, STENCILFUNC);
-	r.stencilfunc_bf      = ARCH_PM4_GET(value, DB_DEPTH_CONTROL, STENCILFUNC_BF);
+	r.stencil_enable      = KYTY_PM4_GET(value, DB_DEPTH_CONTROL, STENCIL_ENABLE) != 0;
+	r.z_enable            = KYTY_PM4_GET(value, DB_DEPTH_CONTROL, Z_ENABLE) != 0;
+	r.z_write_enable      = KYTY_PM4_GET(value, DB_DEPTH_CONTROL, Z_WRITE_ENABLE) != 0;
+	r.depth_bounds_enable = KYTY_PM4_GET(value, DB_DEPTH_CONTROL, DEPTH_BOUNDS_ENABLE) != 0;
+	r.zfunc               = KYTY_PM4_GET(value, DB_DEPTH_CONTROL, ZFUNC);
+	r.backface_enable     = KYTY_PM4_GET(value, DB_DEPTH_CONTROL, BACKFACE_ENABLE) != 0;
+	r.stencilfunc         = KYTY_PM4_GET(value, DB_DEPTH_CONTROL, STENCILFUNC);
+	r.stencilfunc_bf      = KYTY_PM4_GET(value, DB_DEPTH_CONTROL, STENCILFUNC_BF);
 
 	return r;
 }
@@ -335,20 +335,20 @@ static HW::DepthControl DecodeDepthControl(uint32_t value) {
 static HW::ModeControl DecodeModeControl(uint32_t value) {
 	HW::ModeControl r {};
 
-	r.cull_front           = ARCH_PM4_GET(value, PA_SU_SC_MODE_CNTL, CULL_FRONT) != 0;
-	r.cull_back            = ARCH_PM4_GET(value, PA_SU_SC_MODE_CNTL, CULL_BACK) != 0;
-	r.face                 = ARCH_PM4_GET(value, PA_SU_SC_MODE_CNTL, FACE) != 0;
-	r.poly_mode            = ARCH_PM4_GET(value, PA_SU_SC_MODE_CNTL, POLY_MODE);
-	r.polymode_front_ptype = ARCH_PM4_GET(value, PA_SU_SC_MODE_CNTL, POLYMODE_FRONT_PTYPE);
-	r.polymode_back_ptype  = ARCH_PM4_GET(value, PA_SU_SC_MODE_CNTL, POLYMODE_BACK_PTYPE);
+	r.cull_front           = KYTY_PM4_GET(value, PA_SU_SC_MODE_CNTL, CULL_FRONT) != 0;
+	r.cull_back            = KYTY_PM4_GET(value, PA_SU_SC_MODE_CNTL, CULL_BACK) != 0;
+	r.face                 = KYTY_PM4_GET(value, PA_SU_SC_MODE_CNTL, FACE) != 0;
+	r.poly_mode            = KYTY_PM4_GET(value, PA_SU_SC_MODE_CNTL, POLY_MODE);
+	r.polymode_front_ptype = KYTY_PM4_GET(value, PA_SU_SC_MODE_CNTL, POLYMODE_FRONT_PTYPE);
+	r.polymode_back_ptype  = KYTY_PM4_GET(value, PA_SU_SC_MODE_CNTL, POLYMODE_BACK_PTYPE);
 	r.poly_offset_front_enable =
-	    ARCH_PM4_GET(value, PA_SU_SC_MODE_CNTL, POLY_OFFSET_FRONT_ENABLE) != 0;
+	    KYTY_PM4_GET(value, PA_SU_SC_MODE_CNTL, POLY_OFFSET_FRONT_ENABLE) != 0;
 	r.poly_offset_back_enable =
-	    ARCH_PM4_GET(value, PA_SU_SC_MODE_CNTL, POLY_OFFSET_BACK_ENABLE) != 0;
+	    KYTY_PM4_GET(value, PA_SU_SC_MODE_CNTL, POLY_OFFSET_BACK_ENABLE) != 0;
 	r.vtx_window_offset_enable =
-	    ARCH_PM4_GET(value, PA_SU_SC_MODE_CNTL, VTX_WINDOW_OFFSET_ENABLE) != 0;
-	r.provoking_vtx_last = ARCH_PM4_GET(value, PA_SU_SC_MODE_CNTL, PROVOKING_VTX_LAST) != 0;
-	r.persp_corr_dis     = ARCH_PM4_GET(value, PA_SU_SC_MODE_CNTL, PERSP_CORR_DIS) != 0;
+	    KYTY_PM4_GET(value, PA_SU_SC_MODE_CNTL, VTX_WINDOW_OFFSET_ENABLE) != 0;
+	r.provoking_vtx_last = KYTY_PM4_GET(value, PA_SU_SC_MODE_CNTL, PROVOKING_VTX_LAST) != 0;
+	r.persp_corr_dis     = KYTY_PM4_GET(value, PA_SU_SC_MODE_CNTL, PERSP_CORR_DIS) != 0;
 
 	return r;
 }
@@ -356,17 +356,17 @@ static HW::ModeControl DecodeModeControl(uint32_t value) {
 static HW::RenderControl DecodeRenderControl(uint32_t value) {
 	HW::RenderControl r {};
 
-	r.depth_clear_enable   = ARCH_PM4_GET(value, DB_RENDER_CONTROL, DEPTH_CLEAR_ENABLE) != 0;
-	r.stencil_clear_enable = ARCH_PM4_GET(value, DB_RENDER_CONTROL, STENCIL_CLEAR_ENABLE) != 0;
-	r.resummarize_enable   = ARCH_PM4_GET(value, DB_RENDER_CONTROL, RESUMMARIZE_ENABLE) != 0;
+	r.depth_clear_enable   = KYTY_PM4_GET(value, DB_RENDER_CONTROL, DEPTH_CLEAR_ENABLE) != 0;
+	r.stencil_clear_enable = KYTY_PM4_GET(value, DB_RENDER_CONTROL, STENCIL_CLEAR_ENABLE) != 0;
+	r.resummarize_enable   = KYTY_PM4_GET(value, DB_RENDER_CONTROL, RESUMMARIZE_ENABLE) != 0;
 	r.stencil_compress_disable =
-	    ARCH_PM4_GET(value, DB_RENDER_CONTROL, STENCIL_COMPRESS_DISABLE) != 0;
-	r.depth_compress_disable = ARCH_PM4_GET(value, DB_RENDER_CONTROL, DEPTH_COMPRESS_DISABLE) != 0;
-	r.copy_depth_to_color = ARCH_PM4_GET(value, DB_RENDER_CONTROL, COPY_DEPTH_TO_COLOR) != 0;
+	    KYTY_PM4_GET(value, DB_RENDER_CONTROL, STENCIL_COMPRESS_DISABLE) != 0;
+	r.depth_compress_disable = KYTY_PM4_GET(value, DB_RENDER_CONTROL, DEPTH_COMPRESS_DISABLE) != 0;
+	r.copy_depth_to_color = KYTY_PM4_GET(value, DB_RENDER_CONTROL, COPY_DEPTH_TO_COLOR) != 0;
 	r.copy_stencil_to_color =
-	    ARCH_PM4_GET(value, DB_RENDER_CONTROL, COPY_STENCIL_TO_COLOR) != 0;
-	r.copy_centroid          = ARCH_PM4_GET(value, DB_RENDER_CONTROL, COPY_CENTROID) != 0;
-	r.copy_sample            = ARCH_PM4_GET(value, DB_RENDER_CONTROL, COPY_SAMPLE);
+	    KYTY_PM4_GET(value, DB_RENDER_CONTROL, COPY_STENCIL_TO_COLOR) != 0;
+	r.copy_centroid          = KYTY_PM4_GET(value, DB_RENDER_CONTROL, COPY_CENTROID) != 0;
+	r.copy_sample            = KYTY_PM4_GET(value, DB_RENDER_CONTROL, COPY_SAMPLE);
 	EXIT_NOT_IMPLEMENTED(r.copy_depth_to_color || r.copy_stencil_to_color);
 
 	return r;
@@ -375,9 +375,9 @@ static HW::RenderControl DecodeRenderControl(uint32_t value) {
 static HW::ScanModeControl DecodeScanModeControl(uint32_t value) {
 	HW::ScanModeControl r {};
 
-	r.msaa_enable          = ARCH_PM4_GET(value, PA_SC_MODE_CNTL_0, MSAA_ENABLE) != 0;
-	r.vport_scissor_enable = ARCH_PM4_GET(value, PA_SC_MODE_CNTL_0, VPORT_SCISSOR_ENABLE) != 0;
-	r.line_stipple_enable  = ARCH_PM4_GET(value, PA_SC_MODE_CNTL_0, LINE_STIPPLE_ENABLE) != 0;
+	r.msaa_enable          = KYTY_PM4_GET(value, PA_SC_MODE_CNTL_0, MSAA_ENABLE) != 0;
+	r.vport_scissor_enable = KYTY_PM4_GET(value, PA_SC_MODE_CNTL_0, VPORT_SCISSOR_ENABLE) != 0;
+	r.line_stipple_enable  = KYTY_PM4_GET(value, PA_SC_MODE_CNTL_0, LINE_STIPPLE_ENABLE) != 0;
 
 	return r;
 }
@@ -385,12 +385,12 @@ static HW::ScanModeControl DecodeScanModeControl(uint32_t value) {
 static HW::StencilControl DecodeStencilControl(uint32_t value) {
 	HW::StencilControl r {};
 
-	r.stencil_fail     = ARCH_PM4_GET(value, DB_STENCIL_CONTROL, STENCILFAIL);
-	r.stencil_zpass    = ARCH_PM4_GET(value, DB_STENCIL_CONTROL, STENCILZPASS);
-	r.stencil_zfail    = ARCH_PM4_GET(value, DB_STENCIL_CONTROL, STENCILZFAIL);
-	r.stencil_fail_bf  = ARCH_PM4_GET(value, DB_STENCIL_CONTROL, STENCILFAIL_BF);
-	r.stencil_zpass_bf = ARCH_PM4_GET(value, DB_STENCIL_CONTROL, STENCILZPASS_BF);
-	r.stencil_zfail_bf = ARCH_PM4_GET(value, DB_STENCIL_CONTROL, STENCILZFAIL_BF);
+	r.stencil_fail     = KYTY_PM4_GET(value, DB_STENCIL_CONTROL, STENCILFAIL);
+	r.stencil_zpass    = KYTY_PM4_GET(value, DB_STENCIL_CONTROL, STENCILZPASS);
+	r.stencil_zfail    = KYTY_PM4_GET(value, DB_STENCIL_CONTROL, STENCILZFAIL);
+	r.stencil_fail_bf  = KYTY_PM4_GET(value, DB_STENCIL_CONTROL, STENCILFAIL_BF);
+	r.stencil_zpass_bf = KYTY_PM4_GET(value, DB_STENCIL_CONTROL, STENCILZPASS_BF);
+	r.stencil_zfail_bf = KYTY_PM4_GET(value, DB_STENCIL_CONTROL, STENCILZFAIL_BF);
 
 	return r;
 }
@@ -398,15 +398,15 @@ static HW::StencilControl DecodeStencilControl(uint32_t value) {
 static HW::AaConfig ParseAaConfig(uint32_t value) {
 	HW::AaConfig r;
 
-	r.msaa_num_samples      = ARCH_PM4_GET(value, PA_SC_AA_CONFIG, MSAA_NUM_SAMPLES);
-	r.aa_mask_centroid_dtmn = ARCH_PM4_GET(value, PA_SC_AA_CONFIG, AA_MASK_CENTROID_DTMN) != 0;
-	r.max_sample_dist       = ARCH_PM4_GET(value, PA_SC_AA_CONFIG, MAX_SAMPLE_DIST);
-	r.msaa_exposed_samples  = ARCH_PM4_GET(value, PA_SC_AA_CONFIG, MSAA_EXPOSED_SAMPLES);
+	r.msaa_num_samples      = KYTY_PM4_GET(value, PA_SC_AA_CONFIG, MSAA_NUM_SAMPLES);
+	r.aa_mask_centroid_dtmn = KYTY_PM4_GET(value, PA_SC_AA_CONFIG, AA_MASK_CENTROID_DTMN) != 0;
+	r.max_sample_dist       = KYTY_PM4_GET(value, PA_SC_AA_CONFIG, MAX_SAMPLE_DIST);
+	r.msaa_exposed_samples  = KYTY_PM4_GET(value, PA_SC_AA_CONFIG, MSAA_EXPOSED_SAMPLES);
 
 	return r;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetAaConfig) {
+KYTY_HW_CTX_PARSER(HwCtxSetAaConfig) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::PA_SC_AA_CONFIG);
 
@@ -415,7 +415,7 @@ ARCH_HW_CTX_PARSER(HwCtxSetAaConfig) {
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetAaSampleControl) {
+KYTY_HW_CTX_PARSER(HwCtxSetAaSampleControl) {
 	if (cmd_id == 0xc0016900 && cmd_offset >= Pm4::PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y0_0 &&
 	    cmd_offset < Pm4::PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y0_0 + 16) {
 		auto r = cp.GetCtx().GetAaSampleControl();
@@ -452,14 +452,14 @@ ARCH_HW_CTX_PARSER(HwCtxSetAaSampleControl) {
 
 		cp.GetCtx().SetAaSampleControl(r);
 	} else {
-		ARCH_NOT_IMPLEMENTED;
+		KYTY_NOT_IMPLEMENTED;
 	}
 
 	return count;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetCentroidPriority) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetCentroidPriority) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 	auto r          = cp.GetCtx().GetAaSampleControl();
 
 	for (uint32_t i = 0; i < num_values; i++) {
@@ -546,7 +546,7 @@ static void HwCtxIgnoreSpiTmpringSize(uint32_t value) {
 	}
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetSpiTmpringSize) {
+KYTY_HW_CTX_PARSER(HwCtxSetSpiTmpringSize) {
 	auto reg_num = (cmd_id >> 16u) & 0x3fffu;
 
 	EXIT_NOT_IMPLEMENTED(reg_num != 1);
@@ -591,8 +591,8 @@ static bool HwCtxTrySetFakeRegister(uint32_t cmd_offset, uint32_t value) {
 	return true;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetDepthBounds) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetDepthBounds) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 
 	for (uint32_t i = 0; i < num_values; i++) {
 		HwCtxSetDepthBoundsRegister(cp, cmd_offset + i, buffer[i]);
@@ -601,8 +601,8 @@ ARCH_HW_CTX_PARSER(HwCtxSetDepthBounds) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetDepthMetadataRegisters) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetDepthMetadataRegisters) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 
 	for (uint32_t i = 0; i < num_values; i++) {
 		HwCtxSetDepthMetadataRegister(cp, cmd_offset + i, buffer[i]);
@@ -611,8 +611,8 @@ ARCH_HW_CTX_PARSER(HwCtxSetDepthMetadataRegisters) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetBorderColorTableAddr) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetBorderColorTableAddr) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 
 	for (uint32_t i = 0; i < num_values; i++) {
 		HwCtxIgnoreBorderColorTableAddr(cmd_offset + i, buffer[i]);
@@ -621,8 +621,8 @@ ARCH_HW_CTX_PARSER(HwCtxSetBorderColorTableAddr) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetPaScExtendedControl) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetPaScExtendedControl) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 
 	for (uint32_t i = 0; i < num_values; i++) {
 		HwCtxIgnorePaScExtendedControl(cmd_offset + i, buffer[i]);
@@ -631,8 +631,8 @@ ARCH_HW_CTX_PARSER(HwCtxSetPaScExtendedControl) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetCbDccControl) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetCbDccControl) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 
 	for (uint32_t i = 0; i < num_values; i++) {
 		HwCtxIgnoreCbDccControl(buffer[i]);
@@ -641,8 +641,8 @@ ARCH_HW_CTX_PARSER(HwCtxSetCbDccControl) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetPointState) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetPointState) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 
 	for (uint32_t i = 0; i < num_values; i++) {
 		HwCtxIgnorePointState(cmd_offset + i, buffer[i]);
@@ -651,8 +651,8 @@ ARCH_HW_CTX_PARSER(HwCtxSetPointState) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetAlphaToMask) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetAlphaToMask) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 
 	for (uint32_t i = 0; i < num_values; i++) {
 		HwCtxIgnoreAlphaToMaskRegister(buffer[i]);
@@ -661,8 +661,8 @@ ARCH_HW_CTX_PARSER(HwCtxSetAlphaToMask) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetDrawPayloadControl) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetDrawPayloadControl) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 
 	for (uint32_t i = 0; i < num_values; i++) {
 		HwCtxIgnoreDrawPayloadControl(buffer[i]);
@@ -671,8 +671,8 @@ ARCH_HW_CTX_PARSER(HwCtxSetDrawPayloadControl) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetObjprimIdControl) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetObjprimIdControl) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 
 	for (uint32_t i = 0; i < num_values; i++) {
 		HwCtxIgnoreObjprimIdControl(buffer[i]);
@@ -681,8 +681,8 @@ ARCH_HW_CTX_PARSER(HwCtxSetObjprimIdControl) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetPrimitiveIdReset) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetPrimitiveIdReset) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 
 	for (uint32_t i = 0; i < num_values; i++) {
 		HwCtxIgnorePrimitiveIdReset(buffer[i]);
@@ -691,8 +691,8 @@ ARCH_HW_CTX_PARSER(HwCtxSetPrimitiveIdReset) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetVtxControl) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetVtxControl) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 
 	for (uint32_t i = 0; i < num_values; i++) {
 		HwCtxIgnoreVtxControl(buffer[i]);
@@ -701,8 +701,8 @@ ARCH_HW_CTX_PARSER(HwCtxSetVtxControl) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetFovWindow) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetFovWindow) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 
 	for (uint32_t i = 0; i < num_values; i++) {
 		HwCtxIgnoreFovWindow(buffer[i]);
@@ -711,8 +711,8 @@ ARCH_HW_CTX_PARSER(HwCtxSetFovWindow) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetScanModeControl1) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetScanModeControl1) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 
 	for (uint32_t i = 0; i < num_values; i++) {
 		HwCtxIgnoreScanModeControl1(buffer[i]);
@@ -721,8 +721,8 @@ ARCH_HW_CTX_PARSER(HwCtxSetScanModeControl1) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetAaMask) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetAaMask) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 
 	for (uint32_t i = 0; i < num_values; i++) {
 		HwCtxIgnoreAaMaskRegister(cmd_offset + i, buffer[i]);
@@ -731,7 +731,7 @@ ARCH_HW_CTX_PARSER(HwCtxSetAaMask) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetBlendControl) {
+KYTY_HW_CTX_PARSER(HwCtxSetBlendControl) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0016900);
 
 	uint32_t param = (cmd_offset - Pm4::CB_BLEND0_CONTROL) / 1;
@@ -741,7 +741,7 @@ ARCH_HW_CTX_PARSER(HwCtxSetBlendControl) {
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetClipControl) {
+KYTY_HW_CTX_PARSER(HwCtxSetClipControl) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::PA_CL_CLIP_CNTL);
 
@@ -750,7 +750,7 @@ ARCH_HW_CTX_PARSER(HwCtxSetClipControl) {
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetColorControl) {
+KYTY_HW_CTX_PARSER(HwCtxSetColorControl) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::CB_COLOR_CONTROL);
 
@@ -759,34 +759,34 @@ ARCH_HW_CTX_PARSER(HwCtxSetColorControl) {
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetColorInfo) {
+KYTY_HW_CTX_PARSER(HwCtxSetColorInfo) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0016900);
 
 	uint32_t param = (cmd_offset - Pm4::CB_COLOR0_INFO) / 15;
 
 	HW::ColorInfo r;
 	r.format =
-	    static_cast<Prospero::ChannelLayout>(ARCH_PM4_GET(buffer[0], CB_COLOR0_INFO, FORMAT));
+	    static_cast<Prospero::ChannelLayout>(KYTY_PM4_GET(buffer[0], CB_COLOR0_INFO, FORMAT));
 	r.channel_type =
-	    static_cast<Prospero::ChannelType>(ARCH_PM4_GET(buffer[0], CB_COLOR0_INFO, NUMBER_TYPE));
+	    static_cast<Prospero::ChannelType>(KYTY_PM4_GET(buffer[0], CB_COLOR0_INFO, NUMBER_TYPE));
 	r.channel_order =
-	    static_cast<Prospero::ChannelOrder>(ARCH_PM4_GET(buffer[0], CB_COLOR0_INFO, COMP_SWAP));
-	r.cmask_fast_clear_enable  = ARCH_PM4_GET(buffer[0], CB_COLOR0_INFO, FAST_CLEAR) != 0;
-	r.fmask_compression_enable = ARCH_PM4_GET(buffer[0], CB_COLOR0_INFO, COMPRESSION) != 0;
-	r.blend_clamp              = ARCH_PM4_GET(buffer[0], CB_COLOR0_INFO, BLEND_CLAMP) != 0;
-	r.blend_bypass             = ARCH_PM4_GET(buffer[0], CB_COLOR0_INFO, BLEND_BYPASS) != 0;
-	r.round_mode               = ARCH_PM4_GET(buffer[0], CB_COLOR0_INFO, ROUND_MODE) != 0;
+	    static_cast<Prospero::ChannelOrder>(KYTY_PM4_GET(buffer[0], CB_COLOR0_INFO, COMP_SWAP));
+	r.cmask_fast_clear_enable  = KYTY_PM4_GET(buffer[0], CB_COLOR0_INFO, FAST_CLEAR) != 0;
+	r.fmask_compression_enable = KYTY_PM4_GET(buffer[0], CB_COLOR0_INFO, COMPRESSION) != 0;
+	r.blend_clamp              = KYTY_PM4_GET(buffer[0], CB_COLOR0_INFO, BLEND_CLAMP) != 0;
+	r.blend_bypass             = KYTY_PM4_GET(buffer[0], CB_COLOR0_INFO, BLEND_BYPASS) != 0;
+	r.round_mode               = KYTY_PM4_GET(buffer[0], CB_COLOR0_INFO, ROUND_MODE) != 0;
 	r.fmask_data_compression_disable =
-	    ARCH_PM4_GET(buffer[0], CB_COLOR0_INFO, FMASK_COMPRESSION_DISABLE) != 0;
-	r.fmask_one_frag_mode = ARCH_PM4_GET(buffer[0], CB_COLOR0_INFO, FMASK_COMPRESS_1FRAG_ONLY) != 0;
-	r.dcc_compression_enable = ARCH_PM4_GET(buffer[0], CB_COLOR0_INFO, DCC_ENABLE) != 0;
+	    KYTY_PM4_GET(buffer[0], CB_COLOR0_INFO, FMASK_COMPRESSION_DISABLE) != 0;
+	r.fmask_one_frag_mode = KYTY_PM4_GET(buffer[0], CB_COLOR0_INFO, FMASK_COMPRESS_1FRAG_ONLY) != 0;
+	r.dcc_compression_enable = KYTY_PM4_GET(buffer[0], CB_COLOR0_INFO, DCC_ENABLE) != 0;
 
 	cp.GetCtx().SetColorInfo(param, r);
 
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetDepthClear) {
+KYTY_HW_CTX_PARSER(HwCtxSetDepthClear) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::DB_DEPTH_CLEAR);
 
@@ -795,7 +795,7 @@ ARCH_HW_CTX_PARSER(HwCtxSetDepthClear) {
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetDepthControl) {
+KYTY_HW_CTX_PARSER(HwCtxSetDepthControl) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::DB_DEPTH_CONTROL);
 
@@ -806,7 +806,7 @@ ARCH_HW_CTX_PARSER(HwCtxSetDepthControl) {
 
 static void HwCtxSetDepthShadingRateEncodingRegister(CommandProcessor& cp, uint32_t value) {
 	const auto shading_rate_encoding =
-	    ARCH_PM4_GET(value, DB_SHADING_RATE_ENCODING, SHADING_RATE_ENCODING);
+	    KYTY_PM4_GET(value, DB_SHADING_RATE_ENCODING, SHADING_RATE_ENCODING);
 	EXIT_NOT_IMPLEMENTED(shading_rate_encoding > 2u);
 
 	auto& ctx                       = cp.GetCtx();
@@ -818,19 +818,19 @@ static void HwCtxSetDepthShadingRateEncodingRegister(CommandProcessor& cp, uint3
 static HW::EqaaControl ParseEqaaControl(uint32_t value) {
 	HW::EqaaControl r;
 
-	r.max_anchor_samples         = ARCH_PM4_GET(value, DB_EQAA, MAX_ANCHOR_SAMPLES);
-	r.ps_iter_samples            = ARCH_PM4_GET(value, DB_EQAA, PS_ITER_SAMPLES);
-	r.mask_export_num_samples    = ARCH_PM4_GET(value, DB_EQAA, MASK_EXPORT_NUM_SAMPLES);
-	r.alpha_to_mask_num_samples  = ARCH_PM4_GET(value, DB_EQAA, ALPHA_TO_MASK_NUM_SAMPLES);
-	r.high_quality_intersections = ARCH_PM4_GET(value, DB_EQAA, HIGH_QUALITY_INTERSECTIONS) != 0;
-	r.incoherent_eqaa_reads      = ARCH_PM4_GET(value, DB_EQAA, INCOHERENT_EQAA_READS) != 0;
-	r.interpolate_comp_z         = ARCH_PM4_GET(value, DB_EQAA, INTERPOLATE_COMP_Z) != 0;
-	r.static_anchor_associations = ARCH_PM4_GET(value, DB_EQAA, STATIC_ANCHOR_ASSOCIATIONS) != 0;
+	r.max_anchor_samples         = KYTY_PM4_GET(value, DB_EQAA, MAX_ANCHOR_SAMPLES);
+	r.ps_iter_samples            = KYTY_PM4_GET(value, DB_EQAA, PS_ITER_SAMPLES);
+	r.mask_export_num_samples    = KYTY_PM4_GET(value, DB_EQAA, MASK_EXPORT_NUM_SAMPLES);
+	r.alpha_to_mask_num_samples  = KYTY_PM4_GET(value, DB_EQAA, ALPHA_TO_MASK_NUM_SAMPLES);
+	r.high_quality_intersections = KYTY_PM4_GET(value, DB_EQAA, HIGH_QUALITY_INTERSECTIONS) != 0;
+	r.incoherent_eqaa_reads      = KYTY_PM4_GET(value, DB_EQAA, INCOHERENT_EQAA_READS) != 0;
+	r.interpolate_comp_z         = KYTY_PM4_GET(value, DB_EQAA, INTERPOLATE_COMP_Z) != 0;
+	r.static_anchor_associations = KYTY_PM4_GET(value, DB_EQAA, STATIC_ANCHOR_ASSOCIATIONS) != 0;
 
 	return r;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetEqaaControl) {
+KYTY_HW_CTX_PARSER(HwCtxSetEqaaControl) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::DB_EQAA);
 
@@ -839,8 +839,8 @@ ARCH_HW_CTX_PARSER(HwCtxSetEqaaControl) {
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetGenericScissor) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetGenericScissor) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 	EXIT_NOT_IMPLEMENTED(num_values == 0);
 	EXIT_NOT_IMPLEMENTED(cmd_offset < Pm4::PA_SC_GENERIC_SCISSOR_TL);
 	EXIT_NOT_IMPLEMENTED(cmd_offset + num_values - 1u > Pm4::PA_SC_GENERIC_SCISSOR_BR);
@@ -856,7 +856,7 @@ static int ParseScissorCoord15(uint32_t value) {
 	return static_cast<int16_t>(static_cast<uint16_t>(value & 0x7fffu));
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetViewportScissor) {
+KYTY_HW_CTX_PARSER(HwCtxSetViewportScissor) {
 	auto reg_num = (cmd_id >> 16u) & 0x3fffu;
 	EXIT_NOT_IMPLEMENTED(reg_num == 0);
 	EXIT_NOT_IMPLEMENTED(cmd_offset < Pm4::PA_SC_VPORT_SCISSOR_0_TL);
@@ -908,7 +908,7 @@ static void HwCtxSetClipRectRegister(CommandProcessor& cp, uint32_t cmd_offset, 
 	EXIT("unknown clip-rect register: 0x%08" PRIx32 "\n", cmd_offset);
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetClipRect) {
+KYTY_HW_CTX_PARSER(HwCtxSetClipRect) {
 	const auto value_count = (cmd_id >> 16u) & 0x3fffu;
 	EXIT_NOT_IMPLEMENTED(value_count == 0);
 	EXIT_NOT_IMPLEMENTED(cmd_offset < Pm4::PA_SC_CLIPRECT_RULE);
@@ -921,37 +921,37 @@ ARCH_HW_CTX_PARSER(HwCtxSetClipRect) {
 	return value_count;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetHardwareScreenOffset) {
+KYTY_HW_CTX_PARSER(HwCtxSetHardwareScreenOffset) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::PA_SU_HARDWARE_SCREEN_OFFSET);
 
 	// uint32_t x = static_cast<uint16_t>(buffer[0] & 0xffffu);
 	// uint32_t y = static_cast<uint16_t>((buffer[0] >> 16u) & 0xffffu);
 
-	uint32_t x = ARCH_PM4_GET(buffer[0], PA_SU_HARDWARE_SCREEN_OFFSET, HW_SCREEN_OFFSET_X);
-	uint32_t y = ARCH_PM4_GET(buffer[0], PA_SU_HARDWARE_SCREEN_OFFSET, HW_SCREEN_OFFSET_Y);
+	uint32_t x = KYTY_PM4_GET(buffer[0], PA_SU_HARDWARE_SCREEN_OFFSET, HW_SCREEN_OFFSET_X);
+	uint32_t y = KYTY_PM4_GET(buffer[0], PA_SU_HARDWARE_SCREEN_OFFSET, HW_SCREEN_OFFSET_Y);
 
 	cp.GetCtx().SetHardwareScreenOffset(x, y);
 
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetWindowOffset) {
+KYTY_HW_CTX_PARSER(HwCtxSetWindowOffset) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::PA_SC_WINDOW_OFFSET);
 
 	int offset_x = static_cast<int16_t>(
-	    static_cast<uint16_t>(ARCH_PM4_GET(buffer[0], PA_SC_WINDOW_OFFSET, WINDOW_X)));
+	    static_cast<uint16_t>(KYTY_PM4_GET(buffer[0], PA_SC_WINDOW_OFFSET, WINDOW_X)));
 	int offset_y = static_cast<int16_t>(
-	    static_cast<uint16_t>(ARCH_PM4_GET(buffer[0], PA_SC_WINDOW_OFFSET, WINDOW_Y)));
+	    static_cast<uint16_t>(KYTY_PM4_GET(buffer[0], PA_SC_WINDOW_OFFSET, WINDOW_Y)));
 
 	cp.GetCtx().SetWindowOffset(offset_x, offset_y);
 
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetWindowScissor) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetWindowScissor) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 	EXIT_NOT_IMPLEMENTED(num_values == 0);
 	EXIT_NOT_IMPLEMENTED(cmd_offset < Pm4::PA_SC_WINDOW_SCISSOR_TL);
 	EXIT_NOT_IMPLEMENTED(cmd_offset + num_values - 1u > Pm4::PA_SC_WINDOW_SCISSOR_BR);
@@ -963,11 +963,11 @@ ARCH_HW_CTX_PARSER(HwCtxSetWindowScissor) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetLineControl) {
+KYTY_HW_CTX_PARSER(HwCtxSetLineControl) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::PA_SU_LINE_CNTL);
 
-	auto line_width = ARCH_PM4_GET(buffer[0], PA_SU_LINE_CNTL, WIDTH);
+	auto line_width = KYTY_PM4_GET(buffer[0], PA_SU_LINE_CNTL, WIDTH);
 
 	if (line_width == 8) {
 		cp.GetCtx().SetLineWidth(1.0f);
@@ -978,7 +978,7 @@ ARCH_HW_CTX_PARSER(HwCtxSetLineControl) {
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetModeControl) {
+KYTY_HW_CTX_PARSER(HwCtxSetModeControl) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::PA_SU_SC_MODE_CNTL);
 
@@ -993,10 +993,10 @@ static void HwCtxSetPolyOffsetRegister(CommandProcessor& cp, uint32_t cmd_offset
 	switch (cmd_offset) {
 		case Pm4::PA_SU_POLY_OFFSET_DB_FMT_CNTL: {
 			const auto neg_bits =
-			    ARCH_PM4_GET(value, PA_SU_POLY_OFFSET_DB_FMT_CNTL, NEG_NUM_DB_BITS);
+			    KYTY_PM4_GET(value, PA_SU_POLY_OFFSET_DB_FMT_CNTL, NEG_NUM_DB_BITS);
 			offset.neg_num_db_bits = std::bit_cast<int8_t>(static_cast<uint8_t>(neg_bits));
 			offset.db_is_float_fmt =
-			    ARCH_PM4_GET(value, PA_SU_POLY_OFFSET_DB_FMT_CNTL, DB_IS_FLOAT_FMT) != 0;
+			    KYTY_PM4_GET(value, PA_SU_POLY_OFFSET_DB_FMT_CNTL, DB_IS_FLOAT_FMT) != 0;
 			break;
 		}
 		case Pm4::PA_SU_POLY_OFFSET_CLAMP: offset.clamp = std::bit_cast<float>(value); break;
@@ -1020,8 +1020,8 @@ static void HwCtxSetPolyOffsetRegister(CommandProcessor& cp, uint32_t cmd_offset
 	cp.GetCtx().SetPolyOffset(offset);
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetPolyOffsetRegisters) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetPolyOffsetRegisters) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 
 	for (uint32_t i = 0; i < num_values; i++) {
 		HwCtxSetPolyOffsetRegister(cp, cmd_offset + i, buffer[i]);
@@ -1030,7 +1030,7 @@ ARCH_HW_CTX_PARSER(HwCtxSetPolyOffsetRegisters) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetPsInput) {
+KYTY_HW_CTX_PARSER(HwCtxSetPsInput) {
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::SPI_PS_INPUT_CNTL_0);
 
 	uint32_t count = (cmd_id >> 16u) & 0x3fffu;
@@ -1044,7 +1044,7 @@ ARCH_HW_CTX_PARSER(HwCtxSetPsInput) {
 
 	return count;
 }
-ARCH_HW_CTX_PARSER(HwCtxSetRenderControl) {
+KYTY_HW_CTX_PARSER(HwCtxSetRenderControl) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::DB_RENDER_CONTROL);
 
@@ -1053,7 +1053,7 @@ ARCH_HW_CTX_PARSER(HwCtxSetRenderControl) {
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetRenderTargetMask) {
+KYTY_HW_CTX_PARSER(HwCtxSetRenderTargetMask) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::CB_TARGET_MASK);
 
@@ -1062,7 +1062,7 @@ ARCH_HW_CTX_PARSER(HwCtxSetRenderTargetMask) {
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetScanModeControl) {
+KYTY_HW_CTX_PARSER(HwCtxSetScanModeControl) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::PA_SC_MODE_CNTL_0);
 
@@ -1071,8 +1071,8 @@ ARCH_HW_CTX_PARSER(HwCtxSetScanModeControl) {
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetScreenScissor) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetScreenScissor) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 	EXIT_NOT_IMPLEMENTED(num_values == 0);
 	EXIT_NOT_IMPLEMENTED(cmd_offset < Pm4::PA_SC_SCREEN_SCISSOR_TL);
 	EXIT_NOT_IMPLEMENTED(cmd_offset + num_values - 1u > Pm4::PA_SC_SCREEN_SCISSOR_BR);
@@ -1084,7 +1084,7 @@ ARCH_HW_CTX_PARSER(HwCtxSetScreenScissor) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetShaderStages) {
+KYTY_HW_CTX_PARSER(HwCtxSetShaderStages) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::VGT_SHADER_STAGES_EN);
 
@@ -1093,16 +1093,16 @@ ARCH_HW_CTX_PARSER(HwCtxSetShaderStages) {
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetStencilClear) {
+KYTY_HW_CTX_PARSER(HwCtxSetStencilClear) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::DB_STENCIL_CLEAR);
 
-	cp.GetCtx().SetStencilClearValue(ARCH_PM4_GET(buffer[0], DB_STENCIL_CLEAR, CLEAR));
+	cp.GetCtx().SetStencilClearValue(KYTY_PM4_GET(buffer[0], DB_STENCIL_CLEAR, CLEAR));
 
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetStencilControl) {
+KYTY_HW_CTX_PARSER(HwCtxSetStencilControl) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::DB_STENCIL_CONTROL);
 
@@ -1111,7 +1111,7 @@ ARCH_HW_CTX_PARSER(HwCtxSetStencilControl) {
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetStencilInfo) {
+KYTY_HW_CTX_PARSER(HwCtxSetStencilInfo) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::DB_STENCIL_INFO);
 
@@ -1120,8 +1120,8 @@ ARCH_HW_CTX_PARSER(HwCtxSetStencilInfo) {
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetStencilMask) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_CTX_PARSER(HwCtxSetStencilMask) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 	EXIT_NOT_IMPLEMENTED(num_values == 0);
 	EXIT_NOT_IMPLEMENTED(cmd_offset < Pm4::DB_STENCILREFMASK);
 	EXIT_NOT_IMPLEMENTED(cmd_offset + num_values - 1u > Pm4::DB_STENCILREFMASK_BF);
@@ -1133,7 +1133,7 @@ ARCH_HW_CTX_PARSER(HwCtxSetStencilMask) {
 	return num_values;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetViewportScaleOffset) {
+KYTY_HW_CTX_PARSER(HwCtxSetViewportScaleOffset) {
 	auto reg_num = (cmd_id >> 16u) & 0x3fffu;
 	EXIT_NOT_IMPLEMENTED(reg_num == 0);
 	EXIT_NOT_IMPLEMENTED(cmd_offset < Pm4::PA_CL_VPORT_XSCALE);
@@ -1160,7 +1160,7 @@ ARCH_HW_CTX_PARSER(HwCtxSetViewportScaleOffset) {
 	return reg_num;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetViewportTransformControl) {
+KYTY_HW_CTX_PARSER(HwCtxSetViewportTransformControl) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0016900);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::PA_CL_VTE_CNTL);
 
@@ -1169,7 +1169,7 @@ ARCH_HW_CTX_PARSER(HwCtxSetViewportTransformControl) {
 	return 1;
 }
 
-ARCH_HW_CTX_PARSER(HwCtxSetViewportZ) {
+KYTY_HW_CTX_PARSER(HwCtxSetViewportZ) {
 	auto reg_num = (cmd_id >> 16u) & 0x3fffu;
 	EXIT_NOT_IMPLEMENTED(reg_num == 0);
 	EXIT_NOT_IMPLEMENTED(cmd_offset < Pm4::PA_SC_VPORT_ZMIN_0);
@@ -1196,7 +1196,7 @@ static void HwShIgnoreComputeRegister([[maybe_unused]] uint32_t cmd_offset,
 static void HwShIgnoreShaderRegister([[maybe_unused]] uint32_t cmd_offset,
                                      [[maybe_unused]] uint32_t value) {}
 
-ARCH_HW_SH_PARSER(HwShSetRegisters) {
+KYTY_HW_SH_PARSER(HwShSetRegisters) {
 	const auto reg_num = (cmd_id >> 16u) & 0x3fffu;
 	EXIT_NOT_IMPLEMENTED(reg_num == 0);
 
@@ -1282,7 +1282,7 @@ static void HwShSetCsRegister(CommandProcessor& cp, uint32_t cmd_offset, uint32_
 	cp.GetShCtx().SetCsShader(cs_regs);
 }
 
-ARCH_HW_SH_PARSER(HwShSetCsRegisters) {
+KYTY_HW_SH_PARSER(HwShSetCsRegisters) {
 	auto reg_num = (cmd_id >> 16u) & 0x3fffu;
 	EXIT_NOT_IMPLEMENTED(reg_num == 0);
 
@@ -1302,7 +1302,7 @@ static uint32_t UserSgprWriteNum(uint32_t slot, uint32_t reg_num, uint32_t capac
 	return reg_num;
 }
 
-ARCH_HW_SH_PARSER(HwShSetCsUserSgpr) {
+KYTY_HW_SH_PARSER(HwShSetCsUserSgpr) {
 	EXIT_NOT_IMPLEMENTED(
 	    !(cmd_offset >= Pm4::COMPUTE_USER_DATA_0 && cmd_offset <= Pm4::COMPUTE_USER_DATA_15));
 
@@ -1319,7 +1319,7 @@ ARCH_HW_SH_PARSER(HwShSetCsUserSgpr) {
 	return reg_num;
 }
 
-ARCH_HW_SH_PARSER(HwShSetPsUserSgpr) {
+KYTY_HW_SH_PARSER(HwShSetPsUserSgpr) {
 	EXIT_NOT_IMPLEMENTED(!(cmd_offset >= Pm4::SPI_SHADER_USER_DATA_PS_0 &&
 	                       cmd_offset <= Pm4::SPI_SHADER_USER_DATA_PS_31));
 
@@ -1336,7 +1336,7 @@ ARCH_HW_SH_PARSER(HwShSetPsUserSgpr) {
 	return reg_num;
 }
 
-ARCH_HW_SH_PARSER(HwShSetGsUserSgpr) {
+KYTY_HW_SH_PARSER(HwShSetGsUserSgpr) {
 	EXIT_NOT_IMPLEMENTED(!(cmd_offset >= Pm4::SPI_SHADER_USER_DATA_GS_0 &&
 	                       cmd_offset <= Pm4::SPI_SHADER_USER_DATA_GS_31));
 
@@ -1353,7 +1353,7 @@ ARCH_HW_SH_PARSER(HwShSetGsUserSgpr) {
 	return reg_num;
 }
 
-ARCH_HW_SH_PARSER(HwShSetHsUserSgpr) {
+KYTY_HW_SH_PARSER(HwShSetHsUserSgpr) {
 	EXIT_NOT_IMPLEMENTED(!(cmd_offset >= Pm4::SPI_SHADER_USER_DATA_HS_0 &&
 	                       cmd_offset <= Pm4::SPI_SHADER_USER_DATA_HS_31));
 
@@ -1379,7 +1379,7 @@ static void HwShIgnoreUserAccumulatorRegister([[maybe_unused]] uint32_t cmd_offs
 	EXIT_NOT_IMPLEMENTED((value & ~0x7fu) != 0);
 }
 
-ARCH_HW_SH_PARSER(HwShIgnoreUserAccumulator) {
+KYTY_HW_SH_PARSER(HwShIgnoreUserAccumulator) {
 	const auto reg_num = (cmd_id >> 16u) & 0x3fffu;
 	const bool valid_range =
 	    HwShIsUserAccumulatorRange(cmd_offset, reg_num, Pm4::SPI_SHADER_USER_ACCUM_PS_0) ||
@@ -1395,26 +1395,26 @@ ARCH_HW_SH_PARSER(HwShIgnoreUserAccumulator) {
 	return reg_num;
 }
 
-ARCH_HW_UC_PARSER(HwUcSetPrimitiveType) {
+KYTY_HW_UC_PARSER(HwUcSetPrimitiveType) {
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0017900 && cmd_id != 0xC0017A00);
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::VGT_PRIMITIVE_TYPE);
 
-	uint32_t prim_type = ARCH_PM4_GET(buffer[0], VGT_PRIMITIVE_TYPE, PRIM_TYPE);
+	uint32_t prim_type = KYTY_PM4_GET(buffer[0], VGT_PRIMITIVE_TYPE, PRIM_TYPE);
 
 	cp.GetUcfg().SetPrimitiveType(static_cast<Prospero::PrimitiveType>(prim_type));
 
 	return 1;
 }
 
-ARCH_HW_UC_PARSER(HwUcSetIndexType) {
-	EXIT_NOT_IMPLEMENTED(dw < ARCH_PM4_LEN(cmd_id));
+KYTY_HW_UC_PARSER(HwUcSetIndexType) {
+	EXIT_NOT_IMPLEMENTED(dw < KYTY_PM4_LEN(cmd_id));
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::VGT_INDEX_TYPE);
 	cp.SetIndexType(buffer[0] & 0x3u);
 
 	return 1;
 }
 
-ARCH_HW_UC_PARSER(HwUcSetObjectId) {
+KYTY_HW_UC_PARSER(HwUcSetObjectId) {
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::VGT_OBJECT_ID);
 	cp.GetUcfg().SetObjectId(buffer[0]);
 
@@ -1423,8 +1423,8 @@ ARCH_HW_UC_PARSER(HwUcSetObjectId) {
 
 static void HwUcIgnoreTextureGradientFactors([[maybe_unused]] uint32_t value) {}
 
-ARCH_HW_UC_PARSER(HwUcSetTextureGradientFactors) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_UC_PARSER(HwUcSetTextureGradientFactors) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 	EXIT_NOT_IMPLEMENTED(num_values == 0 || cmd_offset < Pm4::TEXTURE_GRADIENT_FACTORS ||
 	                     cmd_offset + num_values - 1u > Pm4::TEXTURE_GRADIENT_CONTROL);
 
@@ -1437,8 +1437,8 @@ ARCH_HW_UC_PARSER(HwUcSetTextureGradientFactors) {
 
 static void HwUcIgnoreIaMultiVgtParam([[maybe_unused]] uint32_t value) {}
 
-ARCH_HW_UC_PARSER(HwUcSetIaMultiVgtParam) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_UC_PARSER(HwUcSetIaMultiVgtParam) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 
 	for (uint32_t i = 0; i < num_values; i++) {
 		HwUcIgnoreIaMultiVgtParam(buffer[i]);
@@ -1447,7 +1447,7 @@ ARCH_HW_UC_PARSER(HwUcSetIaMultiVgtParam) {
 	return num_values;
 }
 
-ARCH_HW_UC_PARSER(HwUcSetMultiPrimIbReset) {
+KYTY_HW_UC_PARSER(HwUcSetMultiPrimIbReset) {
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::GE_MULTI_PRIM_IB_RESET_EN);
 	cp.GetUcfg().SetPrimitiveResetControl(buffer[0]);
 	return 1;
@@ -1456,8 +1456,8 @@ ARCH_HW_UC_PARSER(HwUcSetMultiPrimIbReset) {
 static void HwUcIgnoreBorderColorTableAddr([[maybe_unused]] uint32_t cmd_offset,
                                            [[maybe_unused]] uint32_t value) {}
 
-ARCH_HW_UC_PARSER(HwUcSetBorderColorTableAddr) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_UC_PARSER(HwUcSetBorderColorTableAddr) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 	EXIT_NOT_IMPLEMENTED(num_values == 0 || cmd_offset < Pm4::TA_CS_BC_BASE_ADDR ||
 	                     cmd_offset + num_values - 1u > Pm4::TA_CS_BC_BASE_ADDR_HI);
 
@@ -1468,7 +1468,7 @@ ARCH_HW_UC_PARSER(HwUcSetBorderColorTableAddr) {
 	return num_values;
 }
 
-ARCH_HW_UC_PARSER(HwUcSetGeIndexOffset) {
+KYTY_HW_UC_PARSER(HwUcSetGeIndexOffset) {
 	EXIT_NOT_IMPLEMENTED(cmd_offset != Pm4::GE_INDX_OFFSET);
 	cp.GetUcfg().SetIndexOffset(buffer[0]);
 
@@ -1499,8 +1499,8 @@ static void HwUcSetGdsOaRegister(CommandProcessor& cp, uint32_t cmd_offset, uint
 	}
 }
 
-ARCH_HW_UC_PARSER(HwUcSetGdsOaRegisters) {
-	auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+KYTY_HW_UC_PARSER(HwUcSetGdsOaRegisters) {
+	auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 
 	for (uint32_t i = 0; i < num_values; i++) {
 		HwUcSetGdsOaRegister(cp, cmd_offset + i, buffer[i]);
@@ -1509,19 +1509,19 @@ ARCH_HW_UC_PARSER(HwUcSetGdsOaRegisters) {
 	return num_values;
 }
 
-ARCH_CP_OP_PARSER(CpOpAcquireMem) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpAcquireMem) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0055800 && cmd_id != 0xc0061050);
 	cp.BreakComputeChain();
 	return (cmd_id == 0xc0061050 ? 7 : 6);
 }
 
-ARCH_CP_OP_PARSER(CpOpDispatchDirect) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpDispatchDirect) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(((cmd_id >> 8u) & 0xffu) != Pm4::IT_DISPATCH_DIRECT);
-	EXIT_NOT_IMPLEMENTED(ARCH_PM4_LEN(cmd_id) != 5u);
+	EXIT_NOT_IMPLEMENTED(KYTY_PM4_LEN(cmd_id) != 5u);
 
 	uint32_t thread_group_x = buffer[0];
 	uint32_t thread_group_y = buffer[1];
@@ -1530,11 +1530,11 @@ ARCH_CP_OP_PARSER(CpOpDispatchDirect) {
 
 	cp.DispatchDirect(thread_group_x, thread_group_y, thread_group_z, mode);
 
-	return ARCH_PM4_LEN(cmd_id) - 1;
+	return KYTY_PM4_LEN(cmd_id) - 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpDispatchIndirect) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpDispatchIndirect) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0011600 && cmd_id != 0xc0021600);
 
@@ -1552,8 +1552,8 @@ ARCH_CP_OP_PARSER(CpOpDispatchIndirect) {
 	return 2;
 }
 
-ARCH_CP_OP_PARSER(CpOpGetLodStats) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpGetLodStats) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0038e00);
 
@@ -1574,14 +1574,14 @@ ARCH_CP_OP_PARSER(CpOpGetLodStats) {
 			auto* label = static_cast<uint32_t*>(dst);
 			*label      = 1;
 		}
-		if (Scout::Running()) Scout::NoteHostWrite(reinterpret_cast<uint64_t>(dst), buffer_size); // (ARCH_SCOUT: every emulator write)
+		if (Scout::Running()) Scout::NoteHostWrite(reinterpret_cast<uint64_t>(dst), buffer_size); // (KYTY_SCOUT: every emulator write)
 	}
 
 	return 4;
 }
 
-ARCH_CP_OP_PARSER(CpOpDispatchReset) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpDispatchReset) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0001024);
 
@@ -1590,16 +1590,16 @@ ARCH_CP_OP_PARSER(CpOpDispatchReset) {
 	return 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpPfpSyncMe) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpPfpSyncMe) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0004200);
 
 	return 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpRewind) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpRewind) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0005900);
 	EXIT_NOT_IMPLEMENTED((buffer[0] & ~0x81000000u) != 0);
@@ -1609,12 +1609,12 @@ ARCH_CP_OP_PARSER(CpOpRewind) {
 	return 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpSetPredication) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpSetPredication) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(((cmd_id >> 8u) & 0xffu) != Pm4::IT_SET_PREDICATION);
 
-	auto payload_dw = ARCH_PM4_LEN(cmd_id) - 1u;
+	auto payload_dw = KYTY_PM4_LEN(cmd_id) - 1u;
 
 	EXIT_NOT_IMPLEMENTED(payload_dw < 2);
 
@@ -1641,12 +1641,12 @@ ARCH_CP_OP_PARSER(CpOpSetPredication) {
 	return payload_dw;
 }
 
-ARCH_CP_OP_PARSER(CpOpCondExec) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpCondExec) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(((cmd_id >> 8u) & 0xffu) != Pm4::IT_COND_EXEC);
 
-	auto payload_dw = ARCH_PM4_LEN(cmd_id) - 1u;
+	auto payload_dw = KYTY_PM4_LEN(cmd_id) - 1u;
 
 	EXIT_NOT_IMPLEMENTED(payload_dw < 4);
 
@@ -1677,12 +1677,12 @@ ARCH_CP_OP_PARSER(CpOpCondExec) {
 	return payload_dw;
 }
 
-ARCH_CP_OP_PARSER(CpOpBranch) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpBranch) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(((cmd_id >> 8u) & 0xffu) != Pm4::IT_INDIRECT_BUFFER);
 
-	auto payload_dw = ARCH_PM4_LEN(cmd_id) - 1u;
+	auto payload_dw = KYTY_PM4_LEN(cmd_id) - 1u;
 
 	EXIT_NOT_IMPLEMENTED(payload_dw != 13);
 
@@ -1752,10 +1752,10 @@ static uint8_t CopyDataSrcToDma(uint32_t src) {
 	EXIT("unsupported copyData source selector 0x%02" PRIx32 "\n", src);
 }
 
-ARCH_CP_OP_PARSER(CpOpCopyData) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpCopyData) {
+	KYTY_PROFILER_FUNCTION();
 
-	EXIT_NOT_IMPLEMENTED(cmd_id != ARCH_PM4(6, Pm4::IT_COPY_DATA, 0u));
+	EXIT_NOT_IMPLEMENTED(cmd_id != KYTY_PM4(6, Pm4::IT_COPY_DATA, 0u));
 
 	const uint32_t control             = buffer[0];
 	const uint32_t src_sel             = ((control & 0xfu) << 1u) | ((control >> 30u) & 0x1u);
@@ -1792,10 +1792,10 @@ ARCH_CP_OP_PARSER(CpOpCopyData) {
 	return 5;
 }
 
-ARCH_CP_OP_PARSER(CpOpDmaData) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpDmaData) {
+	KYTY_PROFILER_FUNCTION();
 
-	EXIT_NOT_IMPLEMENTED(cmd_id != ARCH_PM4(7, Pm4::IT_DMA_DATA, 0u));
+	EXIT_NOT_IMPLEMENTED(cmd_id != KYTY_PM4(7, Pm4::IT_DMA_DATA, 0u));
 
 	const uint32_t control  = buffer[0];
 	const uint32_t control2 = buffer[5];
@@ -1824,8 +1824,8 @@ ARCH_CP_OP_PARSER(CpOpDmaData) {
 	return 6;
 }
 
-ARCH_CP_OP_PARSER(CpOpDrawIndex) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpDrawIndex) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0073a00 && cmd_id != 0xc0042700);
 
@@ -1865,8 +1865,8 @@ ARCH_CP_OP_PARSER(CpOpDrawIndex) {
 	return 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpDrawIndirect) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpDrawIndirect) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0032400 && cmd_id != 0xc0032500);
 
@@ -1879,8 +1879,8 @@ ARCH_CP_OP_PARSER(CpOpDrawIndirect) {
 	return 4;
 }
 
-ARCH_CP_OP_PARSER(CpOpDrawIndirectMulti) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpDrawIndirectMulti) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0082c00 && cmd_id != 0xc0083800);
 
@@ -1903,8 +1903,8 @@ ARCH_CP_OP_PARSER(CpOpDrawIndirectMulti) {
 	return 9;
 }
 
-ARCH_CP_OP_PARSER(CpOpDrawIndexOffset) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpDrawIndexOffset) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0033500);
 
@@ -1921,8 +1921,8 @@ ARCH_CP_OP_PARSER(CpOpDrawIndexOffset) {
 	return 4;
 }
 
-ARCH_CP_OP_PARSER(CpOpDrawIndexAuto) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpDrawIndexAuto) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0012d00);
 
@@ -1936,8 +1936,8 @@ ARCH_CP_OP_PARSER(CpOpDrawIndexAuto) {
 	return 2;
 }
 
-ARCH_CP_OP_PARSER(CpOpClearState) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpClearState) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0001200);
 	EXIT_NOT_IMPLEMENTED((buffer[0] & ~0xfu) != 0);
@@ -1947,11 +1947,11 @@ ARCH_CP_OP_PARSER(CpOpClearState) {
 	return 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpContextState) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpContextState) {
+	KYTY_PROFILER_FUNCTION();
 
-	const auto packet_size_dw = ARCH_PM4_LEN(cmd_id);
-	EXIT_NOT_IMPLEMENTED(ARCH_PM4_R(cmd_id) != Pm4::R_CONTEXT_STATE);
+	const auto packet_size_dw = KYTY_PM4_LEN(cmd_id);
+	EXIT_NOT_IMPLEMENTED(KYTY_PM4_R(cmd_id) != Pm4::R_CONTEXT_STATE);
 	EXIT_NOT_IMPLEMENTED(packet_size_dw != 3u && packet_size_dw != 5u);
 	EXIT_NOT_IMPLEMENTED(buffer[0] > static_cast<uint32_t>(ContextStateOperation::PushClear));
 
@@ -1960,8 +1960,8 @@ ARCH_CP_OP_PARSER(CpOpContextState) {
 	return packet_size_dw - 1u;
 }
 
-ARCH_CP_OP_PARSER(CpOpDumpConstRam) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpDumpConstRam) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0038300);
 
@@ -1978,12 +1978,12 @@ ARCH_CP_OP_PARSER(CpOpDumpConstRam) {
 	return 4;
 }
 
-ARCH_CP_OP_PARSER(CpOpEventWrite) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpEventWrite) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(((cmd_id >> 8u) & 0xffu) != Pm4::IT_EVENT_WRITE);
 
-	const auto packet_size_dw = ARCH_PM4_LEN(cmd_id);
+	const auto packet_size_dw = KYTY_PM4_LEN(cmd_id);
 	uint32_t   event_index    = (buffer[0] >> 8u) & 0x7u;
 	uint32_t   event_type     = (buffer[0]) & 0x3fu;
 	uint64_t   event_address  = 0;
@@ -1998,8 +1998,8 @@ ARCH_CP_OP_PARSER(CpOpEventWrite) {
 	return packet_size_dw - 1u;
 }
 
-ARCH_CP_OP_PARSER(CpOpEventWriteEop) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpEventWriteEop) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0044700);
 
@@ -2020,8 +2020,8 @@ ARCH_CP_OP_PARSER(CpOpEventWriteEop) {
 	return 5;
 }
 
-ARCH_CP_OP_PARSER(CpOpEventWriteEos) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpEventWriteEos) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0034802);
 
@@ -2043,8 +2043,8 @@ ARCH_CP_OP_PARSER(CpOpEventWriteEos) {
 	return 4;
 }
 
-ARCH_CP_OP_PARSER(CpOpFlip) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpFlip) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc004105c);
 
@@ -2060,16 +2060,16 @@ ARCH_CP_OP_PARSER(CpOpFlip) {
 	return 5;
 }
 
-ARCH_CP_OP_PARSER(CpOpSuperResolution) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpSuperResolution) {
+	KYTY_PROFILER_FUNCTION();
 
-	const auto body = ARCH_PM4_LEN(cmd_id) - 1;
+	const auto body = KYTY_PM4_LEN(cmd_id) - 1;
 	cp.SuperResolution(buffer, body);
 	return body;
 }
 
-ARCH_CP_OP_PARSER(CpOpIncrementCeCounter) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpIncrementCeCounter) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0008400);
 	EXIT_NOT_IMPLEMENTED(buffer[0] != 1);
@@ -2079,8 +2079,8 @@ ARCH_CP_OP_PARSER(CpOpIncrementCeCounter) {
 	return 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpIncrementDeCounter) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpIncrementDeCounter) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0008500);
 	EXIT_NOT_IMPLEMENTED(buffer[0] != 0);
@@ -2090,8 +2090,8 @@ ARCH_CP_OP_PARSER(CpOpIncrementDeCounter) {
 	return 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpIndexType) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpIndexType) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0002A00);
 
@@ -2100,8 +2100,8 @@ ARCH_CP_OP_PARSER(CpOpIndexType) {
 	return 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpIndexBufferSize) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpIndexBufferSize) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0001300);
 
@@ -2110,8 +2110,8 @@ ARCH_CP_OP_PARSER(CpOpIndexBufferSize) {
 	return 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpIndexBase) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpIndexBase) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0012600);
 
@@ -2122,11 +2122,11 @@ ARCH_CP_OP_PARSER(CpOpIndexBase) {
 	return 2;
 }
 
-ARCH_CP_OP_PARSER(CpOpSetBase) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpSetBase) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(((cmd_id >> 8u) & 0xffu) != Pm4::IT_SET_BASE);
-	EXIT_NOT_IMPLEMENTED(ARCH_PM4_LEN(cmd_id) != 4u);
+	EXIT_NOT_IMPLEMENTED(KYTY_PM4_LEN(cmd_id) != 4u);
 
 	auto base_index = buffer[0] & 0xfu;
 	auto base_addr  = (buffer[1] & ~0x7ull) | (static_cast<uint64_t>(buffer[2] & 0xffffu) << 32u);
@@ -2145,16 +2145,16 @@ ARCH_CP_OP_PARSER(CpOpSetBase) {
 	return 3;
 }
 
-ARCH_CP_OP_PARSER(CpOpIndirectBuffer) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpIndirectBuffer) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(((cmd_id >> 8u) & 0xffu) != Pm4::IT_INDIRECT_BUFFER);
 
-	if (ARCH_PM4_LEN(cmd_id) == 14u) {
+	if (KYTY_PM4_LEN(cmd_id) == 14u) {
 		return CpOpBranch(cp, cmd_id, buffer, dw, num_dw);
 	}
 
-	EXIT_NOT_IMPLEMENTED(ARCH_PM4_LEN(cmd_id) != 4u);
+	EXIT_NOT_IMPLEMENTED(KYTY_PM4_LEN(cmd_id) != 4u);
 
 	const uint32_t control = buffer[2];
 
@@ -2193,7 +2193,7 @@ ARCH_CP_OP_PARSER(CpOpIndirectBuffer) {
 	return 3;
 }
 
-// ARCH_PM4_REGFILE (live 0..2, default 0; PR #285: faster on a Ryzen 5 7600, flat on an i9-14900K, slower on a Ryzen 7
+// KYTY_PM4_REGFILE (live 0..2, default 0; PR #285: faster on a Ryzen 5 7600, flat on an i9-14900K, slower on a Ryzen 7
 // 9700X): the indirect register tables (SET_*_REG_INDIRECT, ~252,100 values a frame at 1-1)
 // call a handler per value; 70 % of the values go to handlers that store the value into one context field (raw) or do
 // nothing (ign). The register file is the HW context already (no dirty bits), so 1 replaces those calls by the store
@@ -2206,7 +2206,7 @@ ARCH_CP_OP_PARSER(CpOpIndirectBuffer) {
 // stores, to the value, in every run, an ign one nothing, and neither any byte of the command processor outside the
 // contexts; any other demotes it to its call (named in the engage line's report). The contexts are restored after.
 extern "C" {
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_pm4_regfile {0};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_pm4_regfile {0};
 }
 
 namespace Pm4Regfile {
@@ -2390,7 +2390,7 @@ void Build(CommandProcessor& cp, uint32_t mode) {
 	prove("sh", g_sh, Pm4::SH_NUM, g_hw_sh_indirect_func);
 	prove("uc", g_uc, Pm4::UC_NUM, g_hw_uc_indirect_func);
 	for (int o = 0; o < 3; ++o) std::memcpy(p.object[o], p.live[o].data(), p.size[o]);
-	std::printf("PM4 regfile: on (ARCH_PM4_REGFILE=%u: %u raw and %u ign registers of %u candidates, %u kept as calls%s%s)\n",
+	std::printf("PM4 regfile: on (KYTY_PM4_REGFILE=%u: %u raw and %u ign registers of %u candidates, %u kept as calls%s%s)\n",
 	            mode, raw, ign, candidates, demoted, demoted != 0 ? ":" : "", report);
 	std::fflush(stdout);
 	g_ready = true;
@@ -2398,7 +2398,7 @@ void Build(CommandProcessor& cp, uint32_t mode) {
 
 // Per packet (the GPU thread): the switch, read once, and the descriptors built at its first use.
 [[nodiscard]] inline uint32_t Mode(CommandProcessor& cp) {
-	const uint32_t mode = arch_local_pm4_regfile.load(std::memory_order_relaxed);
+	const uint32_t mode = kyty_local_pm4_regfile.load(std::memory_order_relaxed);
 	if (mode != 0 && !g_ready) Build(cp, mode);
 	return mode;
 }
@@ -2423,11 +2423,11 @@ inline void Count(uint32_t fast, uint32_t mismatches) {
 } // namespace
 } // namespace Pm4Regfile
 
-ARCH_CP_OP_PARSER(CpOpIndirectCxRegs) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpIndirectCxRegs) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(((cmd_id >> 8u) & 0xffu) != Pm4::IT_SET_CONTEXT_REG_INDIRECT);
-	EXIT_NOT_IMPLEMENTED(ARCH_PM4_LEN(cmd_id) != 5u);
+	EXIT_NOT_IMPLEMENTED(KYTY_PM4_LEN(cmd_id) != 5u);
 
 	auto* indirect_buffer =
 	    reinterpret_cast<uint32_t*>((static_cast<uint64_t>(buffer[0]) & 0xfffffffcu) |
@@ -2435,16 +2435,16 @@ ARCH_CP_OP_PARSER(CpOpIndirectCxRegs) {
 	uint32_t indirect_num_dw = buffer[3] & 0x3fffu;
 
 	if (indirect_num_dw == 0) {
-		return ARCH_PM4_LEN(cmd_id) - 1u;
+		return KYTY_PM4_LEN(cmd_id) - 1u;
 	}
 	if (indirect_buffer == nullptr) {
 		EXIT("indirect CX registers have null address, num_regs = %" PRIu32 "\n", indirect_num_dw);
 	}
 	const auto indirect_address = reinterpret_cast<uint64_t>(indirect_buffer);
 	if (!SyncCommandMemory(indirect_address, uint64_t {indirect_num_dw} * 8u, "IndirectCxRegs"))
-		return ARCH_PM4_LEN(cmd_id) - 1u;
-	if (!GuardTable(indirect_buffer, indirect_num_dw, 0, buffer - 1)) return ARCH_PM4_LEN(cmd_id) - 1u;
-	// (ARCH_PM4_REGFILE: the switch read once a packet; proven raw / ign offsets skip their calls.)
+		return KYTY_PM4_LEN(cmd_id) - 1u;
+	if (!GuardTable(indirect_buffer, indirect_num_dw, 0, buffer - 1)) return KYTY_PM4_LEN(cmd_id) - 1u;
+	// (KYTY_PM4_REGFILE: the switch read once a packet; proven raw / ign offsets skip their calls.)
 	const uint32_t rf_mode = Pm4Regfile::Mode(cp);
 	uint8_t* const rf_base[3] = {reinterpret_cast<uint8_t*>(&cp.GetCtx()), reinterpret_cast<uint8_t*>(&cp.GetShCtx()),
 	                             reinterpret_cast<uint8_t*>(&cp.GetUcfg())};
@@ -2500,14 +2500,14 @@ ARCH_CP_OP_PARSER(CpOpIndirectCxRegs) {
 	}
 	Pm4Regfile::Count(rf_fast, rf_mismatches);
 
-	return ARCH_PM4_LEN(cmd_id) - 1u;
+	return KYTY_PM4_LEN(cmd_id) - 1u;
 }
 
-ARCH_CP_OP_PARSER(CpOpIndirectShRegs) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpIndirectShRegs) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(((cmd_id >> 8u) & 0xffu) != Pm4::IT_SET_SH_REG_INDIRECT);
-	EXIT_NOT_IMPLEMENTED(ARCH_PM4_LEN(cmd_id) != 5u);
+	EXIT_NOT_IMPLEMENTED(KYTY_PM4_LEN(cmd_id) != 5u);
 
 	auto* indirect_buffer =
 	    reinterpret_cast<uint32_t*>((static_cast<uint64_t>(buffer[0]) & 0xfffffffcu) |
@@ -2515,16 +2515,16 @@ ARCH_CP_OP_PARSER(CpOpIndirectShRegs) {
 	uint32_t indirect_num_dw = buffer[3] & 0x3fffu;
 
 	if (indirect_num_dw == 0) {
-		return ARCH_PM4_LEN(cmd_id) - 1u;
+		return KYTY_PM4_LEN(cmd_id) - 1u;
 	}
 	if (indirect_buffer == nullptr) {
 		EXIT("indirect SH registers have null address, num_regs = %" PRIu32 "\n", indirect_num_dw);
 	}
 	const auto indirect_address = reinterpret_cast<uint64_t>(indirect_buffer);
 	if (!SyncCommandMemory(indirect_address, uint64_t {indirect_num_dw} * 8u, "IndirectShRegs"))
-		return ARCH_PM4_LEN(cmd_id) - 1u;
-	if (!GuardTable(indirect_buffer, indirect_num_dw, 1, buffer - 1)) return ARCH_PM4_LEN(cmd_id) - 1u;
-	// (ARCH_PM4_REGFILE: the switch read once a packet; proven raw / ign offsets skip their calls.)
+		return KYTY_PM4_LEN(cmd_id) - 1u;
+	if (!GuardTable(indirect_buffer, indirect_num_dw, 1, buffer - 1)) return KYTY_PM4_LEN(cmd_id) - 1u;
+	// (KYTY_PM4_REGFILE: the switch read once a packet; proven raw / ign offsets skip their calls.)
 	const uint32_t rf_mode = Pm4Regfile::Mode(cp);
 	uint8_t* const rf_base[3] = {reinterpret_cast<uint8_t*>(&cp.GetCtx()), reinterpret_cast<uint8_t*>(&cp.GetShCtx()),
 	                             reinterpret_cast<uint8_t*>(&cp.GetUcfg())};
@@ -2557,14 +2557,14 @@ ARCH_CP_OP_PARSER(CpOpIndirectShRegs) {
 	}
 	Pm4Regfile::Count(rf_fast, rf_mismatches);
 
-	return ARCH_PM4_LEN(cmd_id) - 1u;
+	return KYTY_PM4_LEN(cmd_id) - 1u;
 }
 
-ARCH_CP_OP_PARSER(CpOpIndirectUcRegs) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpIndirectUcRegs) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(((cmd_id >> 8u) & 0xffu) != Pm4::IT_SET_UCONFIG_REG_INDIRECT);
-	EXIT_NOT_IMPLEMENTED(ARCH_PM4_LEN(cmd_id) != 5u);
+	EXIT_NOT_IMPLEMENTED(KYTY_PM4_LEN(cmd_id) != 5u);
 
 	auto* indirect_buffer =
 	    reinterpret_cast<uint32_t*>((static_cast<uint64_t>(buffer[0]) & 0xfffffffcu) |
@@ -2572,16 +2572,16 @@ ARCH_CP_OP_PARSER(CpOpIndirectUcRegs) {
 	uint32_t indirect_num_dw = buffer[3] & 0x3fffu;
 
 	if (indirect_num_dw == 0) {
-		return ARCH_PM4_LEN(cmd_id) - 1u;
+		return KYTY_PM4_LEN(cmd_id) - 1u;
 	}
 	if (indirect_buffer == nullptr) {
 		EXIT("indirect UC registers have null address, num_regs = %" PRIu32 "\n", indirect_num_dw);
 	}
 	const auto indirect_address = reinterpret_cast<uint64_t>(indirect_buffer);
 	if (!SyncCommandMemory(indirect_address, uint64_t {indirect_num_dw} * 8u, "IndirectUcRegs"))
-		return ARCH_PM4_LEN(cmd_id) - 1u;
-	if (!GuardTable(indirect_buffer, indirect_num_dw, 2, buffer - 1)) return ARCH_PM4_LEN(cmd_id) - 1u;
-	// (ARCH_PM4_REGFILE: the switch read once a packet; proven raw / ign offsets skip their calls.)
+		return KYTY_PM4_LEN(cmd_id) - 1u;
+	if (!GuardTable(indirect_buffer, indirect_num_dw, 2, buffer - 1)) return KYTY_PM4_LEN(cmd_id) - 1u;
+	// (KYTY_PM4_REGFILE: the switch read once a packet; proven raw / ign offsets skip their calls.)
 	const uint32_t rf_mode = Pm4Regfile::Mode(cp);
 	uint8_t* const rf_base[3] = {reinterpret_cast<uint8_t*>(&cp.GetCtx()), reinterpret_cast<uint8_t*>(&cp.GetShCtx()),
 	                             reinterpret_cast<uint8_t*>(&cp.GetUcfg())};
@@ -2617,11 +2617,11 @@ ARCH_CP_OP_PARSER(CpOpIndirectUcRegs) {
 	}
 	Pm4Regfile::Count(rf_fast, rf_mismatches);
 
-	return ARCH_PM4_LEN(cmd_id) - 1u;
+	return KYTY_PM4_LEN(cmd_id) - 1u;
 }
 
-ARCH_CP_OP_PARSER(CpOpMarker) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpMarker) {
+	KYTY_PROFILER_FUNCTION();
 
 	// EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0001000);
 
@@ -2658,16 +2658,16 @@ ARCH_CP_OP_PARSER(CpOpMarker) {
 	return len_dw + 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpNop) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpNop) {
+	KYTY_PROFILER_FUNCTION();
 
-	auto r = ARCH_PM4_R(cmd_id);
+	auto r = KYTY_PM4_R(cmd_id);
 
 	if (r == Pm4::R_ZERO) {
 		if ((buffer[0] & 0xffff0000u) == 0x68750000u) {
 			return CpOpMarker(cp, cmd_id, buffer, dw, num_dw);
 		}
-		return ARCH_PM4_LEN(cmd_id) - 1;
+		return KYTY_PM4_LEN(cmd_id) - 1;
 	}
 
 	auto cp_op = g_cp_op_custom_func[r];
@@ -2681,8 +2681,8 @@ ARCH_CP_OP_PARSER(CpOpNop) {
 	return 0;
 }
 
-ARCH_CP_OP_PARSER(CpOpNumInstances) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpNumInstances) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0002f00);
 
@@ -2691,8 +2691,8 @@ ARCH_CP_OP_PARSER(CpOpNumInstances) {
 	return 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpPopMarker) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpPopMarker) {
+	KYTY_PROFILER_FUNCTION();
 
 	auto dw_num = (cmd_id >> 16u) & 0x3fffu;
 
@@ -2704,8 +2704,8 @@ ARCH_CP_OP_PARSER(CpOpPopMarker) {
 	return dw_num + 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpPushMarker) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpPushMarker) {
+	KYTY_PROFILER_FUNCTION();
 
 	auto dw_num = (cmd_id >> 16u) & 0x3fffu;
 
@@ -2719,8 +2719,8 @@ ARCH_CP_OP_PARSER(CpOpPushMarker) {
 	return dw_num + 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpReleaseMem) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpReleaseMem) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0061060);
 
@@ -2851,8 +2851,8 @@ ARCH_CP_OP_PARSER(CpOpReleaseMem) {
 	return 7;
 }
 
-ARCH_CP_OP_PARSER(CpOpSetContextReg) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpSetContextReg) {
+	KYTY_PROFILER_FUNCTION();
 
 	auto cmd_offset = NormalizeRegisterOffset(buffer[0]);
 
@@ -2864,7 +2864,7 @@ ARCH_CP_OP_PARSER(CpOpSetContextReg) {
 		if (!GuestGpu::IsGpuThread()) { // (as CpOpSetShaderReg's)
 			if (Spec::Current() != nullptr) Spec::Refuse("register packet of other data");
 			else ReportOtherData(cmd_id, buffer[0]);
-			return ARCH_PM4_LEN(cmd_id) - 1u;
+			return KYTY_PM4_LEN(cmd_id) - 1u;
 		}
 		EXIT("unknown extended context register\n\t%05" PRIx32 ":\n\tcmd_id = %08" PRIx32
 		     "\n\tcmd_offset = %08" PRIx32 "\n\tvalue = %08" PRIx32 "\n",
@@ -2874,7 +2874,7 @@ ARCH_CP_OP_PARSER(CpOpSetContextReg) {
 	auto pfunc = g_hw_ctx_func[cmd_offset & (Pm4::CX_NUM - 1)];
 
 	if (pfunc == nullptr) {
-		auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+		auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 		bool handled    = true;
 		for (uint32_t i = 0; i < num_values; i++) {
 			if (cmd_offset + i >= Pm4::CX_NUM ||
@@ -2902,8 +2902,8 @@ ARCH_CP_OP_PARSER(CpOpSetContextReg) {
 	return s + 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpSetShaderReg) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpSetShaderReg) {
+	KYTY_PROFILER_FUNCTION();
 
 	auto cmd_offset = buffer[0];
 	if (cmd_offset == Pm4::SH_NOP) {
@@ -2917,7 +2917,7 @@ ARCH_CP_OP_PARSER(CpOpSetShaderReg) {
 		if (!GuestGpu::IsGpuThread()) {
 			if (Spec::Current() != nullptr) Spec::Refuse("register packet of other data");
 			else ReportOtherData(cmd_id, buffer[0]);
-			return ARCH_PM4_LEN(cmd_id) - 1u;
+			return KYTY_PM4_LEN(cmd_id) - 1u;
 		}
 		EXIT_NOT_IMPLEMENTED(cmd_offset >= Pm4::SH_NUM);
 	}
@@ -2925,7 +2925,7 @@ ARCH_CP_OP_PARSER(CpOpSetShaderReg) {
 	auto pfunc = g_hw_sh_func[cmd_offset];
 
 	if (pfunc == nullptr) {
-		auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+		auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 		bool handled    = num_values != 0;
 		for (uint32_t i = 0; i < num_values; i++) {
 			if (cmd_offset + i >= Pm4::SH_NUM || g_hw_sh_indirect_func[cmd_offset + i] == nullptr) {
@@ -2949,11 +2949,11 @@ ARCH_CP_OP_PARSER(CpOpSetShaderReg) {
 	return s + 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpSetUconfigReg) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpSetUconfigReg) {
+	KYTY_PROFILER_FUNCTION();
 
 	if (Gen5::AgcIsInternalDataPacket(cmd_id, buffer)) {
-		return ARCH_PM4_LEN(cmd_id) - 1u;
+		return KYTY_PM4_LEN(cmd_id) - 1u;
 	}
 
 	auto raw_cmd_offset = buffer[0];
@@ -2970,13 +2970,13 @@ ARCH_CP_OP_PARSER(CpOpSetUconfigReg) {
 	// 	           raw_cmd_offset, cmd_offset);
 	// }
 	if (cmd_offset == Pm4::UC_NOP) {
-		return ARCH_PM4_LEN(cmd_id) - 1u;
+		return KYTY_PM4_LEN(cmd_id) - 1u;
 	}
 	if (cmd_offset >= Pm4::UC_NUM) {
 		if (!GuestGpu::IsGpuThread()) { // (as CpOpSetShaderReg's)
 			if (Spec::Current() != nullptr) Spec::Refuse("register packet of other data");
 			else ReportOtherData(cmd_id, buffer[0]);
-			return ARCH_PM4_LEN(cmd_id) - 1u;
+			return KYTY_PM4_LEN(cmd_id) - 1u;
 		}
 		EXIT("unsupported UC register offset 0x%08" PRIx32 " (raw 0x%08" PRIx32
 		     "), cmd_id = 0x%08" PRIx32 "\n",
@@ -2986,7 +2986,7 @@ ARCH_CP_OP_PARSER(CpOpSetUconfigReg) {
 	auto pfunc = g_hw_uc_func[cmd_offset & (Pm4::UC_NUM - 1)];
 
 	if (pfunc == nullptr) {
-		auto num_values = ARCH_PM4_LEN(cmd_id) - 2u;
+		auto num_values = KYTY_PM4_LEN(cmd_id) - 2u;
 		bool handled    = true;
 		for (uint32_t i = 0; i < num_values; i++) {
 			if (cmd_offset + i >= Pm4::UC_NUM ||
@@ -3012,8 +3012,8 @@ ARCH_CP_OP_PARSER(CpOpSetUconfigReg) {
 	return s + 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpWaitFlipDone) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpWaitFlipDone) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xc0051018);
 
@@ -3057,8 +3057,8 @@ static uint32_t CpOpWaitRegMemSized(CommandProcessor& cp, uint32_t cmd_id, const
 	constexpr auto opcode =
 	    (sizeof(T) == sizeof(uint32_t) ? Pm4::IT_WAIT_REG_MEM : Pm4::IT_WAIT_REG_MEM_64);
 
-	EXIT_NOT_IMPLEMENTED(((cmd_id >> 8u) & 0xffu) != opcode || ARCH_PM4_R(cmd_id) != 0u);
-	EXIT_NOT_IMPLEMENTED(ARCH_PM4_LEN(cmd_id) != packet_dw);
+	EXIT_NOT_IMPLEMENTED(((cmd_id >> 8u) & 0xffu) != opcode || KYTY_PM4_R(cmd_id) != 0u);
+	EXIT_NOT_IMPLEMENTED(KYTY_PM4_LEN(cmd_id) != packet_dw);
 
 	constexpr auto address_align_mask = (sizeof(T) == sizeof(uint32_t) ? 0x3u : 0x7u);
 	auto  ctrl = buffer[0];
@@ -3075,20 +3075,20 @@ static uint32_t CpOpWaitRegMemSized(CommandProcessor& cp, uint32_t cmd_id, const
 	return payload_dw;
 }
 
-ARCH_CP_OP_PARSER(CpOpWaitRegMem32) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpWaitRegMem32) {
+	KYTY_PROFILER_FUNCTION();
 
 	return CpOpWaitRegMemSized<uint32_t>(cp, cmd_id, buffer);
 }
 
-ARCH_CP_OP_PARSER(CpOpWaitRegMem64) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpWaitRegMem64) {
+	KYTY_PROFILER_FUNCTION();
 
 	return CpOpWaitRegMemSized<uint64_t>(cp, cmd_id, buffer);
 }
 
-ARCH_CP_OP_PARSER(CpOpWaitOnCeCounter) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpWaitOnCeCounter) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0008600);
 	EXIT_NOT_IMPLEMENTED(buffer[0] != 1);
@@ -3098,8 +3098,8 @@ ARCH_CP_OP_PARSER(CpOpWaitOnCeCounter) {
 	return 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpWaitOnDeCounterDiff) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpWaitOnDeCounterDiff) {
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_NOT_IMPLEMENTED(cmd_id != 0xC0008800);
 
@@ -3108,8 +3108,8 @@ ARCH_CP_OP_PARSER(CpOpWaitOnDeCounterDiff) {
 	return 1;
 }
 
-ARCH_CP_OP_PARSER(CpOpWriteConstRam) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpWriteConstRam) {
+	KYTY_PROFILER_FUNCTION();
 
 	auto dw_num = (cmd_id >> 16u) & 0x3fffu;
 	auto offset = buffer[0];
@@ -3123,8 +3123,8 @@ ARCH_CP_OP_PARSER(CpOpWriteConstRam) {
 	return 1 + dw_num;
 }
 
-ARCH_CP_OP_PARSER(CpOpWriteData) {
-	ARCH_PROFILER_FUNCTION();
+KYTY_CP_OP_PARSER(CpOpWriteData) {
+	KYTY_PROFILER_FUNCTION();
 
 	auto op = (cmd_id >> 8u) & 0xffu;
 
@@ -3147,7 +3147,7 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::SPI_PS_INPUT_CNTL_0; cmd_offset <= Pm4::SPI_PS_INPUT_CNTL_31;
 	     cmd_offset++) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			uint32_t slot = cmd_offset - Pm4::SPI_PS_INPUT_CNTL_0;
 			cp.GetCtx().SetPsInputSettings(slot, value);
 		};
@@ -3155,7 +3155,7 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::CB_COLOR0_BASE; cmd_offset <= Pm4::CB_COLOR7_BASE;
 	     cmd_offset += 15) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			uint32_t slot = (cmd_offset - Pm4::CB_COLOR0_BASE) / 15;
 			auto     base = cp.GetCtx().GetRenderTarget(slot).base;
 			base.addr &= 0xFFFFFF00000000FFull;
@@ -3166,7 +3166,7 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::CB_COLOR0_BASE_EXT; cmd_offset <= Pm4::CB_COLOR7_BASE_EXT;
 	     cmd_offset++) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			uint32_t slot = (cmd_offset - Pm4::CB_COLOR0_BASE_EXT);
 			auto     base = cp.GetCtx().GetRenderTarget(slot).base;
 			base.addr &= 0xFFFF00FFFFFFFFFFull;
@@ -3177,74 +3177,74 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::CB_COLOR0_VIEW; cmd_offset <= Pm4::CB_COLOR7_VIEW;
 	     cmd_offset += 15) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			uint32_t      slot = (cmd_offset - Pm4::CB_COLOR0_VIEW) / 15;
 			HW::ColorView view;
-			view.base_array_slice_index = ARCH_PM4_GET(value, CB_COLOR0_VIEW, SLICE_START);
-			view.last_array_slice_index = ARCH_PM4_GET(value, CB_COLOR0_VIEW, SLICE_MAX);
-			view.current_mip_level      = ARCH_PM4_GET(value, CB_COLOR0_VIEW, MIP_LEVEL);
+			view.base_array_slice_index = KYTY_PM4_GET(value, CB_COLOR0_VIEW, SLICE_START);
+			view.last_array_slice_index = KYTY_PM4_GET(value, CB_COLOR0_VIEW, SLICE_MAX);
+			view.current_mip_level      = KYTY_PM4_GET(value, CB_COLOR0_VIEW, MIP_LEVEL);
 			cp.GetCtx().SetColorView(slot, view);
 		};
 	}
 
 	for (auto cmd_offset = Pm4::CB_COLOR0_INFO; cmd_offset <= Pm4::CB_COLOR7_INFO;
 	     cmd_offset += 15) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			uint32_t      slot = (cmd_offset - Pm4::CB_COLOR0_INFO) / 15;
 			HW::ColorInfo info;
 			info.format =
-			    static_cast<Prospero::ChannelLayout>(ARCH_PM4_GET(value, CB_COLOR0_INFO, FORMAT));
+			    static_cast<Prospero::ChannelLayout>(KYTY_PM4_GET(value, CB_COLOR0_INFO, FORMAT));
 			info.channel_type = static_cast<Prospero::ChannelType>(
-			    ARCH_PM4_GET(value, CB_COLOR0_INFO, NUMBER_TYPE));
+			    KYTY_PM4_GET(value, CB_COLOR0_INFO, NUMBER_TYPE));
 			info.channel_order =
-			    static_cast<Prospero::ChannelOrder>(ARCH_PM4_GET(value, CB_COLOR0_INFO, COMP_SWAP));
-			info.cmask_fast_clear_enable  = ARCH_PM4_GET(value, CB_COLOR0_INFO, FAST_CLEAR) != 0;
-			info.fmask_compression_enable = ARCH_PM4_GET(value, CB_COLOR0_INFO, COMPRESSION) != 0;
-			info.blend_clamp              = ARCH_PM4_GET(value, CB_COLOR0_INFO, BLEND_CLAMP) != 0;
-			info.blend_bypass             = ARCH_PM4_GET(value, CB_COLOR0_INFO, BLEND_BYPASS) != 0;
-			info.round_mode               = ARCH_PM4_GET(value, CB_COLOR0_INFO, ROUND_MODE) != 0;
+			    static_cast<Prospero::ChannelOrder>(KYTY_PM4_GET(value, CB_COLOR0_INFO, COMP_SWAP));
+			info.cmask_fast_clear_enable  = KYTY_PM4_GET(value, CB_COLOR0_INFO, FAST_CLEAR) != 0;
+			info.fmask_compression_enable = KYTY_PM4_GET(value, CB_COLOR0_INFO, COMPRESSION) != 0;
+			info.blend_clamp              = KYTY_PM4_GET(value, CB_COLOR0_INFO, BLEND_CLAMP) != 0;
+			info.blend_bypass             = KYTY_PM4_GET(value, CB_COLOR0_INFO, BLEND_BYPASS) != 0;
+			info.round_mode               = KYTY_PM4_GET(value, CB_COLOR0_INFO, ROUND_MODE) != 0;
 			info.fmask_data_compression_disable =
-			    ARCH_PM4_GET(value, CB_COLOR0_INFO, FMASK_COMPRESSION_DISABLE) != 0;
+			    KYTY_PM4_GET(value, CB_COLOR0_INFO, FMASK_COMPRESSION_DISABLE) != 0;
 			info.fmask_one_frag_mode =
-			    ARCH_PM4_GET(value, CB_COLOR0_INFO, FMASK_COMPRESS_1FRAG_ONLY) != 0;
-			info.dcc_compression_enable = ARCH_PM4_GET(value, CB_COLOR0_INFO, DCC_ENABLE) != 0;
+			    KYTY_PM4_GET(value, CB_COLOR0_INFO, FMASK_COMPRESS_1FRAG_ONLY) != 0;
+			info.dcc_compression_enable = KYTY_PM4_GET(value, CB_COLOR0_INFO, DCC_ENABLE) != 0;
 			cp.GetCtx().SetColorInfo(slot, info);
 		};
 	}
 
 	for (auto cmd_offset = Pm4::CB_COLOR0_ATTRIB; cmd_offset <= Pm4::CB_COLOR7_ATTRIB;
 	     cmd_offset += 15) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			uint32_t        slot = (cmd_offset - Pm4::CB_COLOR0_ATTRIB) / 15;
 			HW::ColorAttrib attrib;
 			attrib.force_dest_alpha_to_one =
-			    ARCH_PM4_GET(value, CB_COLOR0_ATTRIB, FORCE_DST_ALPHA_1) != 0;
-			attrib.num_samples   = ARCH_PM4_GET(value, CB_COLOR0_ATTRIB, NUM_SAMPLES);
-			attrib.num_fragments = ARCH_PM4_GET(value, CB_COLOR0_ATTRIB, NUM_FRAGMENTS);
+			    KYTY_PM4_GET(value, CB_COLOR0_ATTRIB, FORCE_DST_ALPHA_1) != 0;
+			attrib.num_samples   = KYTY_PM4_GET(value, CB_COLOR0_ATTRIB, NUM_SAMPLES);
+			attrib.num_fragments = KYTY_PM4_GET(value, CB_COLOR0_ATTRIB, NUM_FRAGMENTS);
 			cp.GetCtx().SetColorAttrib(slot, attrib);
 		};
 	}
 
 	for (auto cmd_offset = Pm4::CB_COLOR0_DCC_CONTROL; cmd_offset <= Pm4::CB_COLOR7_DCC_CONTROL;
 	     cmd_offset += 15) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			uint32_t            slot = (cmd_offset - Pm4::CB_COLOR0_DCC_CONTROL) / 15;
 			HW::ColorDccControl dcc;
 			dcc.overwrite_combiner_disable =
-			    ARCH_PM4_GET(value, CB_COLOR0_DCC_CONTROL, OVERWRITE_COMBINER_DISABLE) != 0;
+			    KYTY_PM4_GET(value, CB_COLOR0_DCC_CONTROL, OVERWRITE_COMBINER_DISABLE) != 0;
 			dcc.dcc_clear_key_enable =
-			    ARCH_PM4_GET(value, CB_COLOR0_DCC_CONTROL, KEY_CLEAR_ENABLE) != 0;
+			    KYTY_PM4_GET(value, CB_COLOR0_DCC_CONTROL, KEY_CLEAR_ENABLE) != 0;
 			dcc.max_uncompressed_block_size =
-			    ARCH_PM4_GET(value, CB_COLOR0_DCC_CONTROL, MAX_UNCOMPRESSED_BLOCK_SIZE);
+			    KYTY_PM4_GET(value, CB_COLOR0_DCC_CONTROL, MAX_UNCOMPRESSED_BLOCK_SIZE);
 			dcc.max_compressed_block_size =
-			    ARCH_PM4_GET(value, CB_COLOR0_DCC_CONTROL, MAX_COMPRESSED_BLOCK_SIZE);
-			dcc.color_transform = ARCH_PM4_GET(value, CB_COLOR0_DCC_CONTROL, COLOR_TRANSFORM);
+			    KYTY_PM4_GET(value, CB_COLOR0_DCC_CONTROL, MAX_COMPRESSED_BLOCK_SIZE);
+			dcc.color_transform = KYTY_PM4_GET(value, CB_COLOR0_DCC_CONTROL, COLOR_TRANSFORM);
 			dcc.data_write_on_dcc_clear_to_reg =
-			    ARCH_PM4_GET(value, CB_COLOR0_DCC_CONTROL, ENABLE_CONSTANT_ENCODE_REG_WRITE) != 0;
+			    KYTY_PM4_GET(value, CB_COLOR0_DCC_CONTROL, ENABLE_CONSTANT_ENCODE_REG_WRITE) != 0;
 			const bool independent_64b =
-			    ARCH_PM4_GET(value, CB_COLOR0_DCC_CONTROL, INDEPENDENT_64B_BLOCKS) != 0;
+			    KYTY_PM4_GET(value, CB_COLOR0_DCC_CONTROL, INDEPENDENT_64B_BLOCKS) != 0;
 			const bool independent_128b =
-			    ARCH_PM4_GET(value, CB_COLOR0_DCC_CONTROL, INDEPENDENT_128B_BLOCKS) != 0;
+			    KYTY_PM4_GET(value, CB_COLOR0_DCC_CONTROL, INDEPENDENT_128B_BLOCKS) != 0;
 			EXIT_NOT_IMPLEMENTED(independent_64b && independent_128b);
 			dcc.independent_block_size =
 			    independent_64b
@@ -3257,7 +3257,7 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::CB_COLOR0_CMASK; cmd_offset <= Pm4::CB_COLOR7_CMASK;
 	     cmd_offset += 15) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			uint32_t slot = (cmd_offset - Pm4::CB_COLOR0_CMASK) / 15;
 			auto     base = cp.GetCtx().GetRenderTarget(slot).cmask;
 			base.addr &= 0xFFFFFF00000000FFull;
@@ -3268,7 +3268,7 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::CB_COLOR0_CMASK_BASE_EXT;
 	     cmd_offset <= Pm4::CB_COLOR7_CMASK_BASE_EXT; cmd_offset++) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			uint32_t slot = (cmd_offset - Pm4::CB_COLOR0_CMASK_BASE_EXT);
 			auto     base = cp.GetCtx().GetRenderTarget(slot).cmask;
 			base.addr &= 0xFFFF00FFFFFFFFFFull;
@@ -3279,7 +3279,7 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::CB_COLOR0_FMASK; cmd_offset <= Pm4::CB_COLOR7_FMASK;
 	     cmd_offset += 15) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			uint32_t slot = (cmd_offset - Pm4::CB_COLOR0_FMASK) / 15;
 			auto     base = cp.GetCtx().GetRenderTarget(slot).fmask;
 			base.addr &= 0xFFFFFF00000000FFull;
@@ -3290,7 +3290,7 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::CB_COLOR0_FMASK_BASE_EXT;
 	     cmd_offset <= Pm4::CB_COLOR7_FMASK_BASE_EXT; cmd_offset++) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			uint32_t slot = (cmd_offset - Pm4::CB_COLOR0_FMASK_BASE_EXT);
 			auto     base = cp.GetCtx().GetRenderTarget(slot).fmask;
 			base.addr &= 0xFFFF00FFFFFFFFFFull;
@@ -3301,7 +3301,7 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::CB_COLOR0_CLEAR_WORD0; cmd_offset <= Pm4::CB_COLOR7_CLEAR_WORD0;
 	     cmd_offset += 15) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			HW::ColorClearWord0 clear_word0;
 			clear_word0.word0 = value;
 			uint32_t slot     = (cmd_offset - Pm4::CB_COLOR0_CLEAR_WORD0) / 15;
@@ -3311,7 +3311,7 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::CB_COLOR0_CLEAR_WORD1; cmd_offset <= Pm4::CB_COLOR7_CLEAR_WORD1;
 	     cmd_offset += 15) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			HW::ColorClearWord1 clear_word1;
 			clear_word1.word1 = value;
 			uint32_t slot     = (cmd_offset - Pm4::CB_COLOR0_CLEAR_WORD1) / 15;
@@ -3321,7 +3321,7 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::CB_COLOR0_DCC_BASE; cmd_offset <= Pm4::CB_COLOR7_DCC_BASE;
 	     cmd_offset += 15) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			uint32_t slot = (cmd_offset - Pm4::CB_COLOR0_DCC_BASE) / 15;
 			auto     base = cp.GetCtx().GetRenderTarget(slot).dcc_addr;
 			base.addr &= 0xFFFFFF00000000FFull;
@@ -3332,7 +3332,7 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::CB_COLOR0_DCC_BASE_EXT; cmd_offset <= Pm4::CB_COLOR7_DCC_BASE_EXT;
 	     cmd_offset++) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			uint32_t slot = (cmd_offset - Pm4::CB_COLOR0_DCC_BASE_EXT);
 			auto     base = cp.GetCtx().GetRenderTarget(slot).dcc_addr;
 			base.addr &= 0xFFFF00FFFFFFFFFFull;
@@ -3343,40 +3343,40 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::CB_COLOR0_ATTRIB2; cmd_offset <= Pm4::CB_COLOR7_ATTRIB2;
 	     cmd_offset++) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			uint32_t         slot = (cmd_offset - Pm4::CB_COLOR0_ATTRIB2);
 			HW::ColorAttrib2 attrib2;
-			attrib2.height         = ARCH_PM4_GET(value, CB_COLOR0_ATTRIB2, MIP0_HEIGHT);
-			attrib2.width          = ARCH_PM4_GET(value, CB_COLOR0_ATTRIB2, MIP0_WIDTH);
-			attrib2.num_mip_levels = ARCH_PM4_GET(value, CB_COLOR0_ATTRIB2, MAX_MIP);
+			attrib2.height         = KYTY_PM4_GET(value, CB_COLOR0_ATTRIB2, MIP0_HEIGHT);
+			attrib2.width          = KYTY_PM4_GET(value, CB_COLOR0_ATTRIB2, MIP0_WIDTH);
+			attrib2.num_mip_levels = KYTY_PM4_GET(value, CB_COLOR0_ATTRIB2, MAX_MIP);
 			cp.GetCtx().SetColorAttrib2(slot, attrib2);
 		};
 	}
 
 	for (auto cmd_offset = Pm4::CB_COLOR0_ATTRIB3; cmd_offset <= Pm4::CB_COLOR7_ATTRIB3;
 	     cmd_offset++) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			uint32_t         slot = (cmd_offset - Pm4::CB_COLOR0_ATTRIB3);
 			HW::ColorAttrib3 attrib3;
-			attrib3.depth     = ARCH_PM4_GET(value, CB_COLOR0_ATTRIB3, MIP0_DEPTH);
+			attrib3.depth     = KYTY_PM4_GET(value, CB_COLOR0_ATTRIB3, MIP0_DEPTH);
 			attrib3.tile_mode = static_cast<Prospero::TileMode>(
-			    ARCH_PM4_GET(value, CB_COLOR0_ATTRIB3, COLOR_SW_MODE));
-			attrib3.dimension = ARCH_PM4_GET(value, CB_COLOR0_ATTRIB3, RESOURCE_TYPE);
+			    KYTY_PM4_GET(value, CB_COLOR0_ATTRIB3, COLOR_SW_MODE));
+			attrib3.dimension = KYTY_PM4_GET(value, CB_COLOR0_ATTRIB3, RESOURCE_TYPE);
 			const bool cmask_pipe_aligned =
-			    ARCH_PM4_GET(value, CB_COLOR0_ATTRIB3, CMASK_PIPE_ALIGNED) != 0;
+			    KYTY_PM4_GET(value, CB_COLOR0_ATTRIB3, CMASK_PIPE_ALIGNED) != 0;
 			const bool dcc_pipe_aligned =
-			    ARCH_PM4_GET(value, CB_COLOR0_ATTRIB3, DCC_PIPE_ALIGNED) != 0;
+			    KYTY_PM4_GET(value, CB_COLOR0_ATTRIB3, DCC_PIPE_ALIGNED) != 0;
 			EXIT_NOT_IMPLEMENTED(cmask_pipe_aligned != dcc_pipe_aligned);
 			attrib3.metadata_pipe_aligned = cmask_pipe_aligned;
 			attrib3.write_vrs_rate_hint_to_cmask =
-			    ARCH_PM4_GET(value, CB_COLOR0_ATTRIB3, WRITE_VRS_RATE_HINT_TO_CMASK) != 0;
+			    KYTY_PM4_GET(value, CB_COLOR0_ATTRIB3, WRITE_VRS_RATE_HINT_TO_CMASK) != 0;
 			cp.GetCtx().SetColorAttrib3(slot, attrib3);
 		};
 	}
 
 	for (auto cmd_offset = Pm4::PA_CL_VPORT_XSCALE; cmd_offset <= Pm4::PA_CL_VPORT_XSCALE_15;
 	     cmd_offset += 6) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			cp.GetCtx().SetViewportXScale((cmd_offset - Pm4::PA_CL_VPORT_XSCALE) / 6,
 			                              *reinterpret_cast<const float*>(&value));
 		};
@@ -3384,7 +3384,7 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::PA_CL_VPORT_XOFFSET; cmd_offset <= Pm4::PA_CL_VPORT_XOFFSET_15;
 	     cmd_offset += 6) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			cp.GetCtx().SetViewportXOffset((cmd_offset - Pm4::PA_CL_VPORT_XOFFSET) / 6,
 			                               *reinterpret_cast<const float*>(&value));
 		};
@@ -3392,7 +3392,7 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::PA_CL_VPORT_YSCALE; cmd_offset <= Pm4::PA_CL_VPORT_YSCALE_15;
 	     cmd_offset += 6) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			cp.GetCtx().SetViewportYScale((cmd_offset - Pm4::PA_CL_VPORT_YSCALE) / 6,
 			                              *reinterpret_cast<const float*>(&value));
 		};
@@ -3400,7 +3400,7 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::PA_CL_VPORT_YOFFSET; cmd_offset <= Pm4::PA_CL_VPORT_YOFFSET_15;
 	     cmd_offset += 6) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			cp.GetCtx().SetViewportYOffset((cmd_offset - Pm4::PA_CL_VPORT_YOFFSET) / 6,
 			                               *reinterpret_cast<const float*>(&value));
 		};
@@ -3408,7 +3408,7 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::PA_CL_VPORT_ZSCALE; cmd_offset <= Pm4::PA_CL_VPORT_ZSCALE_15;
 	     cmd_offset += 6) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			cp.GetCtx().SetViewportZScale((cmd_offset - Pm4::PA_CL_VPORT_ZSCALE) / 6,
 			                              *reinterpret_cast<const float*>(&value));
 		};
@@ -3416,27 +3416,27 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::PA_CL_VPORT_ZOFFSET; cmd_offset <= Pm4::PA_CL_VPORT_ZOFFSET_15;
 	     cmd_offset += 6) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			cp.GetCtx().SetViewportZOffset((cmd_offset - Pm4::PA_CL_VPORT_ZOFFSET) / 6,
 			                               *reinterpret_cast<const float*>(&value));
 		};
 	}
 
 	for (auto cmd_offset = Pm4::PA_CL_UCP_0_X; cmd_offset <= Pm4::PA_CL_UCP_5_W; cmd_offset++) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			HwCtxIgnoreDisabledUserClipPlane(cp, value);
 		};
 	}
 
 	for (auto cmd_offset = Pm4::PA_SC_VPORT_SCISSOR_0_TL;
 	     cmd_offset <= Pm4::PA_SC_VPORT_SCISSOR_15_TL; cmd_offset += 2) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			int left = static_cast<int16_t>(
-			    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_VPORT_SCISSOR_0_TL, TL_X)));
+			    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_VPORT_SCISSOR_0_TL, TL_X)));
 			int top = static_cast<int16_t>(
-			    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_VPORT_SCISSOR_0_TL, TL_Y)));
+			    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_VPORT_SCISSOR_0_TL, TL_Y)));
 			bool window_offset_disable =
-			    ARCH_PM4_GET(value, PA_SC_VPORT_SCISSOR_0_TL, WINDOW_OFFSET_DISABLE) != 0;
+			    KYTY_PM4_GET(value, PA_SC_VPORT_SCISSOR_0_TL, WINDOW_OFFSET_DISABLE) != 0;
 			cp.GetCtx().SetViewportScissorTL((cmd_offset - Pm4::PA_SC_VPORT_SCISSOR_0_TL) / 2, left,
 			                                 top, !window_offset_disable);
 		};
@@ -3444,11 +3444,11 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::PA_SC_VPORT_SCISSOR_0_BR;
 	     cmd_offset <= Pm4::PA_SC_VPORT_SCISSOR_15_BR; cmd_offset += 2) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			int right = static_cast<int16_t>(
-			    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_VPORT_SCISSOR_0_BR, BR_X)));
+			    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_VPORT_SCISSOR_0_BR, BR_X)));
 			int bottom = static_cast<int16_t>(
-			    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_VPORT_SCISSOR_0_BR, BR_Y)));
+			    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_VPORT_SCISSOR_0_BR, BR_Y)));
 			cp.GetCtx().SetViewportScissorBR((cmd_offset - Pm4::PA_SC_VPORT_SCISSOR_0_BR) / 2,
 			                                 right, bottom);
 		};
@@ -3456,7 +3456,7 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::PA_SC_VPORT_ZMIN_0; cmd_offset <= Pm4::PA_SC_VPORT_ZMIN_15;
 	     cmd_offset += 2) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			cp.GetCtx().SetViewportZMin((cmd_offset - Pm4::PA_SC_VPORT_ZMIN_0) / 2,
 			                            *reinterpret_cast<const float*>(&value));
 		};
@@ -3464,32 +3464,32 @@ void GraphicsInitJmpTablesCxIndirect() {
 
 	for (auto cmd_offset = Pm4::PA_SC_VPORT_ZMAX_0; cmd_offset <= Pm4::PA_SC_VPORT_ZMAX_15;
 	     cmd_offset += 2) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			cp.GetCtx().SetViewportZMax((cmd_offset - Pm4::PA_SC_VPORT_ZMAX_0) / 2,
 			                            *reinterpret_cast<const float*>(&value));
 		};
 	}
 
-	g_hw_ctx_indirect_func[Pm4::PA_CL_GB_VERT_CLIP_ADJ] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_CL_GB_VERT_CLIP_ADJ] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto vp = cp.GetCtx().GetScreenViewport();
 		cp.GetCtx().SetGuardBands(vp.guard_band_horz_clip, *reinterpret_cast<const float*>(&value),
 		                          vp.guard_band_horz_discard, vp.guard_band_vert_discard);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_CL_GB_VERT_DISC_ADJ] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_CL_GB_VERT_DISC_ADJ] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto vp = cp.GetCtx().GetScreenViewport();
 		cp.GetCtx().SetGuardBands(vp.guard_band_horz_clip, vp.guard_band_vert_clip,
 		                          vp.guard_band_horz_discard,
 		                          *reinterpret_cast<const float*>(&value));
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_CL_GB_HORZ_CLIP_ADJ] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_CL_GB_HORZ_CLIP_ADJ] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto vp = cp.GetCtx().GetScreenViewport();
 		cp.GetCtx().SetGuardBands(*reinterpret_cast<const float*>(&value), vp.guard_band_vert_clip,
 		                          vp.guard_band_horz_discard, vp.guard_band_vert_discard);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_CL_GB_HORZ_DISC_ADJ] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_CL_GB_HORZ_DISC_ADJ] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto vp = cp.GetCtx().GetScreenViewport();
 		cp.GetCtx().SetGuardBands(vp.guard_band_horz_clip, vp.guard_band_vert_clip,
 		                          *reinterpret_cast<const float*>(&value),
@@ -3497,7 +3497,7 @@ void GraphicsInitJmpTablesCxIndirect() {
 	};
 
 	for (auto cmd_offset = Pm4::CB_BLEND_RED; cmd_offset <= Pm4::CB_BLEND_ALPHA; cmd_offset++) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			auto color = cp.GetCtx().GetBlendColor();
 			auto f     = *reinterpret_cast<const float*>(&value);
 			switch (cmd_offset) {
@@ -3510,523 +3510,523 @@ void GraphicsInitJmpTablesCxIndirect() {
 			cp.GetCtx().SetBlendColor(color);
 		};
 	}
-	g_hw_ctx_indirect_func[Pm4::CB_DCC_CONTROL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::CB_DCC_CONTROL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnoreCbDccControl(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::DB_COUNT_CONTROL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_COUNT_CONTROL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxSetDepthMetadataRegister(cp, cmd_offset, value);
 	};
 	for (auto cmd_offset = Pm4::DB_SRESULTS_COMPARE_STATE0;
 	     cmd_offset <= Pm4::DB_SRESULTS_COMPARE_STATE1; cmd_offset++) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			HwCtxSetDepthMetadataRegister(cp, cmd_offset, value);
 		};
 	}
-	g_hw_ctx_indirect_func[Pm4::DB_RENDER_OVERRIDE] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_RENDER_OVERRIDE] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxSetDepthMetadataRegister(cp, cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::DB_RENDER_OVERRIDE2] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_RENDER_OVERRIDE2] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxSetDepthMetadataRegister(cp, cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::DB_DFSM_CONTROL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_DFSM_CONTROL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxSetDepthMetadataRegister(cp, cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::DB_RMI_L2_CACHE_CONTROL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_RMI_L2_CACHE_CONTROL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxSetDepthMetadataRegister(cp, cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::CB_RMI_GL2_CACHE_CONTROL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::CB_RMI_GL2_CACHE_CONTROL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxSetDepthMetadataRegister(cp, cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::TA_BC_BASE_ADDR] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::TA_BC_BASE_ADDR] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnoreBorderColorTableAddr(cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::TA_BC_BASE_ADDR_HI] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::TA_BC_BASE_ADDR_HI] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnoreBorderColorTableAddr(cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_SU_POINT_SIZE] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SU_POINT_SIZE] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnorePointState(cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_SU_POINT_MINMAX] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SU_POINT_MINMAX] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnorePointState(cmd_offset, value);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::SPI_VS_OUT_CONFIG] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::SPI_VS_OUT_CONFIG] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetVsOutConfig(value);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::SPI_SHADER_POS_FORMAT] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::SPI_SHADER_POS_FORMAT] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetShaderPosFormat(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::SPI_SHADER_IDX_FORMAT] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::SPI_SHADER_IDX_FORMAT] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetShaderIdxFormat(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::SPI_TMPRING_SIZE] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::SPI_TMPRING_SIZE] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnoreSpiTmpringSize(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_CL_VS_OUT_CNTL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_CL_VS_OUT_CNTL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetClVsOutCntl(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::GE_NGG_SUBGRP_CNTL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::GE_NGG_SUBGRP_CNTL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetNggSubgrpCntl(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::VGT_GS_INSTANCE_CNT] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::VGT_GS_INSTANCE_CNT] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetGsInstanceCnt(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::VGT_GS_ONCHIP_CNTL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::VGT_GS_ONCHIP_CNTL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetGsOnchipCntl(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::VGT_HOS_MAX_TESS_LEVEL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::VGT_HOS_MAX_TESS_LEVEL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetHosMaxTessLevel(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::VGT_HOS_MIN_TESS_LEVEL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::VGT_HOS_MIN_TESS_LEVEL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetHosMinTessLevel(value);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::GE_MAX_OUTPUT_PER_SUBGROUP] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::GE_MAX_OUTPUT_PER_SUBGROUP] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetMaxOutputPerSubgroup(value);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::VGT_ESGS_RING_ITEMSIZE] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::VGT_ESGS_RING_ITEMSIZE] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetEsgsRingItemsize(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::VGT_GS_MAX_VERT_OUT] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::VGT_GS_MAX_VERT_OUT] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetGsMaxVertOut(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::VGT_PRIMITIVEID_EN] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::VGT_PRIMITIVEID_EN] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetPrimitiveIdEn(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::VGT_REUSE_OFF] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::VGT_REUSE_OFF] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetReuseOff(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::VGT_MULTI_PRIM_IB_RESET_INDX] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::VGT_MULTI_PRIM_IB_RESET_INDX] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetPrimitiveResetIndex(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::VGT_TESS_DISTRIBUTION] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::VGT_TESS_DISTRIBUTION] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetTessDistribution(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::VGT_SHADER_STAGES_EN] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::VGT_SHADER_STAGES_EN] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetShaderStages(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::VGT_LS_HS_CONFIG] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::VGT_LS_HS_CONFIG] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetLsHsConfig(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::VGT_GS_OUT_PRIM_TYPE] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::VGT_GS_OUT_PRIM_TYPE] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetGsOutPrimType(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::VGT_TF_PARAM] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::VGT_TF_PARAM] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetTfParam(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::VGT_DRAW_PAYLOAD_CNTL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::VGT_DRAW_PAYLOAD_CNTL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnoreDrawPayloadControl(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::VGT_PRIMITIVEID_RESET] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::VGT_PRIMITIVEID_RESET] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnorePrimitiveIdReset(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::SPI_SHADER_Z_FORMAT] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::SPI_SHADER_Z_FORMAT] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetShaderZFormat(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_CL_OBJPRIM_ID_CNTL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_CL_OBJPRIM_ID_CNTL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnoreObjprimIdControl(value);
 	};
 
 	for (auto cmd_offset = Pm4::PA_SC_CLIPRECT_RULE; cmd_offset < Pm4::PA_SC_CLIPRECT_0_TL + 8u;
 	     cmd_offset++) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			HwCtxSetClipRectRegister(cp, cmd_offset, value);
 		};
 	}
 
-	g_hw_ctx_indirect_func[Pm4::SPI_SHADER_COL_FORMAT] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::SPI_SHADER_COL_FORMAT] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		for (uint32_t i = 0; i < 8; i++) {
 			cp.GetCtx().SetTargetOutputMode(i, (value >> (i * 4)) & 0xFu);
 		}
 	};
 
-	g_hw_ctx_indirect_func[Pm4::SPI_PS_INPUT_ENA] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::SPI_PS_INPUT_ENA] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetPsInputEna(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::SPI_PS_INPUT_ADDR] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::SPI_PS_INPUT_ADDR] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetPsInputAddr(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::SPI_PS_IN_CONTROL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::SPI_PS_IN_CONTROL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetPsInControl(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::SPI_BARYC_CNTL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::SPI_BARYC_CNTL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetBarycCntl(value);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_SHADER_CONTROL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_SHADER_CONTROL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HW::DepthShaderControl db_shader_control {};
 		db_shader_control.other_bits = value & 0xFFFF908Eu;
 		db_shader_control.conservative_z_export_value =
-		    ARCH_PM4_GET(value, DB_SHADER_CONTROL, CONSERVATIVE_Z_EXPORT);
-		db_shader_control.shader_z_behavior = ARCH_PM4_GET(value, DB_SHADER_CONTROL, Z_ORDER);
+		    KYTY_PM4_GET(value, DB_SHADER_CONTROL, CONSERVATIVE_Z_EXPORT);
+		db_shader_control.shader_z_behavior = KYTY_PM4_GET(value, DB_SHADER_CONTROL, Z_ORDER);
 		db_shader_control.shader_kill_enable =
-		    ARCH_PM4_GET(value, DB_SHADER_CONTROL, KILL_ENABLE) != 0;
+		    KYTY_PM4_GET(value, DB_SHADER_CONTROL, KILL_ENABLE) != 0;
 		db_shader_control.shader_z_export_enable =
-		    ARCH_PM4_GET(value, DB_SHADER_CONTROL, Z_EXPORT_ENABLE) != 0;
+		    KYTY_PM4_GET(value, DB_SHADER_CONTROL, Z_EXPORT_ENABLE) != 0;
 		db_shader_control.shader_mask_export_enable =
-		    ARCH_PM4_GET(value, DB_SHADER_CONTROL, MASK_EXPORT_ENABLE) != 0;
+		    KYTY_PM4_GET(value, DB_SHADER_CONTROL, MASK_EXPORT_ENABLE) != 0;
 		db_shader_control.shader_dual_export_enable =
-		    ARCH_PM4_GET(value, DB_SHADER_CONTROL, DUAL_EXPORT_ENABLE) != 0;
+		    KYTY_PM4_GET(value, DB_SHADER_CONTROL, DUAL_EXPORT_ENABLE) != 0;
 		db_shader_control.shader_execute_on_noop =
-		    ARCH_PM4_GET(value, DB_SHADER_CONTROL, EXEC_ON_NOOP) != 0;
+		    KYTY_PM4_GET(value, DB_SHADER_CONTROL, EXEC_ON_NOOP) != 0;
 		db_shader_control.alpha_to_mask_disable =
-		    ARCH_PM4_GET(value, DB_SHADER_CONTROL, ALPHA_TO_MASK_DISABLE) != 0;
+		    KYTY_PM4_GET(value, DB_SHADER_CONTROL, ALPHA_TO_MASK_DISABLE) != 0;
 		cp.GetCtx().SetDepthShaderControl(db_shader_control);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::CB_SHADER_MASK] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::CB_SHADER_MASK] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetShaderMask(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_SC_SHADER_CONTROL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_SHADER_CONTROL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetScShaderControl(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::CB_TARGET_MASK] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::CB_TARGET_MASK] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetRenderTargetMask(value);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_SC_SCREEN_SCISSOR_TL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_SCREEN_SCISSOR_TL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		const auto& vp   = cp.GetCtx().GetScreenViewport();
 		int         left = static_cast<int16_t>(
-		    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_SCREEN_SCISSOR_TL, TL_X)));
+		    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_SCREEN_SCISSOR_TL, TL_X)));
 		int top = static_cast<int16_t>(
-		    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_SCREEN_SCISSOR_TL, TL_Y)));
+		    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_SCREEN_SCISSOR_TL, TL_Y)));
 		cp.GetCtx().SetScreenScissor(left, top, vp.screen_scissor_right, vp.screen_scissor_bottom);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_SC_SCREEN_SCISSOR_BR] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_SCREEN_SCISSOR_BR] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		const auto& vp    = cp.GetCtx().GetScreenViewport();
 		int         right = static_cast<int16_t>(
-		    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_SCREEN_SCISSOR_BR, BR_X)));
+		    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_SCREEN_SCISSOR_BR, BR_X)));
 		int bottom = static_cast<int16_t>(
-		    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_SCREEN_SCISSOR_BR, BR_Y)));
+		    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_SCREEN_SCISSOR_BR, BR_Y)));
 		cp.GetCtx().SetScreenScissor(vp.screen_scissor_left, vp.screen_scissor_top, right, bottom);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_SC_GENERIC_SCISSOR_TL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_GENERIC_SCISSOR_TL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		const auto& vp   = cp.GetCtx().GetScreenViewport();
 		int         left = static_cast<int16_t>(
-		    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_GENERIC_SCISSOR_TL, TL_X)));
+		    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_GENERIC_SCISSOR_TL, TL_X)));
 		int top = static_cast<int16_t>(
-		    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_GENERIC_SCISSOR_TL, TL_Y)));
+		    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_GENERIC_SCISSOR_TL, TL_Y)));
 		bool window_offset_disable =
-		    ARCH_PM4_GET(value, PA_SC_GENERIC_SCISSOR_TL, WINDOW_OFFSET_DISABLE) != 0;
+		    KYTY_PM4_GET(value, PA_SC_GENERIC_SCISSOR_TL, WINDOW_OFFSET_DISABLE) != 0;
 		cp.GetCtx().SetGenericScissor(left, top, vp.generic_scissor_right,
 		                              vp.generic_scissor_bottom, !window_offset_disable);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_SC_GENERIC_SCISSOR_BR] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_GENERIC_SCISSOR_BR] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		const auto& vp    = cp.GetCtx().GetScreenViewport();
 		int         right = static_cast<int16_t>(
-		    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_GENERIC_SCISSOR_BR, BR_X)));
+		    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_GENERIC_SCISSOR_BR, BR_X)));
 		int bottom = static_cast<int16_t>(
-		    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_GENERIC_SCISSOR_BR, BR_Y)));
+		    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_GENERIC_SCISSOR_BR, BR_Y)));
 		cp.GetCtx().SetGenericScissor(vp.generic_scissor_left, vp.generic_scissor_top, right,
 		                              bottom, vp.generic_scissor_window_offset_enable);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_SU_HARDWARE_SCREEN_OFFSET] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
-		uint32_t x = ARCH_PM4_GET(value, PA_SU_HARDWARE_SCREEN_OFFSET, HW_SCREEN_OFFSET_X);
-		uint32_t y = ARCH_PM4_GET(value, PA_SU_HARDWARE_SCREEN_OFFSET, HW_SCREEN_OFFSET_Y);
+	g_hw_ctx_indirect_func[Pm4::PA_SU_HARDWARE_SCREEN_OFFSET] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
+		uint32_t x = KYTY_PM4_GET(value, PA_SU_HARDWARE_SCREEN_OFFSET, HW_SCREEN_OFFSET_X);
+		uint32_t y = KYTY_PM4_GET(value, PA_SU_HARDWARE_SCREEN_OFFSET, HW_SCREEN_OFFSET_Y);
 		cp.GetCtx().SetHardwareScreenOffset(x, y);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_SC_WINDOW_OFFSET] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_WINDOW_OFFSET] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		int offset_x = static_cast<int16_t>(
-		    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_WINDOW_OFFSET, WINDOW_X)));
+		    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_WINDOW_OFFSET, WINDOW_X)));
 		int offset_y = static_cast<int16_t>(
-		    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_WINDOW_OFFSET, WINDOW_Y)));
+		    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_WINDOW_OFFSET, WINDOW_Y)));
 
 		cp.GetCtx().SetWindowOffset(offset_x, offset_y);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_SC_WINDOW_SCISSOR_TL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_WINDOW_SCISSOR_TL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		const auto& vp   = cp.GetCtx().GetScreenViewport();
 		int         left = static_cast<int16_t>(
-		    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_WINDOW_SCISSOR_TL, TL_X)));
+		    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_WINDOW_SCISSOR_TL, TL_X)));
 		int top = static_cast<int16_t>(
-		    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_WINDOW_SCISSOR_TL, TL_Y)));
+		    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_WINDOW_SCISSOR_TL, TL_Y)));
 		bool window_offset_disable =
-		    ARCH_PM4_GET(value, PA_SC_WINDOW_SCISSOR_TL, WINDOW_OFFSET_DISABLE) != 0;
+		    KYTY_PM4_GET(value, PA_SC_WINDOW_SCISSOR_TL, WINDOW_OFFSET_DISABLE) != 0;
 		cp.GetCtx().SetWindowScissor(left, top, vp.window_scissor_right, vp.window_scissor_bottom,
 		                             !window_offset_disable);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_SC_WINDOW_SCISSOR_BR] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_WINDOW_SCISSOR_BR] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		const auto& vp    = cp.GetCtx().GetScreenViewport();
 		int         right = static_cast<int16_t>(
-		    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_WINDOW_SCISSOR_BR, BR_X)));
+		    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_WINDOW_SCISSOR_BR, BR_X)));
 		int bottom = static_cast<int16_t>(
-		    static_cast<uint16_t>(ARCH_PM4_GET(value, PA_SC_WINDOW_SCISSOR_BR, BR_Y)));
+		    static_cast<uint16_t>(KYTY_PM4_GET(value, PA_SC_WINDOW_SCISSOR_BR, BR_Y)));
 		cp.GetCtx().SetWindowScissor(vp.window_scissor_left, vp.window_scissor_top, right, bottom,
 		                             vp.window_scissor_window_offset_enable);
 	};
 
 	for (uint32_t slot = 0; slot < 8; slot++) {
-		g_hw_ctx_indirect_func[Pm4::CB_BLEND0_CONTROL + slot] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[Pm4::CB_BLEND0_CONTROL + slot] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			uint32_t param = cmd_offset - Pm4::CB_BLEND0_CONTROL;
 			cp.GetCtx().SetBlendControl(param, DecodeBlendControl(value));
 		};
 	}
 
-	g_hw_ctx_indirect_func[Pm4::PA_SU_SC_MODE_CNTL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SU_SC_MODE_CNTL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetModeControl(DecodeModeControl(value));
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_SU_POLY_OFFSET_DB_FMT_CNTL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SU_POLY_OFFSET_DB_FMT_CNTL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxSetPolyOffsetRegister(cp, cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_SU_POLY_OFFSET_CLAMP] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SU_POLY_OFFSET_CLAMP] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxSetPolyOffsetRegister(cp, cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_SU_POLY_OFFSET_FRONT_SCALE] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SU_POLY_OFFSET_FRONT_SCALE] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxSetPolyOffsetRegister(cp, cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_SU_POLY_OFFSET_FRONT_OFFSET] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SU_POLY_OFFSET_FRONT_OFFSET] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxSetPolyOffsetRegister(cp, cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_SU_POLY_OFFSET_BACK_SCALE] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SU_POLY_OFFSET_BACK_SCALE] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxSetPolyOffsetRegister(cp, cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_SU_POLY_OFFSET_BACK_OFFSET] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SU_POLY_OFFSET_BACK_OFFSET] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxSetPolyOffsetRegister(cp, cmd_offset, value);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_Z_INFO] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_Z_INFO] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetDepthZInfo(HW::DepthZInfo::Decode(value));
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_DEPTH_BOUNDS_MIN] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_DEPTH_BOUNDS_MIN] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxSetDepthBoundsRegister(cp, cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::DB_DEPTH_BOUNDS_MAX] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_DEPTH_BOUNDS_MAX] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxSetDepthBoundsRegister(cp, cmd_offset, value);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_STENCIL_INFO] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_STENCIL_INFO] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetDepthStencilInfo(HW::DepthStencilInfo::Decode(value));
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_Z_READ_BASE] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_Z_READ_BASE] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto base = cp.GetCtx().GetDepthRenderTarget().z_read_base_addr;
 		base &= 0xFFFFFF00000000FFull;
 		base |= static_cast<uint64_t>(value) << 8u;
 		cp.GetCtx().SetDepthZReadBase(base);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_Z_READ_BASE_HI] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_Z_READ_BASE_HI] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto base = cp.GetCtx().GetDepthRenderTarget().z_read_base_addr;
 		base &= 0xFFFF00FFFFFFFFFFull;
 		base |= (static_cast<uint64_t>(value) & 0xffu) << 40u;
 		cp.GetCtx().SetDepthZReadBase(base);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_STENCIL_READ_BASE] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_STENCIL_READ_BASE] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto base = cp.GetCtx().GetDepthRenderTarget().stencil_read_base_addr;
 		base &= 0xFFFFFF00000000FFull;
 		base |= static_cast<uint64_t>(value) << 8u;
 		cp.GetCtx().SetDepthStencilReadBase(base);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_STENCIL_READ_BASE_HI] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_STENCIL_READ_BASE_HI] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto base = cp.GetCtx().GetDepthRenderTarget().stencil_read_base_addr;
 		base &= 0xFFFF00FFFFFFFFFFull;
 		base |= (static_cast<uint64_t>(value) & 0xffu) << 40u;
 		cp.GetCtx().SetDepthStencilReadBase(base);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_Z_WRITE_BASE] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_Z_WRITE_BASE] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto base = cp.GetCtx().GetDepthRenderTarget().z_write_base_addr;
 		base &= 0xFFFFFF00000000FFull;
 		base |= static_cast<uint64_t>(value) << 8u;
 		cp.GetCtx().SetDepthZWriteBase(base);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_Z_WRITE_BASE_HI] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_Z_WRITE_BASE_HI] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto base = cp.GetCtx().GetDepthRenderTarget().z_write_base_addr;
 		base &= 0xFFFF00FFFFFFFFFFull;
 		base |= (static_cast<uint64_t>(value) & 0xffu) << 40u;
 		cp.GetCtx().SetDepthZWriteBase(base);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_STENCIL_WRITE_BASE] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_STENCIL_WRITE_BASE] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto base = cp.GetCtx().GetDepthRenderTarget().stencil_write_base_addr;
 		base &= 0xFFFFFF00000000FFull;
 		base |= static_cast<uint64_t>(value) << 8u;
 		cp.GetCtx().SetDepthStencilWriteBase(base);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_STENCIL_WRITE_BASE_HI] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_STENCIL_WRITE_BASE_HI] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto base = cp.GetCtx().GetDepthRenderTarget().stencil_write_base_addr;
 		base &= 0xFFFF00FFFFFFFFFFull;
 		base |= (static_cast<uint64_t>(value) & 0xffu) << 40u;
 		cp.GetCtx().SetDepthStencilWriteBase(base);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_HTILE_DATA_BASE] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_HTILE_DATA_BASE] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto base = cp.GetCtx().GetDepthRenderTarget().htile_data_base_addr;
 		base &= 0xFFFFFF00000000FFull;
 		base |= static_cast<uint64_t>(value) << 8u;
 		cp.GetCtx().SetDepthHTileDataBase(base);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_HTILE_DATA_BASE_HI] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_HTILE_DATA_BASE_HI] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto base = cp.GetCtx().GetDepthRenderTarget().htile_data_base_addr;
 		base &= 0xFFFF00FFFFFFFFFFull;
 		base |= (static_cast<uint64_t>(value) & 0xffu) << 40u;
 		cp.GetCtx().SetDepthHTileDataBase(base);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_SHADING_RATE_ENCODING] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_SHADING_RATE_ENCODING] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxSetDepthShadingRateEncodingRegister(cp, value);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_DEPTH_VIEW] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_DEPTH_VIEW] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HW::DepthDepthView r;
-		r.slice_start           = ARCH_PM4_GET(value, DB_DEPTH_VIEW, SLICE_START) +
-		                          (ARCH_PM4_GET(value, DB_DEPTH_VIEW, SLICE_START_HI) << 11u);
-		r.slice_max             = ARCH_PM4_GET(value, DB_DEPTH_VIEW, SLICE_MAX) +
-		                          (ARCH_PM4_GET(value, DB_DEPTH_VIEW, SLICE_MAX_HI) << 11u);
-		r.depth_write_disable   = ARCH_PM4_GET(value, DB_DEPTH_VIEW, Z_READ_ONLY) != 0;
-		r.stencil_write_disable = ARCH_PM4_GET(value, DB_DEPTH_VIEW, STENCIL_READ_ONLY) != 0;
-		r.current_mip_level     = ARCH_PM4_GET(value, DB_DEPTH_VIEW, MIPID);
+		r.slice_start           = KYTY_PM4_GET(value, DB_DEPTH_VIEW, SLICE_START) +
+		                          (KYTY_PM4_GET(value, DB_DEPTH_VIEW, SLICE_START_HI) << 11u);
+		r.slice_max             = KYTY_PM4_GET(value, DB_DEPTH_VIEW, SLICE_MAX) +
+		                          (KYTY_PM4_GET(value, DB_DEPTH_VIEW, SLICE_MAX_HI) << 11u);
+		r.depth_write_disable   = KYTY_PM4_GET(value, DB_DEPTH_VIEW, Z_READ_ONLY) != 0;
+		r.stencil_write_disable = KYTY_PM4_GET(value, DB_DEPTH_VIEW, STENCIL_READ_ONLY) != 0;
+		r.current_mip_level     = KYTY_PM4_GET(value, DB_DEPTH_VIEW, MIPID);
 		cp.GetCtx().SetDepthDepthView(r);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_DEPTH_SIZE_XY] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_DEPTH_SIZE_XY] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HW::DepthDepthSizeXY r;
-		r.x_max = ARCH_PM4_GET(value, DB_DEPTH_SIZE_XY, X_MAX);
-		r.y_max = ARCH_PM4_GET(value, DB_DEPTH_SIZE_XY, Y_MAX);
+		r.x_max = KYTY_PM4_GET(value, DB_DEPTH_SIZE_XY, X_MAX);
+		r.y_max = KYTY_PM4_GET(value, DB_DEPTH_SIZE_XY, Y_MAX);
 		r.valid = true;
 		cp.GetCtx().SetDepthDepthSizeXY(r);
 	};
-	g_hw_ctx_indirect_func[Pm4::DB_DEPTH_CLEAR] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_DEPTH_CLEAR] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetDepthClearValue(*reinterpret_cast<const float*>(&value));
 	};
-	g_hw_ctx_indirect_func[Pm4::DB_STENCIL_CLEAR] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
-		cp.GetCtx().SetStencilClearValue(ARCH_PM4_GET(value, DB_STENCIL_CLEAR, CLEAR));
+	g_hw_ctx_indirect_func[Pm4::DB_STENCIL_CLEAR] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
+		cp.GetCtx().SetStencilClearValue(KYTY_PM4_GET(value, DB_STENCIL_CLEAR, CLEAR));
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_STENCIL_CONTROL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_STENCIL_CONTROL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetStencilControl(DecodeStencilControl(value));
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_RENDER_CONTROL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_RENDER_CONTROL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetRenderControl(DecodeRenderControl(value));
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_STENCILREFMASK] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_STENCILREFMASK] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto r              = cp.GetCtx().GetStencilMask();
-		r.stencil_testval   = ARCH_PM4_GET(value, DB_STENCILREFMASK, STENCILTESTVAL);
-		r.stencil_mask      = ARCH_PM4_GET(value, DB_STENCILREFMASK, STENCILMASK);
-		r.stencil_writemask = ARCH_PM4_GET(value, DB_STENCILREFMASK, STENCILWRITEMASK);
-		r.stencil_opval     = ARCH_PM4_GET(value, DB_STENCILREFMASK, STENCILOPVAL);
+		r.stencil_testval   = KYTY_PM4_GET(value, DB_STENCILREFMASK, STENCILTESTVAL);
+		r.stencil_mask      = KYTY_PM4_GET(value, DB_STENCILREFMASK, STENCILMASK);
+		r.stencil_writemask = KYTY_PM4_GET(value, DB_STENCILREFMASK, STENCILWRITEMASK);
+		r.stencil_opval     = KYTY_PM4_GET(value, DB_STENCILREFMASK, STENCILOPVAL);
 		cp.GetCtx().SetStencilMask(r);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_STENCILREFMASK_BF] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_STENCILREFMASK_BF] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto r                 = cp.GetCtx().GetStencilMask();
-		r.stencil_testval_bf   = ARCH_PM4_GET(value, DB_STENCILREFMASK_BF, STENCILTESTVAL_BF);
-		r.stencil_mask_bf      = ARCH_PM4_GET(value, DB_STENCILREFMASK_BF, STENCILMASK_BF);
-		r.stencil_writemask_bf = ARCH_PM4_GET(value, DB_STENCILREFMASK_BF, STENCILWRITEMASK_BF);
-		r.stencil_opval_bf     = ARCH_PM4_GET(value, DB_STENCILREFMASK_BF, STENCILOPVAL_BF);
+		r.stencil_testval_bf   = KYTY_PM4_GET(value, DB_STENCILREFMASK_BF, STENCILTESTVAL_BF);
+		r.stencil_mask_bf      = KYTY_PM4_GET(value, DB_STENCILREFMASK_BF, STENCILMASK_BF);
+		r.stencil_writemask_bf = KYTY_PM4_GET(value, DB_STENCILREFMASK_BF, STENCILWRITEMASK_BF);
+		r.stencil_opval_bf     = KYTY_PM4_GET(value, DB_STENCILREFMASK_BF, STENCILOPVAL_BF);
 		cp.GetCtx().SetStencilMask(r);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_CL_CLIP_CNTL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_CL_CLIP_CNTL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetClipControl(DecodeClipControl(value));
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_SU_LINE_CNTL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
-		auto line_width = ARCH_PM4_GET(value, PA_SU_LINE_CNTL, WIDTH);
+	g_hw_ctx_indirect_func[Pm4::PA_SU_LINE_CNTL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
+		auto line_width = KYTY_PM4_GET(value, PA_SU_LINE_CNTL, WIDTH);
 		cp.GetCtx().SetLineWidth(line_width == 8 ? 1.0f : static_cast<float>(line_width) / 8.0f);
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_SC_FOV_WINDOW_LR] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_FOV_WINDOW_LR] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnoreFovWindow(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_SC_FOV_WINDOW_TB] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_FOV_WINDOW_TB] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnoreFovWindow(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_SC_FSR_ENABLE] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_FSR_ENABLE] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnoreFsrRegister(cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::FSR_RECURSIONS0] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::FSR_RECURSIONS0] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnoreFsrRegister(cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::FSR_RECURSIONS1] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::FSR_RECURSIONS1] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnoreFsrRegister(cmd_offset, value);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_CL_VTE_CNTL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_CL_VTE_CNTL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetViewportTransformControl(value);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_SC_MODE_CNTL_0] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_MODE_CNTL_0] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetScanModeControl(DecodeScanModeControl(value));
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_SC_MODE_CNTL_1] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_MODE_CNTL_1] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnoreScanModeControl1(value);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_SC_AA_CONFIG] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_AA_CONFIG] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetAaConfig(ParseAaConfig(value));
 	};
 
 	for (auto cmd_offset = Pm4::PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y0_0;
 	     cmd_offset < Pm4::PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y0_0 + 16; cmd_offset++) {
-		g_hw_ctx_indirect_func[cmd_offset] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+		g_hw_ctx_indirect_func[cmd_offset] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 			auto r = cp.GetCtx().GetAaSampleControl();
 			r.locations[cmd_offset - Pm4::PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y0_0] = value;
 			cp.GetCtx().SetAaSampleControl(r);
 		};
 	}
 
-	g_hw_ctx_indirect_func[Pm4::PA_SC_CENTROID_PRIORITY_0] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_CENTROID_PRIORITY_0] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto r              = cp.GetCtx().GetAaSampleControl();
 		r.centroid_priority = (r.centroid_priority & 0xffffffff00000000ull) | value;
 		cp.GetCtx().SetAaSampleControl(r);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_SC_CENTROID_PRIORITY_1] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_CENTROID_PRIORITY_1] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		auto r = cp.GetCtx().GetAaSampleControl();
 		r.centroid_priority =
 		    (r.centroid_priority & 0x00000000ffffffffull) | (static_cast<uint64_t>(value) << 32u);
 		cp.GetCtx().SetAaSampleControl(r);
 	};
 
-	g_hw_ctx_indirect_func[Pm4::PA_SC_AA_MASK_X0Y0_X1Y0] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_AA_MASK_X0Y0_X1Y0] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnoreAaMaskRegister(cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_SC_AA_MASK_X0Y1_X1Y1] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_AA_MASK_X0Y1_X1Y1] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnoreAaMaskRegister(cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_SU_VTX_CNTL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SU_VTX_CNTL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnoreVtxControl(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::PS_SHADER_SAMPLE_EXCLUSION_MASK] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PS_SHADER_SAMPLE_EXCLUSION_MASK] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnoreAaMaskRegister(cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_SC_BINNER_CNTL_0] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_BINNER_CNTL_0] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnorePaScExtendedControl(cmd_offset, value);
 	};
-	g_hw_ctx_indirect_func[Pm4::PA_SC_BINNER_CNTL_1] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::PA_SC_BINNER_CNTL_1] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnorePaScExtendedControl(cmd_offset, value);
 	};
 	g_hw_ctx_indirect_func[Pm4::PA_SC_CONSERVATIVE_RASTERIZATION_CNTL] =
-	    [](ARCH_HW_CTX_INDIRECT_ARGS) { HwCtxIgnorePaScExtendedControl(cmd_offset, value); };
-	g_hw_ctx_indirect_func[Pm4::DB_ALPHA_TO_MASK] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	    [](KYTY_HW_CTX_INDIRECT_ARGS) { HwCtxIgnorePaScExtendedControl(cmd_offset, value); };
+	g_hw_ctx_indirect_func[Pm4::DB_ALPHA_TO_MASK] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		HwCtxIgnoreAlphaToMaskRegister(value);
 	};
-	g_hw_ctx_indirect_func[Pm4::CB_COLOR_CONTROL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::CB_COLOR_CONTROL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetColorControl(DecodeColorControl(value));
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_DEPTH_CONTROL] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_DEPTH_CONTROL] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetDepthControl(DecodeDepthControl(value));
 	};
 
-	g_hw_ctx_indirect_func[Pm4::DB_EQAA] = [](ARCH_HW_CTX_INDIRECT_ARGS) {
+	g_hw_ctx_indirect_func[Pm4::DB_EQAA] = [](KYTY_HW_CTX_INDIRECT_ARGS) {
 		cp.GetCtx().SetEqaaControl(ParseEqaaControl(value));
 	};
 }
@@ -4036,76 +4036,76 @@ void GraphicsInitJmpTablesShIndirect() {
 		func = nullptr;
 	}
 
-	g_hw_sh_indirect_func[Pm4::COMPUTE_PGM_LO] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::COMPUTE_PGM_LO] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShSetCsRegister(cp, cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::COMPUTE_PGM_HI] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::COMPUTE_PGM_HI] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShSetCsRegister(cp, cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::COMPUTE_PGM_RSRC1] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::COMPUTE_PGM_RSRC1] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShSetCsRegister(cp, cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::COMPUTE_PGM_RSRC2] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::COMPUTE_PGM_RSRC2] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShSetCsRegister(cp, cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::COMPUTE_START_X] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::COMPUTE_START_X] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShSetCsRegister(cp, cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::COMPUTE_START_Y] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::COMPUTE_START_Y] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShSetCsRegister(cp, cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::COMPUTE_START_Z] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::COMPUTE_START_Z] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShSetCsRegister(cp, cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::COMPUTE_NUM_THREAD_X] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::COMPUTE_NUM_THREAD_X] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShSetCsRegister(cp, cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::COMPUTE_NUM_THREAD_Y] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::COMPUTE_NUM_THREAD_Y] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShSetCsRegister(cp, cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::COMPUTE_NUM_THREAD_Z] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::COMPUTE_NUM_THREAD_Z] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShSetCsRegister(cp, cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::COMPUTE_RESOURCE_LIMITS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::COMPUTE_RESOURCE_LIMITS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShSetCsRegister(cp, cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::COMPUTE_TMPRING_SIZE] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::COMPUTE_TMPRING_SIZE] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShSetCsRegister(cp, cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::COMPUTE_PGM_RSRC3] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::COMPUTE_PGM_RSRC3] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShSetCsRegister(cp, cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::COMPUTE_PACE_ID] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::COMPUTE_PACE_ID] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShSetCsRegister(cp, cmd_offset, value);
 	};
 
 	for (uint32_t slot = 0; slot < 16; slot++) {
-		g_hw_sh_indirect_func[Pm4::COMPUTE_USER_DATA_0 + slot] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+		g_hw_sh_indirect_func[Pm4::COMPUTE_USER_DATA_0 + slot] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 			auto sgpr = cmd_offset - Pm4::COMPUTE_USER_DATA_0;
 			cp.GetShCtx().SetCsUserSgpr(sgpr, value, cp.GetUserDataMarker());
 			cp.SetUserDataMarker(HW::UserSgprType::Unknown);
 		};
 	}
 	for (uint32_t slot = 0; slot < 4; slot++) {
-		g_hw_sh_indirect_func[Pm4::COMPUTE_USER_ACCUM_0 + slot] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+		g_hw_sh_indirect_func[Pm4::COMPUTE_USER_ACCUM_0 + slot] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 			HwShIgnoreUserAccumulatorRegister(cmd_offset, value);
 		};
 	}
 	for (uint32_t slot = 0; slot < 32; slot++) {
 		g_hw_sh_indirect_func[Pm4::SPI_SHADER_USER_DATA_PS_0 + slot] =
-		    [](ARCH_HW_SH_INDIRECT_ARGS) {
+		    [](KYTY_HW_SH_INDIRECT_ARGS) {
 			    auto sgpr = cmd_offset - Pm4::SPI_SHADER_USER_DATA_PS_0;
 			    cp.GetShCtx().SetPsUserSgpr(sgpr, value, cp.GetUserDataMarker());
 			    cp.SetUserDataMarker(HW::UserSgprType::Unknown);
 		    };
 		g_hw_sh_indirect_func[Pm4::SPI_SHADER_USER_DATA_GS_0 + slot] =
-		    [](ARCH_HW_SH_INDIRECT_ARGS) {
+		    [](KYTY_HW_SH_INDIRECT_ARGS) {
 			    auto sgpr = cmd_offset - Pm4::SPI_SHADER_USER_DATA_GS_0;
 			    cp.GetShCtx().SetGsUserSgpr(sgpr, value, cp.GetUserDataMarker());
 			    cp.SetUserDataMarker(HW::UserSgprType::Unknown);
 		    };
 		g_hw_sh_indirect_func[Pm4::SPI_SHADER_USER_DATA_HS_0 + slot] =
-		    [](ARCH_HW_SH_INDIRECT_ARGS) {
+		    [](KYTY_HW_SH_INDIRECT_ARGS) {
 			    auto sgpr = cmd_offset - Pm4::SPI_SHADER_USER_DATA_HS_0;
 			    cp.GetShCtx().SetHsUserSgpr(sgpr, value, cp.GetUserDataMarker());
 			    cp.SetUserDataMarker(HW::UserSgprType::Unknown);
@@ -4113,205 +4113,205 @@ void GraphicsInitJmpTablesShIndirect() {
 	}
 	for (uint32_t slot = 0; slot < 4; slot++) {
 		g_hw_sh_indirect_func[Pm4::SPI_SHADER_USER_ACCUM_PS_0 + slot] =
-		    [](ARCH_HW_SH_INDIRECT_ARGS) {
+		    [](KYTY_HW_SH_INDIRECT_ARGS) {
 			    HwShIgnoreUserAccumulatorRegister(cmd_offset, value);
 		    };
 		g_hw_sh_indirect_func[Pm4::SPI_SHADER_USER_ACCUM_ESGS_0 + slot] =
-		    [](ARCH_HW_SH_INDIRECT_ARGS) {
+		    [](KYTY_HW_SH_INDIRECT_ARGS) {
 			    HwShIgnoreUserAccumulatorRegister(cmd_offset, value);
 		    };
 		g_hw_sh_indirect_func[Pm4::SPI_SHADER_USER_ACCUM_LSHS_0 + slot] =
-		    [](ARCH_HW_SH_INDIRECT_ARGS) {
+		    [](KYTY_HW_SH_INDIRECT_ARGS) {
 			    HwShIgnoreUserAccumulatorRegister(cmd_offset, value);
 		    };
 	}
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PACE_ID_PS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PACE_ID_PS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShIgnoreShaderRegister(cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::SPI_GRAPHICS_SHADER_CONTROL_PS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_GRAPHICS_SHADER_CONTROL_PS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShIgnoreShaderRegister(cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PACE_ID_GS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PACE_ID_GS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShIgnoreShaderRegister(cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_RSRC4_GS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_RSRC4_GS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShIgnoreShaderRegister(cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::SPI_GRAPHICS_SHADER_CONTROL_GS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_GRAPHICS_SHADER_CONTROL_GS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShIgnoreShaderRegister(cmd_offset, value);
 	};
 	for (uint32_t offset = Pm4::SPI_SHADER_USER_DATA_ADDR_LO_GS;
 	     offset <= Pm4::SPI_SHADER_USER_DATA_ADDR_HI_GS; offset++) {
-		g_hw_sh_indirect_func[offset] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+		g_hw_sh_indirect_func[offset] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 			cp.GetShCtx().SetGsUserDataAddress(cmd_offset - Pm4::SPI_SHADER_USER_DATA_ADDR_LO_GS,
 			                                   value);
 		};
 	}
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_CHKSUM_HS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_CHKSUM_HS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShIgnoreShaderRegister(cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_RSRC4_HS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_RSRC4_HS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShIgnoreShaderRegister(cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::SPI_GRAPHICS_SHADER_CONTROL_HS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_GRAPHICS_SHADER_CONTROL_HS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShIgnoreShaderRegister(cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_USER_DATA_ADDR_LO_HS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_USER_DATA_ADDR_LO_HS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShIgnoreShaderRegister(cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_USER_DATA_ADDR_HI_HS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_USER_DATA_ADDR_HI_HS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HwShIgnoreShaderRegister(cmd_offset, value);
 	};
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_LO_HS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_LO_HS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		auto base = cp.GetShCtx().GetVs().hs_regs.data_addr;
 		base &= 0xFFFFFF00000000FFull;
 		base |= static_cast<uint64_t>(value) << 8u;
 		cp.GetShCtx().SetHsShaderBase(base);
 	};
 
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_HI_HS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_HI_HS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		auto base = cp.GetShCtx().GetVs().hs_regs.data_addr;
 		base &= 0xFFFF00FFFFFFFFFFull;
 		base |= (static_cast<uint64_t>(value) & 0xffu) << 40u;
 		cp.GetShCtx().SetHsShaderBase(base);
 	};
 
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_RSRC1_HS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_RSRC1_HS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HW::HsShaderResource1 r1;
-		r1.vgprs      = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, VGPRS);
-		r1.priority   = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, PRIORITY);
-		r1.float_mode = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, FLOAT_MODE);
-		r1.dx10_clamp = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, DX10_CLAMP) != 0;
-		r1.debug_mode = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, DEBUG_MODE) != 0;
-		r1.ieee_mode  = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, IEEE_MODE) != 0;
+		r1.vgprs      = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, VGPRS);
+		r1.priority   = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, PRIORITY);
+		r1.float_mode = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, FLOAT_MODE);
+		r1.dx10_clamp = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, DX10_CLAMP) != 0;
+		r1.debug_mode = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, DEBUG_MODE) != 0;
+		r1.ieee_mode  = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, IEEE_MODE) != 0;
 		r1.require_forward_progress =
-		    ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, FWD_PROGRESS) != 0;
-		r1.threadgroup_configuration = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, WGP_MODE) != 0;
-		r1.ls_vgpr_component_count = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, LS_VGPR_COMP_CNT);
-		r1.fp16_overflow           = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, FP16_OVFL) != 0;
+		    KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, FWD_PROGRESS) != 0;
+		r1.threadgroup_configuration = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, WGP_MODE) != 0;
+		r1.ls_vgpr_component_count = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, LS_VGPR_COMP_CNT);
+		r1.fp16_overflow           = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_HS, FP16_OVFL) != 0;
 		cp.GetShCtx().SetHsShaderResource1(r1);
 	};
 
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_RSRC2_HS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_RSRC2_HS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HW::HsShaderResource2 r2;
-		r2.scratch_en   = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_HS, SCRATCH_EN) != 0;
-		r2.user_sgpr    = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_HS, USER_SGPR) +
-		                  (ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_HS, USER_SGPR_MSB) << 5u);
-		r2.lds_size     = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_HS, LDS_SIZE);
-		r2.shared_vgprs = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_HS, SHARED_VGPR_CNT);
+		r2.scratch_en   = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_HS, SCRATCH_EN) != 0;
+		r2.user_sgpr    = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_HS, USER_SGPR) +
+		                  (KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_HS, USER_SGPR_MSB) << 5u);
+		r2.lds_size     = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_HS, LDS_SIZE);
+		r2.shared_vgprs = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_HS, SHARED_VGPR_CNT);
 		cp.GetShCtx().SetHsShaderResource2(r2);
 	};
 
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_LO_LS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_LO_LS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		auto base = cp.GetShCtx().GetVs().ls_regs.data_addr;
 		base &= 0xFFFFFF00000000FFull;
 		base |= static_cast<uint64_t>(value) << 8u;
 		cp.GetShCtx().SetLsShaderBase(base);
 	};
 
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_HI_LS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_HI_LS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		auto base = cp.GetShCtx().GetVs().ls_regs.data_addr;
 		base &= 0xFFFF00FFFFFFFFFFull;
 		base |= (static_cast<uint64_t>(value) & 0xffu) << 40u;
 		cp.GetShCtx().SetLsShaderBase(base);
 	};
 
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_LO_ES] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_LO_ES] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		auto base = cp.GetShCtx().GetVs().es_regs.data_addr;
 		base &= 0xFFFFFF00000000FFull;
 		base |= static_cast<uint64_t>(value) << 8u;
 		cp.GetShCtx().SetEsShaderBase(base);
 	};
 
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_HI_ES] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_HI_ES] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		auto base = cp.GetShCtx().GetVs().es_regs.data_addr;
 		base &= 0xFFFF00FFFFFFFFFFull;
 		base |= (static_cast<uint64_t>(value) & 0xffu) << 40u;
 		cp.GetShCtx().SetEsShaderBase(base);
 	};
 
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_LO_GS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_LO_GS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		auto base = cp.GetShCtx().GetVs().gs_regs.data_addr;
 		base &= 0xFFFFFF00000000FFull;
 		base |= static_cast<uint64_t>(value) << 8u;
 		cp.GetShCtx().SetGsShaderBase(base);
 	};
 
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_HI_GS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_HI_GS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		auto base = cp.GetShCtx().GetVs().gs_regs.data_addr;
 		base &= 0xFFFF00FFFFFFFFFFull;
 		base |= (static_cast<uint64_t>(value) & 0xffu) << 40u;
 		cp.GetShCtx().SetGsShaderBase(base);
 	};
 
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_RSRC1_GS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_RSRC1_GS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HW::GsShaderResource1 r1;
-		r1.vgprs           = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, VGPRS);
-		r1.priority        = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, PRIORITY);
-		r1.float_mode      = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, FLOAT_MODE);
-		r1.dx10_clamp      = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, DX10_CLAMP) != 0;
-		r1.debug_mode      = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, DEBUG_MODE) != 0;
-		r1.ieee_mode       = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, IEEE_MODE) != 0;
-		r1.cu_group_enable = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, CU_GROUP_ENABLE) != 0;
+		r1.vgprs           = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, VGPRS);
+		r1.priority        = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, PRIORITY);
+		r1.float_mode      = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, FLOAT_MODE);
+		r1.dx10_clamp      = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, DX10_CLAMP) != 0;
+		r1.debug_mode      = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, DEBUG_MODE) != 0;
+		r1.ieee_mode       = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, IEEE_MODE) != 0;
+		r1.cu_group_enable = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, CU_GROUP_ENABLE) != 0;
 		r1.require_forward_progress =
-		    ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, FWD_PROGRESS) != 0;
-		r1.threadgroup_configuration = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, WGP_MODE) != 0;
-		r1.gs_vgpr_component_count = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, GS_VGPR_COMP_CNT);
-		r1.fp16_overflow           = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, FP16_OVFL) != 0;
+		    KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, FWD_PROGRESS) != 0;
+		r1.threadgroup_configuration = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, WGP_MODE) != 0;
+		r1.gs_vgpr_component_count = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, GS_VGPR_COMP_CNT);
+		r1.fp16_overflow           = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_GS, FP16_OVFL) != 0;
 		cp.GetShCtx().SetGsShaderResource1(r1);
 	};
 
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_RSRC2_GS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_RSRC2_GS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HW::GsShaderResource2 r2;
-		r2.scratch_en = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_GS, SCRATCH_EN) != 0;
-		r2.user_sgpr  = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_GS, USER_SGPR) +
-		                (ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_GS, USER_SGPR_MSB) << 5u);
-		r2.es_vgpr_component_count = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_GS, ES_VGPR_COMP_CNT);
-		r2.offchip_lds             = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_GS, OC_LDS_EN) != 0;
-		r2.lds_size                = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_GS, LDS_SIZE);
-		r2.shared_vgprs            = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_GS, SHARED_VGPR_CNT);
+		r2.scratch_en = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_GS, SCRATCH_EN) != 0;
+		r2.user_sgpr  = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_GS, USER_SGPR) +
+		                (KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_GS, USER_SGPR_MSB) << 5u);
+		r2.es_vgpr_component_count = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_GS, ES_VGPR_COMP_CNT);
+		r2.offchip_lds             = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_GS, OC_LDS_EN) != 0;
+		r2.lds_size                = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_GS, LDS_SIZE);
+		r2.shared_vgprs            = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_GS, SHARED_VGPR_CNT);
 		cp.GetShCtx().SetGsShaderResource2(r2);
 	};
 
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_LO_PS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_LO_PS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		auto base = cp.GetShCtx().GetPs().ps_regs.data_addr;
 		base &= 0xFFFFFF00000000FFull;
 		base |= static_cast<uint64_t>(value) << 8u;
 		cp.GetShCtx().SetPsShaderBase(base);
 	};
 
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_HI_PS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_HI_PS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		auto base = cp.GetShCtx().GetPs().ps_regs.data_addr;
 		base &= 0xFFFF00FFFFFFFFFFull;
 		base |= (static_cast<uint64_t>(value) & 0xffu) << 40u;
 		cp.GetShCtx().SetPsShaderBase(base);
 	};
 
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_RSRC1_PS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_RSRC1_PS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HW::PsShaderResource1 r1;
-		r1.vgprs            = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, VGPRS);
-		r1.priority         = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, PRIORITY);
-		r1.float_mode       = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, FLOAT_MODE);
-		r1.dx10_clamp       = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, DX10_CLAMP) != 0;
-		r1.debug_mode       = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, DEBUG_MODE) != 0;
-		r1.ieee_mode        = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, IEEE_MODE) != 0;
-		r1.cu_group_disable = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, CU_GROUP_DISABLE) != 0;
+		r1.vgprs            = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, VGPRS);
+		r1.priority         = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, PRIORITY);
+		r1.float_mode       = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, FLOAT_MODE);
+		r1.dx10_clamp       = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, DX10_CLAMP) != 0;
+		r1.debug_mode       = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, DEBUG_MODE) != 0;
+		r1.ieee_mode        = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, IEEE_MODE) != 0;
+		r1.cu_group_disable = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, CU_GROUP_DISABLE) != 0;
 		r1.require_forward_progress =
-		    ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, FWD_PROGRESS) != 0;
-		r1.fp16_overflow = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, FP16_OVFL) != 0;
+		    KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, FWD_PROGRESS) != 0;
+		r1.fp16_overflow = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC1_PS, FP16_OVFL) != 0;
 		cp.GetShCtx().SetPsShaderResource1(r1);
 	};
 
-	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_RSRC2_PS] = [](ARCH_HW_SH_INDIRECT_ARGS) {
+	g_hw_sh_indirect_func[Pm4::SPI_SHADER_PGM_RSRC2_PS] = [](KYTY_HW_SH_INDIRECT_ARGS) {
 		HW::PsShaderResource2 r2;
-		r2.scratch_en     = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_PS, SCRATCH_EN);
-		r2.user_sgpr      = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_PS, USER_SGPR) +
-		                    (ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_PS, USER_SGPR_MSB) << 5u);
-		r2.wave_cnt_en    = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_PS, WAVE_CNT_EN);
-		r2.extra_lds_size = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_PS, EXTRA_LDS_SIZE);
+		r2.scratch_en     = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_PS, SCRATCH_EN);
+		r2.user_sgpr      = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_PS, USER_SGPR) +
+		                    (KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_PS, USER_SGPR_MSB) << 5u);
+		r2.wave_cnt_en    = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_PS, WAVE_CNT_EN);
+		r2.extra_lds_size = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_PS, EXTRA_LDS_SIZE);
 		r2.raster_ordered_shading =
-		    ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_PS, RASTER_ORDERED_SHADING);
-		r2.shared_vgprs = ARCH_PM4_GET(value, SPI_SHADER_PGM_RSRC2_PS, SHARED_VGPR_CNT);
+		    KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_PS, RASTER_ORDERED_SHADING);
+		r2.shared_vgprs = KYTY_PM4_GET(value, SPI_SHADER_PGM_RSRC2_PS, SHARED_VGPR_CNT);
 		cp.GetShCtx().SetPsShaderResource2(r2);
 	};
 }
@@ -4321,68 +4321,68 @@ void GraphicsInitJmpTablesUcIndirect() {
 		func = nullptr;
 	}
 
-	g_hw_uc_indirect_func[Pm4::GE_CNTL] = [](ARCH_HW_UC_INDIRECT_ARGS) {
+	g_hw_uc_indirect_func[Pm4::GE_CNTL] = [](KYTY_HW_UC_INDIRECT_ARGS) {
 		HW::GeControl r;
-		r.primitive_group_size = ARCH_PM4_GET(value, GE_CNTL, PRIM_GRP_SIZE);
-		r.vertex_group_size    = ARCH_PM4_GET(value, GE_CNTL, VERT_GRP_SIZE);
+		r.primitive_group_size = KYTY_PM4_GET(value, GE_CNTL, PRIM_GRP_SIZE);
+		r.vertex_group_size    = KYTY_PM4_GET(value, GE_CNTL, VERT_GRP_SIZE);
 		cp.GetUcfg().SetGeControl(r);
 	};
-	g_hw_uc_indirect_func[Pm4::UC_PARAMETER_OVERSUBSCRIPTION] = [](ARCH_HW_UC_INDIRECT_ARGS) {
+	g_hw_uc_indirect_func[Pm4::UC_PARAMETER_OVERSUBSCRIPTION] = [](KYTY_HW_UC_INDIRECT_ARGS) {
 		(void)cp;
 		(void)cmd_offset;
 		(void)value;
 	};
-	g_hw_uc_indirect_func[Pm4::GE_USER_VGPR_EN] = [](ARCH_HW_UC_INDIRECT_ARGS) {
+	g_hw_uc_indirect_func[Pm4::GE_USER_VGPR_EN] = [](KYTY_HW_UC_INDIRECT_ARGS) {
 		HW::GeUserVgprEn r;
-		r.vgpr1 = ARCH_PM4_GET(value, GE_USER_VGPR_EN, EN_USER_VGPR1) != 0;
-		r.vgpr2 = ARCH_PM4_GET(value, GE_USER_VGPR_EN, EN_USER_VGPR2) != 0;
-		r.vgpr3 = ARCH_PM4_GET(value, GE_USER_VGPR_EN, EN_USER_VGPR3) != 0;
+		r.vgpr1 = KYTY_PM4_GET(value, GE_USER_VGPR_EN, EN_USER_VGPR1) != 0;
+		r.vgpr2 = KYTY_PM4_GET(value, GE_USER_VGPR_EN, EN_USER_VGPR2) != 0;
+		r.vgpr3 = KYTY_PM4_GET(value, GE_USER_VGPR_EN, EN_USER_VGPR3) != 0;
 		cp.GetUcfg().SetGeUserVgprEn(r);
 	};
 
-	g_hw_uc_indirect_func[Pm4::VGT_PRIMITIVE_TYPE] = [](ARCH_HW_UC_INDIRECT_ARGS) {
-		uint32_t prim_type = ARCH_PM4_GET(value, VGT_PRIMITIVE_TYPE, PRIM_TYPE);
+	g_hw_uc_indirect_func[Pm4::VGT_PRIMITIVE_TYPE] = [](KYTY_HW_UC_INDIRECT_ARGS) {
+		uint32_t prim_type = KYTY_PM4_GET(value, VGT_PRIMITIVE_TYPE, PRIM_TYPE);
 		cp.GetUcfg().SetPrimitiveType(static_cast<Prospero::PrimitiveType>(prim_type));
 	};
-	g_hw_uc_indirect_func[Pm4::VGT_INDEX_TYPE] = [](ARCH_HW_UC_INDIRECT_ARGS) {
+	g_hw_uc_indirect_func[Pm4::VGT_INDEX_TYPE] = [](KYTY_HW_UC_INDIRECT_ARGS) {
 		cp.SetIndexType(value & 0x3u);
 	};
-	g_hw_uc_indirect_func[Pm4::VGT_OBJECT_ID] = [](ARCH_HW_UC_INDIRECT_ARGS) {
+	g_hw_uc_indirect_func[Pm4::VGT_OBJECT_ID] = [](KYTY_HW_UC_INDIRECT_ARGS) {
 		cp.GetUcfg().SetObjectId(value);
 	};
-	g_hw_uc_indirect_func[Pm4::TEXTURE_GRADIENT_FACTORS] = [](ARCH_HW_UC_INDIRECT_ARGS) {
+	g_hw_uc_indirect_func[Pm4::TEXTURE_GRADIENT_FACTORS] = [](KYTY_HW_UC_INDIRECT_ARGS) {
 		HwUcIgnoreTextureGradientFactors(value);
 	};
-	g_hw_uc_indirect_func[Pm4::TEXTURE_GRADIENT_CONTROL] = [](ARCH_HW_UC_INDIRECT_ARGS) {
+	g_hw_uc_indirect_func[Pm4::TEXTURE_GRADIENT_CONTROL] = [](KYTY_HW_UC_INDIRECT_ARGS) {
 		HwUcIgnoreTextureGradientFactors(value);
 	};
-	g_hw_uc_indirect_func[Pm4::IA_MULTI_VGT_PARAM] = [](ARCH_HW_UC_INDIRECT_ARGS) {
+	g_hw_uc_indirect_func[Pm4::IA_MULTI_VGT_PARAM] = [](KYTY_HW_UC_INDIRECT_ARGS) {
 		HwUcIgnoreIaMultiVgtParam(value);
 	};
-	g_hw_uc_indirect_func[Pm4::GE_MULTI_PRIM_IB_RESET_EN] = [](ARCH_HW_UC_INDIRECT_ARGS) {
+	g_hw_uc_indirect_func[Pm4::GE_MULTI_PRIM_IB_RESET_EN] = [](KYTY_HW_UC_INDIRECT_ARGS) {
 		cp.GetUcfg().SetPrimitiveResetControl(value);
 	};
-	g_hw_uc_indirect_func[Pm4::TA_CS_BC_BASE_ADDR] = [](ARCH_HW_UC_INDIRECT_ARGS) {
+	g_hw_uc_indirect_func[Pm4::TA_CS_BC_BASE_ADDR] = [](KYTY_HW_UC_INDIRECT_ARGS) {
 		HwUcIgnoreBorderColorTableAddr(cmd_offset, value);
 	};
-	g_hw_uc_indirect_func[Pm4::TA_CS_BC_BASE_ADDR_HI] = [](ARCH_HW_UC_INDIRECT_ARGS) {
+	g_hw_uc_indirect_func[Pm4::TA_CS_BC_BASE_ADDR_HI] = [](KYTY_HW_UC_INDIRECT_ARGS) {
 		HwUcIgnoreBorderColorTableAddr(cmd_offset, value);
 	};
 
-	g_hw_uc_indirect_func[Pm4::GE_INDX_OFFSET] = [](ARCH_HW_UC_INDIRECT_ARGS) {
+	g_hw_uc_indirect_func[Pm4::GE_INDX_OFFSET] = [](KYTY_HW_UC_INDIRECT_ARGS) {
 		cp.GetUcfg().SetIndexOffset(value);
 	};
-	g_hw_uc_indirect_func[Pm4::GDS_OA_CNTL] = [](ARCH_HW_UC_INDIRECT_ARGS) {
+	g_hw_uc_indirect_func[Pm4::GDS_OA_CNTL] = [](KYTY_HW_UC_INDIRECT_ARGS) {
 		HwUcSetGdsOaRegister(cp, cmd_offset, value);
 	};
-	g_hw_uc_indirect_func[Pm4::GDS_OA_COUNTER] = [](ARCH_HW_UC_INDIRECT_ARGS) {
+	g_hw_uc_indirect_func[Pm4::GDS_OA_COUNTER] = [](KYTY_HW_UC_INDIRECT_ARGS) {
 		HwUcSetGdsOaRegister(cp, cmd_offset, value);
 	};
-	g_hw_uc_indirect_func[Pm4::GDS_OA_ADDRESS] = [](ARCH_HW_UC_INDIRECT_ARGS) {
+	g_hw_uc_indirect_func[Pm4::GDS_OA_ADDRESS] = [](KYTY_HW_UC_INDIRECT_ARGS) {
 		HwUcSetGdsOaRegister(cp, cmd_offset, value);
 	};
 
-	g_hw_uc_indirect_func[Pm4::GE_STEREO_CNTL] = [](ARCH_HW_UC_INDIRECT_ARGS) {
+	g_hw_uc_indirect_func[Pm4::GE_STEREO_CNTL] = [](KYTY_HW_UC_INDIRECT_ARGS) {
 		static std::atomic<uint32_t> log_count {0};
 		if (log_count.fetch_add(1) < 16) {
 			LOGF("warning: ignoring indirect uc reg GE_STEREO_CNTL at 0x%" PRIx32

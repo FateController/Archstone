@@ -16,7 +16,7 @@ MemoryTracker::MemoryTracker(PageManager& page_manager): m_page_manager(page_man
 
 MemoryTracker::~MemoryTracker() = default;
 
-#if ARCH_BUILD == ARCH_BUILD_DEBUG
+#if KYTY_BUILD == KYTY_BUILD_DEBUG
 void MemoryTracker::ValidateGpuDirtyPages(const RangeSet& dirty, uint64_t vaddr, uint64_t size,
                                           const char* operation) const noexcept {
 	if (!GuestRange {vaddr, size}.Valid() || (vaddr & (TRACKER_PAGE_SIZE - 1)) != 0 ||
@@ -205,5 +205,7 @@ void MemoryTracker::UntrackMemory(uint64_t vaddr, uint64_t size) {
 		manager->ChangeState<DirtySource::Cpu, true>(manager->GetCpuAddr() + offset, bytes);
 	});
 }
+
+thread_local std::vector<MemoryTracker::DeferredProtect> MemoryTracker::s_deferred;
 
 } // namespace Libs::Graphics

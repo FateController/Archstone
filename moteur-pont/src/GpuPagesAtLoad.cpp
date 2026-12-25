@@ -1,13 +1,13 @@
-// GpuPagesAtLoad.cpp - portage de ArchGPU loader/demonsSoulsGpuPages.cpp (ARCH_GPU_BUFFER_PAGES, actif par defaut
-// chez Arch) : les deux allocations de CBuffer du jeu et le bloc du render-context recoivent un debut aligne sur
+// GpuPagesAtLoad.cpp - portage de KytyPS5 loader/demonsSoulsGpuPages.cpp (KYTY_GPU_BUFFER_PAGES, actif par defaut
+// chez Kyty) : les deux allocations de CBuffer du jeu et le bloc du render-context recoivent un debut aligne sur
 // 4 Kio et une taille arrondie a 4 Kio, pour qu'aucun autre objet ne partage leur derniere page protegee
 // (faux partage CPU/GPU des pages suivies -> fautes, relectures, attentes de fence).
 //
-// Version Claude (05/12) : memes builds audites que Arch (01.007.000 et 01.005.000, RVA de l'eboot ; notre exe =
+// Version Claude (05/12) : memes builds audites que Kyty (01.007.000 et 01.005.000, RVA de l'eboot ; notre exe =
 // RVA + 0x10000), memes empreintes FNV-1a des fonctions (create, destroy, deferred free, constructeur du
 // render-context, wrapper ; l'allocateur et le desallocateur sont exclus : notre relinker y remplace les lectures
-// FS autrement que Arch), memes 3 sites d'appel verifies (E8 vers l'allocateur ou le wrapper).
-// Pont SANS compteurs (ceux de Arch ecrivent dans une page RW ; ici le pont vit dans la fin de .elf0, RX) :
+// FS autrement que Kyty), memes 3 sites d'appel verifies (E8 vers l'allocateur ou le wrapper).
+// Pont SANS compteurs (ceux de Kyty ecrivent dans une page RW ; ici le pont vit dans la fin de .elf0, RX) :
 //   test rdi,rdi ; jz go ; cmp edx,0x1000 ; jae a ; mov edx,0x1000 ; a: add rdi,0xfff ; and rdi,-0x1000 ;
 //   go: jmp <allocateur | wrapper>
 // Les ponts sont ecrits dans les 0x100 derniers octets de .elf0, au-dela de la fin du segment ELF (zone remplie

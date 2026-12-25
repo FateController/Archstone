@@ -20,7 +20,7 @@
 #include <optional>
 #include <thread>
 
-#ifdef ARCH_FRAMEGEN_STREAMLINE
+#ifdef KYTY_FRAMEGEN_STREAMLINE
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -47,7 +47,7 @@
 #include <vector>
 #endif
 
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -80,9 +80,9 @@
 #include <string>
 #endif
 
-#if defined(ARCH_FRAMEGEN_FSR) || defined(ARCH_FRAMEGEN_NGX)
+#if defined(KYTY_FRAMEGEN_FSR) || defined(KYTY_FRAMEGEN_NGX)
 // FSR's HUD-less image (RecordHudless): the Windows FSR backend's, and FSR 3 built in on Linux (fsr-native.h).
-#define ARCH_FRAMEGEN_FSR_HUD 1
+#define KYTY_FRAMEGEN_FSR_HUD 1
 #include "gpu_blit_shaders/fsr_hud_mask_spv.h"
 #include "gpu_blit_shaders/gpu_blit_fs_triangle_spv.h"
 
@@ -90,13 +90,13 @@
 #include <cstdio>
 #endif
 
-#ifdef ARCH_FRAMEGEN_NGX
-// NVIDIA DLSS on Linux, where Streamline does not exist: NGX through the bridge libarch_dlss.so (tools/local/dlss-bridge),
+#ifdef KYTY_FRAMEGEN_NGX
+// NVIDIA DLSS on Linux, where Streamline does not exist: NGX through the bridge libkyty_dlss.so (tools/local/dlss-bridge),
 // loaded at run time, the only part that uses NVIDIA's SDK.
-#include "arch-dlss-bridge.h"
+#include "kyty-dlss-bridge.h"
 
 #ifdef _WIN32   // [greffe2] NGX du pilote, dans ce module : pont/src/PontDlss.cpp
-extern "C" const ArchDlssApi* ArchDlssGetApi();
+extern "C" const KytyDlssApi* KytyDlssGetApi();
 #else
 #include <dlfcn.h>
 #endif
@@ -109,8 +109,8 @@ extern "C" const ArchDlssApi* ArchDlssGetApi();
 #endif
 
 extern "C" {
-// DLSS-G frames' Reflex sleep (slReflexSleep, every present): 0 skips it (ARCH_FRAMEGEN_SLEEP=0).
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_framegen_sleep {1};
+// DLSS-G frames' Reflex sleep (slReflexSleep, every present): 0 skips it (KYTY_FRAMEGEN_SLEEP=0).
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_framegen_sleep {1};
 }
 
 namespace Libs::Graphics::FrameGen {
@@ -125,12 +125,12 @@ struct Sources {
 
 int      g_generate    = 0;     // frames to generate per rendered frame (0 = off)
 bool     g_ready       = false; // Streamline loaded and the feature available
-bool     g_fsr_native  = false; // Linux ARCH_FRAMEGEN_BACKEND=fsr: FSR 3 built in (fsr-native.h), shown by the presenter
-bool     g_upscale     = false; // ARCH_UPSCALER=dlss: DLSS super resolution asked for (Streamline loaded for it)
+bool     g_fsr_native  = false; // Linux KYTY_FRAMEGEN_BACKEND=fsr: FSR 3 built in (fsr-native.h), shown by the presenter
+bool     g_upscale     = false; // KYTY_UPSCALER=dlss: DLSS super resolution asked for (Streamline loaded for it)
 bool     g_upscale_ready = false; // ... and available on the device
-Camera   g_camera;              // Arch.Gpu: the current guest frame
-Sources  g_sources;             // Arch.Gpu: the current guest frame
-uint64_t g_guest_frame = 0;     // Arch.Gpu
+Camera   g_camera;              // Kyty.Gpu: the current guest frame
+Sources  g_sources;             // Kyty.Gpu: the current guest frame
+uint64_t g_guest_frame = 0;     // Kyty.Gpu
 std::atomic<bool> g_scene {false}; // the current guest frame ran the TAA pass
 std::atomic<bool> g_last_scene {false}; // ... the last one the guest flipped
 std::atomic<uint64_t> g_flips_taken {0}; // TakeScene calls (guest flips)
@@ -251,7 +251,7 @@ void Configure(GraphicContext& graphics, VulkanImage& image, vk::ImageView& view
 
 namespace {
 
-#ifdef ARCH_FRAMEGEN_FSR_HUD
+#ifdef KYTY_FRAMEGEN_FSR_HUD
 // `source` scaled into `target` (a color image; filtered).
 void BlitInto(vk::CommandBuffer command, Image& source, VulkanImage& target) {
 	source.Transit(vk::ImageLayout::eTransferSrcOptimal, vk::AccessFlagBits2::eTransferRead, {}, command);
@@ -290,12 +290,12 @@ void CopyInto(vk::CommandBuffer command, Image& source, VulkanImage& target) {
 	           vk::AccessFlagBits2::eShaderRead, vk::PipelineStageFlagBits2::eAllCommands);
 }
 
-// ARCH_FPS_HUD: frames shown per presented frame, and the panel's normalized rectangle (16 bits
+// KYTY_FPS_HUD: frames shown per presented frame, and the panel's normalized rectangle (16 bits
 // per coordinate: x0, y0, x1, y1; 0 = none).
 std::atomic<uint32_t> g_presented_frames {1};
 std::atomic<uint64_t> g_static_rect {0};
 
-// No motion under the ARCH_FPS_HUD panel: DLSS-G would move it with the scene behind it.
+// No motion under the KYTY_FPS_HUD panel: DLSS-G would move it with the scene behind it.
 void ZeroStaticRect(vk::CommandBuffer command, VulkanImage& motion, vk::ImageView view) {
 	const auto packed = g_static_rect.load(std::memory_order_relaxed);
 	if (packed == 0) {
@@ -336,7 +336,7 @@ void ZeroStaticRect(vk::CommandBuffer command, VulkanImage& motion, vk::ImageVie
 	           vk::AccessFlagBits2::eShaderRead, vk::PipelineStageFlagBits2::eAllCommands);
 }
 
-#ifdef ARCH_FRAMEGEN_STREAMLINE
+#ifdef KYTY_FRAMEGEN_STREAMLINE
 // Streamline entry points (sl.interposer.dll, loaded at run time) and feature functions.
 struct Api {
 	PFun_slInit*                 init                = nullptr;
@@ -497,8 +497,8 @@ void LogMessage(sl::LogType type, const char* message) {
 	if (type == sl::LogType::eError && message != nullptr && std::strstr(message, "[sl.dlss]") != nullptr &&
 	    std::strstr(message, "evaluate feature failed") != nullptr)
 		g_dlss_refusals.fetch_add(1, std::memory_order_relaxed);
-	// ARCH_FRAMEGEN_VERBOSE: every message on stdout (the run log), not only errors.
-	static const bool verbose = std::getenv("ARCH_FRAMEGEN_VERBOSE") != nullptr;
+	// KYTY_FRAMEGEN_VERBOSE: every message on stdout (the run log), not only errors.
+	static const bool verbose = std::getenv("KYTY_FRAMEGEN_VERBOSE") != nullptr;
 	if (type != sl::LogType::eError && !verbose) return;
 	// The same error again: the first 3 printed, then every 1000th with its count. A tag Streamline refused every frame
 	// printed ~115 lines a second, each flushed from the thread that evaluates (issues #85, #129: 143,323 lines).
@@ -525,7 +525,7 @@ bool FeatureFunction(sl::Feature feature, const char* name, F*& function) {
 	return true;
 }
 
-// ARCH_FG_HUDLESS: the frame's image without its HUD, laid out as the backbuffer (`game`: where that shows the game
+// KYTY_FG_HUDLESS: the frame's image without its HUD, laid out as the backbuffer (`game`: where that shows the game
 // image; frame-gen-hudless.h), or none for a frame without one (DLSS-G then takes the backbuffer as it is).
 void TagHudless(sl::FrameToken& token, const FrameInputs& inputs, const sl::Extent& game) {
 	const auto&  image = inputs.hudless.display;
@@ -548,9 +548,9 @@ void TagHudless(sl::FrameToken& token, const FrameInputs& inputs, const sl::Exte
 }
 #endif
 
-// ARCH_FRAMEGEN_BACKEND=fsr (UsesFsr): FSR 3.1 in place of Streamline.
+// KYTY_FRAMEGEN_BACKEND=fsr (UsesFsr): FSR 3.1 in place of Streamline.
 bool g_fsr = false; // asked for and its runtime loaded
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 struct FsrState {
 	ffxFunctions api {};
 	ffxContext   swapchain_context = nullptr; // the frame generation swapchain
@@ -562,7 +562,7 @@ struct FsrState {
 	vk::Format       format = vk::Format::eUndefined;
 	bool             hdr    = false; // HDR10 (PQ) swapchain
 	bool             sdk2   = false; // the runtime is FSR SDK 2's loader, not FidelityFX SDK 1.1.4's DLL (FsrLoadRuntime)
-	std::atomic<bool> fsr4 {false};  // fg_context is FSR 4's frame generation (the ARCH_FPS_HUD panel's name: FsrName)
+	std::atomic<bool> fsr4 {false};  // fg_context is FSR 4's frame generation (the KYTY_FPS_HUD panel's name: FsrName)
 	vk::Extent2D     max_render {};  // fg_context's
 	uint64_t         frame_id = 0;
 	bool             mode_on  = false;
@@ -590,7 +590,7 @@ void FsrMessage(uint32_t type, const wchar_t* message) {
 	char text[1024] {};
 	WideCharToMultiByte(CP_UTF8, 0, message, -1, text, static_cast<int>(sizeof(text)) - 1, nullptr, nullptr);
 	LOGF("FSR[%u]: %s\n", type, text);
-	if (std::getenv("ARCH_FRAMEGEN_VERBOSE") != nullptr || type == FFX_API_MESSAGE_TYPE_ERROR) {
+	if (std::getenv("KYTY_FRAMEGEN_VERBOSE") != nullptr || type == FFX_API_MESSAGE_TYPE_ERROR) {
 		std::printf("FSR %s: %s\n", type == FFX_API_MESSAGE_TYPE_ERROR ? "error" : "warning", text);
 		std::fflush(stdout);
 	}
@@ -646,7 +646,7 @@ bool FsrLoadRuntime() {
 		ffxConfigureDescGlobalDebug1 debug {};
 		debug.header.type = FFX_API_CONFIGURE_DESC_TYPE_GLOBALDEBUG1;
 		debug.fpMessage   = FsrMessage;
-		debug.debugLevel  = std::getenv("ARCH_FRAMEGEN_VERBOSE") != nullptr ? FFX_API_CONFIGURE_GLOBALDEBUG_LEVEL_VERBOSE
+		debug.debugLevel  = std::getenv("KYTY_FRAMEGEN_VERBOSE") != nullptr ? FFX_API_CONFIGURE_GLOBALDEBUG_LEVEL_VERBOSE
 		                                                                    : FFX_API_CONFIGURE_GLOBALDEBUG_LEVEL_ERRORS;
 		(void)s.api.Configure(nullptr, &debug.header);
 		std::printf("FSR: AMD's runtime %s\n", s.sdk2 ? "amd_fidelityfx_loader_vk.dll (FSR SDK 2)"
@@ -799,7 +799,7 @@ bool FsrEnsureFrameGeneration(vk::Extent2D render) {
 	create.header.pNext = s.sdk2 ? &version.header : backend.Header();
 	// The game's depth: reversed-Z with an infinite far plane (Decompose); its vectors at the render size.
 	create.flags = FFX_FRAMEGENERATION_ENABLE_DEPTH_INVERTED | FFX_FRAMEGENERATION_ENABLE_DEPTH_INFINITE;
-	if (std::getenv("ARCH_FRAMEGEN_DEBUG") != nullptr) create.flags |= FFX_FRAMEGENERATION_ENABLE_DEBUG_CHECKING;
+	if (std::getenv("KYTY_FRAMEGEN_DEBUG") != nullptr) create.flags |= FFX_FRAMEGENERATION_ENABLE_DEBUG_CHECKING;
 	create.displaySize      = {s.display.width, s.display.height};
 	s.max_render            = {std::max(render.width, s.display.width), std::max(render.height, s.display.height)};
 	create.maxRenderSize    = {s.max_render.width, s.max_render.height};
@@ -886,7 +886,7 @@ struct FsrRuntimeUpscaler {
 		create.header.pNext = &version.header;
 		create.flags = FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE | FFX_UPSCALE_ENABLE_DEPTH_INVERTED |
 		               FFX_UPSCALE_ENABLE_DEPTH_INFINITE | FFX_UPSCALE_ENABLE_AUTO_EXPOSURE;
-		if (std::getenv("ARCH_FSR_DEBUG") != nullptr) create.flags |= FFX_UPSCALE_ENABLE_DEBUG_CHECKING;
+		if (std::getenv("KYTY_FSR_DEBUG") != nullptr) create.flags |= FFX_UPSCALE_ENABLE_DEBUG_CHECKING;
 		create.maxRenderSize  = {render.width, render.height};
 		create.maxUpscaleSize = {display.width, display.height};
 		create.fpMessage      = FsrMessage;
@@ -917,7 +917,7 @@ struct FsrRuntimeUpscaler {
 		if (context != nullptr && (render != inputs.color.extent || display != inputs.output.extent)) Destroy(graphics);
 		if (context == nullptr && !Create(graphics, inputs.color.extent, inputs.output.extent)) return false;
 		static const float sharpness = [] {
-			const char* value = std::getenv("ARCH_FSR_SHARPNESS");
+			const char* value = std::getenv("KYTY_FSR_SHARPNESS");
 			return value != nullptr ? std::clamp(std::strtof(value, nullptr), 0.0f, 1.0f) : 0.6f;
 		}();
 		ffxDispatchDescUpscale dispatch {};
@@ -977,10 +977,10 @@ FsrRuntimeUpscaler& TheRuntimeUpscaler() {
 
 #endif
 
-#ifdef ARCH_FRAMEGEN_FSR_HUD
+#ifdef KYTY_FRAMEGEN_FSR_HUD
 // The game's interface canvas (NoteUiCanvas: its guest address; the GPU thread's): 3840x2160, the HD output's
-// 1920x1080, or ARCH_OUTPUT_HEIGHT's output where the interface is scaled to it (loader/demonsSoulsHdOutput.h). With
-// the wide output (ARCH_RENDER_ASPECT) as wide as that output: 5120x1440 at 32:9 and 1440, where FSR looked for a
+// 1920x1080, or KYTY_OUTPUT_HEIGHT's output where the interface is scaled to it (loader/demonsSoulsHdOutput.h). With
+// the wide output (KYTY_RENDER_ASPECT) as wide as that output: 5120x1440 at 32:9 and 1440, where FSR looked for a
 // 2560x1440 canvas, found none and generated the HUD too, which ghosted (issue #250).
 std::atomic<uint64_t> g_ui_canvas {0};
 
@@ -1212,7 +1212,7 @@ void ImageBarrier(vk::CommandBuffer command, vk::Image image, vk::ImageLayout fr
 
 #endif
 
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 // The swapchain calls this from its present (allowAsyncWorkloads off: on the game queue): the generated frame.
 ffxReturnCode_t FsrGenerate(ffxDispatchDescFrameGeneration* params, void* context) {
 	if (std::exchange(g_fsr_state.reset, false)) params->reset = true;
@@ -1227,10 +1227,10 @@ ffxReturnCode_t FsrGenerate(ffxDispatchDescFrameGeneration* params, void* contex
 
 } // namespace
 
-#ifdef ARCH_FRAMEGEN_NGX
+#ifdef KYTY_FRAMEGEN_NGX
 namespace {
 
-const ArchDlssApi* g_dlss        = nullptr; // the bridge, when ARCH_UPSCALER=dlss found it
+const KytyDlssApi* g_dlss        = nullptr; // the bridge, when KYTY_UPSCALER=dlss found it
 bool               g_dlss_device = false;   // the device has the extensions NGX needs
 
 void DlssLog(int warning, const char* message) {
@@ -1251,8 +1251,8 @@ void DlssOff(const char* why) {
 
 #ifdef _WIN32
 bool LoadBridge() {
-	const ArchDlssApi* api = ArchDlssGetApi();
-	if (api == nullptr || api->abi != ARCH_DLSS_BRIDGE_ABI || api->Configure("", "", DlssLog) == 0) return false;
+	const KytyDlssApi* api = KytyDlssGetApi();
+	if (api == nullptr || api->abi != KYTY_DLSS_BRIDGE_ABI || api->Configure("", "", DlssLog) == 0) return false;
 	g_dlss = api;
 	return true;
 }
@@ -1263,11 +1263,11 @@ std::filesystem::path ExecutableFolder() {
 	return error ? std::filesystem::current_path(error) : exe.parent_path();
 }
 
-// The bridge: in ARCH_DLSS_DIR, else next to the emulator, else in a "dlss" folder next to it; NGX finds
+// The bridge: in KYTY_DLSS_DIR, else next to the emulator, else in a "dlss" folder next to it; NGX finds
 // libnvidia-ngx-dlss.so.* (and libnvidia-ngx-dlssg.so.*) in the same folder.
 bool LoadBridge() {
 	std::vector<std::filesystem::path> candidates;
-	if (const char* env = std::getenv("ARCH_DLSS_DIR"); env != nullptr && *env != 0) {
+	if (const char* env = std::getenv("KYTY_DLSS_DIR"); env != nullptr && *env != 0) {
 		candidates.emplace_back(env);
 	} else {
 		const auto exe = ExecutableFolder();
@@ -1275,7 +1275,7 @@ bool LoadBridge() {
 		candidates.push_back(exe / "dlss");
 	}
 	for (const auto& folder: candidates) {
-		const auto      path = folder / ARCH_DLSS_BRIDGE_LIBRARY;
+		const auto      path = folder / KYTY_DLSS_BRIDGE_LIBRARY;
 		std::error_code error;
 		if (!std::filesystem::exists(path, error)) continue;
 		void* module = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
@@ -1283,11 +1283,11 @@ bool LoadBridge() {
 			std::printf("DLSS: cannot load %s (%s)\n", path.c_str(), dlerror());
 			return false;
 		}
-		const auto         get = reinterpret_cast<ArchDlssGetApiFn>(dlsym(module, ARCH_DLSS_BRIDGE_ENTRY));
-		const ArchDlssApi* api = get != nullptr ? get() : nullptr;
-		if (api == nullptr || api->abi != ARCH_DLSS_BRIDGE_ABI) {
+		const auto         get = reinterpret_cast<KytyDlssGetApiFn>(dlsym(module, KYTY_DLSS_BRIDGE_ENTRY));
+		const KytyDlssApi* api = get != nullptr ? get() : nullptr;
+		if (api == nullptr || api->abi != KYTY_DLSS_BRIDGE_ABI) {
 			std::printf("DLSS: %s is not a bridge of ABI %d (build it again with tools/local/dlss-bridge/build-dlss-linux.sh)\n",
-			            path.c_str(), ARCH_DLSS_BRIDGE_ABI);
+			            path.c_str(), KYTY_DLSS_BRIDGE_ABI);
 			dlclose(module);
 			return false;
 		}
@@ -1306,17 +1306,17 @@ bool LoadBridge() {
 		std::fflush(stdout);
 		return true;
 	}
-	std::printf("DLSS: no %s (tools/local/dlss-bridge/build-dlss-linux.sh puts it next to arch_emulator; or set "
-	            "ARCH_DLSS_DIR)\n",
-	            ARCH_DLSS_BRIDGE_LIBRARY);
+	std::printf("DLSS: no %s (tools/local/dlss-bridge/build-dlss-linux.sh puts it next to kyty_emulator; or set "
+	            "KYTY_DLSS_DIR)\n",
+	            KYTY_DLSS_BRIDGE_LIBRARY);
 	std::fflush(stdout);
 	return false;
 }
 
 #endif
 
-ArchDlssImage BridgeImage(const UpscaleImage& image, vk::ImageAspectFlags aspect) {
-	ArchDlssImage out {};
+KytyDlssImage BridgeImage(const UpscaleImage& image, vk::ImageAspectFlags aspect) {
+	KytyDlssImage out {};
 	out.image  = static_cast<VkImage>(image.image);
 	out.view   = static_cast<VkImageView>(image.view);
 	out.range  = {static_cast<VkImageAspectFlags>(aspect), image.base_level, 1, image.base_layer, 1};
@@ -1348,8 +1348,8 @@ void DepthLayout(vk::CommandBuffer command, const UpscaleImage& depth, vk::Image
 	command.pipelineBarrier2(dependency, dispatch);
 }
 
-ArchDlssImage BridgeImage(const VulkanImage& image, vk::ImageView view) {
-	ArchDlssImage out {};
+KytyDlssImage BridgeImage(const VulkanImage& image, vk::ImageView view) {
+	KytyDlssImage out {};
 	out.image  = static_cast<VkImage>(image.image);
 	out.view   = static_cast<VkImageView>(view);
 	out.range  = {static_cast<VkImageAspectFlags>(IsDepthFormat(image.format) ? vk::ImageAspectFlagBits::eDepth
@@ -1513,7 +1513,7 @@ bool Requested() {
 }
 
 std::string SupportProblem(vk::PhysicalDevice physical_device) {
-#ifdef ARCH_FRAMEGEN_STREAMLINE
+#ifdef KYTY_FRAMEGEN_STREAMLINE
 	if (g_upscale) {
 		sl::AdapterInfo adapter {};
 		adapter.vkPhysicalDevice = static_cast<VkPhysicalDevice>(physical_device);
@@ -1529,7 +1529,7 @@ std::string SupportProblem(vk::PhysicalDevice physical_device) {
 	if (g_generate == 0 || g_fsr) {
 		return {};
 	}
-#ifdef ARCH_FRAMEGEN_STREAMLINE
+#ifdef KYTY_FRAMEGEN_STREAMLINE
 	// (Streamline answers before the device too: its programming guide asks while the adapters are enumerated. Issue
 	// #45: a device refused with no word why; the driver's own refusal says nothing either.)
 	sl::AdapterInfo adapter {};
@@ -1571,14 +1571,14 @@ std::string SupportProblem(vk::PhysicalDevice physical_device) {
 }
 
 std::string RefusedDeviceAdvice() {
-#ifdef ARCH_FRAMEGEN_STREAMLINE
+#ifdef KYTY_FRAMEGEN_STREAMLINE
 	// (The emulator is built with fixed addresses, so without bottom-up ASLR its host allocations pack upward from the
 	// guest's ceiling; an RTX 5080's driver refused the device until Exploit protection forced it on for the emulator.)
 	PROCESS_MITIGATION_ASLR_POLICY aslr {};
 	if (GetProcessMitigationPolicy(GetCurrentProcess(), ProcessASLRPolicy, &aslr, sizeof(aslr)) &&
 	    aslr.EnableBottomUpRandomization == 0) {
 		return " If it keeps failing, in Windows Security: App & browser control > Exploit protection > Program settings > "
-		       "add arch_emulator.exe > Randomize memory allocations (Bottom-up ASLR): Override system settings, On "
+		       "add kyty_emulator.exe > Randomize memory allocations (Bottom-up ASLR): Override system settings, On "
 		       "(issue #45).";
 	}
 #endif
@@ -1594,7 +1594,7 @@ bool InputsGathered() {
 }
 
 bool ThroughStreamline() {
-#ifdef ARCH_FRAMEGEN_STREAMLINE
+#ifdef KYTY_FRAMEGEN_STREAMLINE
 	return g_upscale || (g_generate > 0 && !g_fsr);
 #else
 	return false;
@@ -1602,10 +1602,10 @@ bool ThroughStreamline() {
 }
 
 void BypassCommandHooks(vk::Device device) {
-#ifdef ARCH_FRAMEGEN_STREAMLINE
-	// ARCH_FRAMEGEN_HOOKS=1 keeps Streamline's wrappers (for comparison).
+#ifdef KYTY_FRAMEGEN_STREAMLINE
+	// KYTY_FRAMEGEN_HOOKS=1 keeps Streamline's wrappers (for comparison).
 	// (Streamline not loaded: neither DLSS-G nor DLSS super resolution.)
-	if ((!g_upscale && (g_generate == 0 || g_fsr)) || std::getenv("ARCH_FRAMEGEN_HOOKS") != nullptr) {
+	if ((!g_upscale && (g_generate == 0 || g_fsr)) || std::getenv("KYTY_FRAMEGEN_HOOKS") != nullptr) {
 		return;
 	}
 	// The real loader: Streamline itself forwards to it.
@@ -1636,11 +1636,11 @@ void BypassCommandHooks(vk::Device device) {
 }
 
 void Initialize() {
-	const char* value = std::getenv("ARCH_FRAMEGEN");
+	const char* value = std::getenv("KYTY_FRAMEGEN");
 	g_generate        = value != nullptr ? std::clamp(std::atoi(value), 0, 5) : 0;
-	const char* upscaler = std::getenv("ARCH_UPSCALER");
+	const char* upscaler = std::getenv("KYTY_UPSCALER");
 	g_upscale            = upscaler != nullptr && std::string_view(upscaler) == "dlss";
-	// Linux: ARCH_FRAMEGEN_BACKEND=fsr is FSR 3 frame interpolation built in (fsr-native.h, ARCH_FRAMEGEN implied), shown by
+	// Linux: KYTY_FRAMEGEN_BACKEND=fsr is FSR 3 frame interpolation built in (fsr-native.h, KYTY_FRAMEGEN implied), shown by
 	// the presenter as NGX's DLSS-G frames are; no NVIDIA runtime. DLSS super resolution may still load the bridge.
 	if (FsrNative::InterpolationRequested()) {
 		g_generate   = 1;
@@ -1654,10 +1654,10 @@ void Initialize() {
 	if (g_fsr_native && !g_upscale) {
 		return;
 	}
-	if (const char* backend = std::getenv("ARCH_FRAMEGEN_BACKEND");
+	if (const char* backend = std::getenv("KYTY_FRAMEGEN_BACKEND");
 	    !g_fsr_native && backend != nullptr && std::string(backend) == "fsr") {
 		[] {
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 			// AMD's runtime next to the emulator (FsrLoadRuntime); FSR makes one frame per frame.
 			if (!FsrLoadRuntime()) {
 				std::printf("Frame generation: no AMD runtime next to the emulator (amd_fidelityfx_loader_vk.dll with its "
@@ -1677,10 +1677,10 @@ void Initialize() {
 		}();
 		// DLSS super resolution beside it (issue #244: an RTX 30 has no DLSS-G, so FSR's frame generation, which took FSR 3
 		// upscaling in DLSS's place): Streamline below with its DLSS plugin only. AMD's runtime makes its swapchain and
-		// presents through the Vulkan loader itself (vulkan-1.dll's imports), past Streamline. ARCH_FSR_FG_DLSS=0: FSR 3
+		// presents through the Vulkan loader itself (vulkan-1.dll's imports), past Streamline. KYTY_FSR_FG_DLSS=0: FSR 3
 		// upscaling with it, as before.
 		static const bool with_dlss = [] {
-			const char* value = std::getenv("ARCH_FSR_FG_DLSS");
+			const char* value = std::getenv("KYTY_FSR_FG_DLSS");
 			return value == nullptr || value[0] != '0';
 		}();
 		if (!with_dlss) g_upscale = false;
@@ -1696,9 +1696,9 @@ void Initialize() {
 			}
 		}
 	} off;
-#ifdef ARCH_FRAMEGEN_STREAMLINE
+#ifdef KYTY_FRAMEGEN_STREAMLINE
 	// NVIDIA's Streamline runtime, which no release ships (the user's own copy: the Streamline SDK's bin\x64):
-	// ARCH_STREAMLINE_DIR (the launcher's "Streamline..." folder, run-windows -StreamlineDir), else a "streamline"
+	// KYTY_STREAMLINE_DIR (the launcher's "Streamline..." folder, run-windows -StreamlineDir), else a "streamline"
 	// folder next to the emulator, else the SDK unpacked beside the build (_Build\deps\streamline\sdk). A folder
 	// may be the SDK's own (its bin\x64 is taken).
 	std::vector<std::filesystem::path> candidates;
@@ -1706,7 +1706,7 @@ void Initialize() {
 	GetModuleFileNameW(nullptr, exe, MAX_PATH);
 	const auto exe_dir = std::filesystem::path(exe).parent_path();
 	// (Wide: a folder's name in any language.)
-	if (const wchar_t* env = _wgetenv(L"ARCH_STREAMLINE_DIR"); env != nullptr && *env != L'\0') {
+	if (const wchar_t* env = _wgetenv(L"KYTY_STREAMLINE_DIR"); env != nullptr && *env != L'\0') {
 		candidates.emplace_back(env);
 	} else {
 		candidates.push_back(exe_dir / "streamline");
@@ -1720,7 +1720,7 @@ void Initialize() {
 		}
 	}
 	if (dir.empty()) {
-		LOGF("frame generation: no sl.interposer.dll (ARCH_STREAMLINE_DIR or a streamline folder next to the emulator)\n");
+		LOGF("frame generation: no sl.interposer.dll (KYTY_STREAMLINE_DIR or a streamline folder next to the emulator)\n");
 		std::printf("Frame generation: NVIDIA's Streamline runtime was not found (choose its folder in the launcher)\n");
 		return;
 	}
@@ -1731,7 +1731,7 @@ void Initialize() {
 		std::printf("Frame generation: %s is not signed by NVIDIA, not loaded\n", interposer.string().c_str());
 		return;
 	}
-	if (std::getenv("ARCH_FRAMEGEN_VERBOSE") != nullptr) {
+	if (std::getenv("KYTY_FRAMEGEN_VERBOSE") != nullptr) {
 		// Graphics modules already loaded before Streamline (it must come first).
 		for (const char* name: {"vulkan-1.dll", "nvoglv64.dll", "opengl32.dll", "dxgi.dll", "d3d11.dll", "d3d12.dll",
 		                        "d3d9.dll", "nvapi64.dll", "nvcuda.dll", "nvofapi64.dll", "sl.interposer.dll"}) {
@@ -1762,10 +1762,10 @@ void Initialize() {
 	static const std::wstring plugin_dir = dir.wstring();
 	static const std::wstring log_dir    = (dir.parent_path() / "logs").wstring();
 	static const wchar_t*     plugin_paths[] {plugin_dir.c_str()};
-	// ARCH_FRAMEGEN_FEATURES=dlssg,reflex,pcl: the plugins to load (a diagnostic subset).
+	// KYTY_FRAMEGEN_FEATURES=dlssg,reflex,pcl: the plugins to load (a diagnostic subset).
 	static std::vector<sl::Feature> features;
 	if (g_generate > 0 && !g_fsr) features = {sl::kFeatureDLSS_G, sl::kFeatureReflex, sl::kFeaturePCL};
-	if (const char* list = std::getenv("ARCH_FRAMEGEN_FEATURES"); list != nullptr && g_generate > 0 && !g_fsr) {
+	if (const char* list = std::getenv("KYTY_FRAMEGEN_FEATURES"); list != nullptr && g_generate > 0 && !g_fsr) {
 		const std::string text = list;
 		features.clear();
 		if (text.find("dlssg") != std::string::npos) features.push_back(sl::kFeatureDLSS_G);
@@ -1775,7 +1775,7 @@ void Initialize() {
 	if (g_upscale) features.push_back(sl::kFeatureDLSS);
 	sl::Preferences           preferences {};
 	preferences.showConsole        = false;
-	preferences.logLevel           = std::getenv("ARCH_FRAMEGEN_VERBOSE") ? sl::LogLevel::eVerbose
+	preferences.logLevel           = std::getenv("KYTY_FRAMEGEN_VERBOSE") ? sl::LogLevel::eVerbose
 	                                                                      : sl::LogLevel::eDefault;
 	preferences.pathsToPlugins     = plugin_paths;
 	preferences.numPathsToPlugins  = 1;
@@ -1801,7 +1801,7 @@ void Initialize() {
 	LOGF("frame generation: Streamline loaded from %s, %d generated frame(s), DLSS super resolution %s\n",
 	     dir.string().c_str(), g_generate, g_upscale ? "asked for" : "off");
 	off.done = true;
-#elif defined(ARCH_FRAMEGEN_NGX)
+#elif defined(KYTY_FRAMEGEN_NGX)
 	// (DLSS super resolution, frame generation, or both: the bridge either way. NGX makes the frames, the presenter
 	// shows them: swapchain.cpp, PresenterGenerates.)
 	if (!LoadBridge()) return;
@@ -1813,7 +1813,7 @@ void Initialize() {
 }
 
 void AddInstanceExtensions(const std::vector<vk::ExtensionProperties>& available, std::vector<const char*>& extensions) {
-#ifdef ARCH_FRAMEGEN_NGX
+#ifdef KYTY_FRAMEGEN_NGX
 	if (g_dlss == nullptr) return;
 	uint32_t                     count  = 0;
 	const VkExtensionProperties* wanted = nullptr;
@@ -1840,7 +1840,7 @@ void AddInstanceExtensions(const std::vector<vk::ExtensionProperties>& available
 
 void AddDeviceExtensions(vk::Instance instance, vk::PhysicalDevice physical_device,
                          const std::vector<vk::ExtensionProperties>& available, std::vector<const char*>& extensions) {
-#ifdef ARCH_FRAMEGEN_NGX
+#ifdef KYTY_FRAMEGEN_NGX
 	if (g_dlss == nullptr) return;
 	uint32_t                     count  = 0;
 	const VkExtensionProperties* wanted = nullptr;
@@ -1873,7 +1873,7 @@ void AddDeviceExtensions(vk::Instance instance, vk::PhysicalDevice physical_devi
 void OnDevice(vk::Instance instance, vk::PhysicalDevice physical_device, vk::Device device) {
 	(void)instance;
 	(void)device;
-#ifdef ARCH_FRAMEGEN_STREAMLINE
+#ifdef KYTY_FRAMEGEN_STREAMLINE
 	if (g_upscale) {
 		sl::AdapterInfo adapter {};
 		adapter.vkPhysicalDevice = static_cast<VkPhysicalDevice>(physical_device);
@@ -1889,7 +1889,7 @@ void OnDevice(vk::Instance instance, vk::PhysicalDevice physical_device, vk::Dev
 		}
 		std::fflush(stdout);
 	}
-#elif defined(ARCH_FRAMEGEN_NGX)
+#elif defined(KYTY_FRAMEGEN_NGX)
 	if ((g_upscale || g_generate > 0) && g_dlss != nullptr && g_dlss_device) {
 		auto& dispatch = VULKAN_HPP_DEFAULT_DISPATCHER;
 		if (g_dlss->Initialize(static_cast<VkInstance>(instance), static_cast<VkPhysicalDevice>(physical_device),
@@ -1933,7 +1933,7 @@ void OnDevice(vk::Instance instance, vk::PhysicalDevice physical_device, vk::Dev
 	if (g_generate == 0 || g_fsr || g_fsr_native) {
 		return;
 	}
-#ifdef ARCH_FRAMEGEN_STREAMLINE
+#ifdef KYTY_FRAMEGEN_STREAMLINE
 	sl::AdapterInfo adapter {};
 	adapter.vkPhysicalDevice = static_cast<VkPhysicalDevice>(physical_device);
 	bool loaded              = false;
@@ -1966,7 +1966,7 @@ void OnDevice(vk::Instance instance, vk::PhysicalDevice physical_device, vk::Dev
 
 void BeforePresent(const FrameInputs* inputs, vk::Extent2D backbuffer, vk::Rect2D region,
                    vk::Format format, uint32_t image_count) {
-#ifdef ARCH_FRAMEGEN_STREAMLINE
+#ifdef KYTY_FRAMEGEN_STREAMLINE
 	if (!g_ready || g_fsr) {
 		return;
 	}
@@ -2017,7 +2017,7 @@ void BeforePresent(const FrameInputs* inputs, vk::Extent2D backbuffer, vk::Rect2
 	}
 	auto& token = *g_token;
 	// The frame's Reflex sleep, then its markers (all at its present: the game's frame was made before).
-	if (g_api.reflex_sleep != nullptr && arch_local_framegen_sleep.load(std::memory_order_relaxed) != 0)
+	if (g_api.reflex_sleep != nullptr && kyty_local_framegen_sleep.load(std::memory_order_relaxed) != 0)
 		g_api.reflex_sleep(token);
 	g_api.pcl_set_marker(sl::PCLMarker::eSimulationStart, token);
 	g_api.pcl_set_marker(sl::PCLMarker::eSimulationEnd, token);
@@ -2077,15 +2077,15 @@ void BeforePresent(const FrameInputs* inputs, vk::Extent2D backbuffer, vk::Rect2
 		constants.jitterOffset = sl::float2(inputs->camera.jitter_ndc[0] * width * 0.5f,
 		                                    -inputs->camera.jitter_ndc[1] * height * 0.5f);
 		static const bool pixels_mv = [] {
-			const char* mv = std::getenv("ARCH_FRAMEGEN_MV");
+			const char* mv = std::getenv("KYTY_FRAMEGEN_MV");
 			return mv != nullptr && std::string(mv) == "px";
 		}();
 		// The game's vectors point along the motion, in UV units: its TAA reads the history at
 		// uv - mv. DLSS wants them towards the previous position (uv + mv = previous uv), so they
 		// are negated; with them as they were, generated frames moved the scene the wrong way
-		// when the camera turned. ARCH_FRAMEGEN_MV_SIGN=1 keeps the game's sign (a comparison).
+		// when the camera turned. KYTY_FRAMEGEN_MV_SIGN=1 keeps the game's sign (a comparison).
 		static const float mv_sign = [] {
-			const char* sign = std::getenv("ARCH_FRAMEGEN_MV_SIGN");
+			const char* sign = std::getenv("KYTY_FRAMEGEN_MV_SIGN");
 			return sign != nullptr && std::atof(sign) > 0 ? 1.0f : -1.0f;
 		}();
 		constants.mvecScale = pixels_mv ? sl::float2(mv_sign / width, mv_sign / height) : sl::float2(mv_sign, mv_sign);
@@ -2127,7 +2127,7 @@ void BeforePresent(const FrameInputs* inputs, vk::Extent2D backbuffer, vk::Rect2
 		const sl::Extent full {0, 0, inputs->render_extent.width, inputs->render_extent.height};
 		const sl::Extent game {static_cast<uint32_t>(region.offset.y), static_cast<uint32_t>(region.offset.x),
 		                       region.extent.width, region.extent.height};
-		// The backbuffer is tagged only when the game image covers part of it (ARCH_PRESENT_ASPECT).
+		// The backbuffer is tagged only when the game image covers part of it (KYTY_PRESENT_ASPECT).
 		const bool      partial = region.offset.x != 0 || region.offset.y != 0 ||
 		                     region.extent.width != backbuffer.width || region.extent.height != backbuffer.height;
 		sl::ResourceTag tags[] {
@@ -2164,7 +2164,7 @@ void BeforePresent(const FrameInputs* inputs, vk::Extent2D backbuffer, vk::Rect2
 }
 
 void AfterPresent() {
-#ifdef ARCH_FRAMEGEN_STREAMLINE
+#ifdef KYTY_FRAMEGEN_STREAMLINE
 	if (!g_ready || g_fsr || g_token == nullptr) {
 		return;
 	}
@@ -2200,7 +2200,7 @@ void AfterPresent() {
 }
 
 void SwapchainChanging() {
-#ifdef ARCH_FRAMEGEN_STREAMLINE
+#ifdef KYTY_FRAMEGEN_STREAMLINE
 	// Off before the swapchain is made again (DLSS-G guide: before a resize or a full screen change).
 	if (!g_ready || g_fsr || !g_mode_on) return;
 	sl::DLSSGOptions options {};
@@ -2212,18 +2212,18 @@ void SwapchainChanging() {
 	g_mode_on     = false;
 	g_run_with    = 0;
 	g_options_set = false; // (the next present sends its sizes again)
-#elif defined(ARCH_FRAMEGEN_NGX)
+#elif defined(KYTY_FRAMEGEN_NGX)
 	g_fg_history = false; // (the next frame starts DLSS-G again)
 #endif
 }
 
 void NoteDroppedFrame() {
-#ifdef ARCH_FRAMEGEN_STREAMLINE
+#ifdef KYTY_FRAMEGEN_STREAMLINE
 	g_discontinuity.store(true, std::memory_order_relaxed);
-#elif defined(ARCH_FRAMEGEN_NGX)
+#elif defined(KYTY_FRAMEGEN_NGX)
 	g_fg_discontinuity.store(true, std::memory_order_relaxed);
 #endif
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 	g_fsr_discontinuity.store(true, std::memory_order_relaxed);
 #endif
 	static std::atomic<uint32_t> dropped {0};
@@ -2232,7 +2232,7 @@ void NoteDroppedFrame() {
 }
 
 uint32_t PresentedFrames() {
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 	if (g_fsr) return g_fsr_state.mode_on ? 2u : 1u;
 #endif
 	return g_presented_frames.load(std::memory_order_relaxed);
@@ -2267,13 +2267,13 @@ void NoteScene() {
 	g_scene.store(true, std::memory_order_relaxed);
 }
 
-static bool g_cut = false; // Arch.Gpu: the current guest frame's upscale started a new history (NoteCut)
+static bool g_cut = false; // Kyty.Gpu: the current guest frame's upscale started a new history (NoteCut)
 
 void NoteCut() {
 	g_cut = true;
 }
 
-// Arch.Gpu: the indexed draw packets of the speculations' segments committed so far (NoteIndexedDraws).
+// Kyty.Gpu: the indexed draw packets of the speculations' segments committed so far (NoteIndexedDraws).
 static std::atomic<uint64_t> g_committed_draws {0};
 
 void NoteIndexedDraws(uint64_t count) {
@@ -2281,7 +2281,7 @@ void NoteIndexedDraws(uint64_t count) {
 }
 
 // The guest's indexed draw packets so far (LiveCounters::AddPm4 counts every PM4 packet the render thread runs; the
-// committed segments of a speculation's thread, ARCH_SPECULATE, add theirs: NoteIndexedDraws. Without them a frame whose
+// committed segments of a speculation's thread, KYTY_SPECULATE, add theirs: NoteIndexedDraws. Without them a frame whose
 // draws a speculation's threads all translated was not the 3D view: capped at 60 above 60 Hz, as a menu).
 static uint64_t IndexedDrawPackets() {
 	uint64_t draws = g_committed_draws.load(std::memory_order_relaxed);
@@ -2362,14 +2362,14 @@ void PrepareInputs(GraphicContext& graphics, TextureCache& cache, CommandBuffer&
 	// a wall close up: issue #241) takes the last one seen since the last cut, held still (its previous matrix the same:
 	// the game's motion vectors carry the motion; only its projection is used then) and without jitter. Only a frame of
 	// the game's 3D view (TakeScene, just before: the loading screens run the TAA too, over no world).
-	// ARCH_FG_HOLD_CAMERA=0: no inputs for such a frame, as before.
+	// KYTY_FG_HOLD_CAMERA=0: no inputs for such a frame, as before.
 	static const bool hold = [] {
-		const char* value = std::getenv("ARCH_FG_HOLD_CAMERA");
+		const char* value = std::getenv("KYTY_FG_HOLD_CAMERA");
 		return value == nullptr || value[0] != '0';
 	}();
-	// ARCH_TEST_DROP_CAMERA=1 (a test of the held camera): after 600 frames with a camera, none has its own.
+	// KYTY_TEST_DROP_CAMERA=1 (a test of the held camera): after 600 frames with a camera, none has its own.
 	static const bool drop = [] {
-		const char* value = std::getenv("ARCH_TEST_DROP_CAMERA");
+		const char* value = std::getenv("KYTY_TEST_DROP_CAMERA");
 		return value != nullptr && value[0] == '1';
 	}();
 	static uint32_t cameras = 0;
@@ -2413,7 +2413,7 @@ void PrepareInputs(GraphicContext& graphics, TextureCache& cache, CommandBuffer&
 	inputs.guest_frame   = g_guest_frame;
 	inputs.valid         = true;
 	g_inputs_missing.store(0u, std::memory_order_relaxed);
-#ifdef ARCH_FRAMEGEN_FSR_HUD
+#ifdef KYTY_FRAMEGEN_FSR_HUD
 	// FSR: the interface canvas as it is at the flip (RecordHudless reads its alpha).
 	inputs.ui_valid = false;
 	if (const uint64_t canvas = g_ui_canvas.load(std::memory_order_relaxed); (g_fsr || g_fsr_native) && canvas != 0) {
@@ -2471,9 +2471,9 @@ void PrepareInputs(GraphicContext& graphics, TextureCache& cache, CommandBuffer&
 }
 
 bool UpscaleWithAmdRuntime(GraphicContext& graphics, vk::CommandBuffer command, const UpscaleInputs& inputs) {
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 	static const bool allowed = [] {
-		const char* value = std::getenv("ARCH_FSR_RUNTIME");
+		const char* value = std::getenv("KYTY_FSR_RUNTIME");
 		return value == nullptr || value[0] != '0';
 	}();
 	return allowed && FsrLoadRuntime() && g_fsr_state.sdk2 && TheRuntimeUpscaler().Record(graphics, command, inputs);
@@ -2488,9 +2488,9 @@ bool UpscalerReady() {
 }
 
 bool PresentEveryFrame() {
-	static const char* forced = std::getenv("ARCH_PRESENT_EVERY_FRAME");
+	static const char* forced = std::getenv("KYTY_PRESENT_EVERY_FRAME");
 	if (forced != nullptr && *forced != '\0') return std::strcmp(forced, "0") != 0;
-#ifdef ARCH_FRAMEGEN_STREAMLINE
+#ifdef KYTY_FRAMEGEN_STREAMLINE
 	return g_upscale_ready && !g_ready;
 #else
 	return false;
@@ -2499,7 +2499,7 @@ bool PresentEveryFrame() {
 
 bool Upscale(vk::CommandBuffer command, const UpscaleInputs& inputs, const vk::detail::DispatchLoaderDynamic& dispatch) {
 	(void)dispatch;
-#ifdef ARCH_FRAMEGEN_STREAMLINE
+#ifdef KYTY_FRAMEGEN_STREAMLINE
 	if (!g_upscale_ready) return false;
 	// Its own viewport: DLSS-G's (0) takes its constants and tags at the present.
 	const sl::ViewportHandle viewport {1};
@@ -2531,8 +2531,8 @@ bool Upscale(vk::CommandBuffer command, const UpscaleInputs& inputs, const vk::d
 		options.outputHeight    = inputs.output.extent.height;
 		options.colorBuffersHDR = sl::Boolean::eTrue; // (the game's linear HDR scene, before its tone mapping)
 		options.useAutoExposure = sl::Boolean::eTrue;
-		// ARCH_DLSS_PRESET=<letter> (a test): that DLSS model for every mode instead of the mode's default.
-		if (const char* preset = std::getenv("ARCH_DLSS_PRESET"); preset != nullptr && *preset >= 'A' && *preset <= 'O') {
+		// KYTY_DLSS_PRESET=<letter> (a test): that DLSS model for every mode instead of the mode's default.
+		if (const char* preset = std::getenv("KYTY_DLSS_PRESET"); preset != nullptr && *preset >= 'A' && *preset <= 'O') {
 			const auto value = static_cast<sl::DLSSPreset>(*preset - 'A' + 1);
 			options.dlaaPreset = options.qualityPreset = options.balancedPreset = options.performancePreset =
 			    options.ultraPerformancePreset = options.ultraQualityPreset = value;
@@ -2555,7 +2555,7 @@ bool Upscale(vk::CommandBuffer command, const UpscaleInputs& inputs, const vk::d
 			given_up = true;
 			std::printf("DLSS super resolution: the game renders %ux%u, outside what DLSS takes in this mode: the game's "
 			            "image is upscaled without it. A DLSS override for this program in the NVIDIA app (Super Resolution "
-			            "mode or scaling ratio) does this; set it back to the default for arch_emulator.exe\n",
+			            "mode or scaling ratio) does this; set it back to the default for kyty_emulator.exe\n",
 			            inputs.color.extent.width, inputs.color.extent.height);
 			std::fflush(stdout);
 			return false;
@@ -2627,8 +2627,8 @@ bool Upscale(vk::CommandBuffer command, const UpscaleInputs& inputs, const vk::d
 	auto             motion   = resource(inputs.motion);
 	auto             output   = resource(inputs.output);
 	auto             reactive = resource(inputs.reactive);
-	// (ARCH_SR_LOG: the first two evaluations' images and constants.)
-	static const bool describe = std::getenv("ARCH_SR_LOG") != nullptr;
+	// (KYTY_SR_LOG: the first two evaluations' images and constants.)
+	static const bool describe = std::getenv("KYTY_SR_LOG") != nullptr;
 	if (static std::atomic<uint32_t> described {0}; describe && described.fetch_add(1, std::memory_order_relaxed) < 2) {
 		const std::pair<const char*, const UpscaleImage*> images[] {
 		    {"color", &inputs.color}, {"depth", &inputs.depth}, {"motion", &inputs.motion}, {"output", &inputs.output}};
@@ -2679,19 +2679,22 @@ bool Upscale(vk::CommandBuffer command, const UpscaleInputs& inputs, const vk::d
 		return false;
 	}
 	return true;
-#elif defined(ARCH_FRAMEGEN_NGX)
+#elif defined(KYTY_FRAMEGEN_NGX)
 	if (!g_upscale_ready || g_dlss == nullptr) return false;
 	// (The renderer thread, or the recording worker replaying in order: one at a time.)
 	static vk::Extent2D created_render {}, created_output {};
-	static bool         created = false, failed = false;
+	static bool         created = false;
+	// [dlss-panne] un refus n'est plus definitif : 6 essais espaces de 300 ms (la memoire des anciens reglages se libere), puis FSR.
+	static int          refus   = 0;
+	static std::chrono::steady_clock::time_point prochain {};
 	static uint32_t     reports = 0;
-	if (failed) return false; // (the stretch, every frame, without asking NGX again)
+	if (refus != 0 && std::chrono::steady_clock::now() < prochain) return false;
 	static uint32_t created_model = 0; // [f1-direct]
 	if (!created || created_render != inputs.color.extent || created_output != inputs.output.extent || created_model != ReglagesVif::Modele()) {
 		// The mode by the input's share of the output's height, as Windows' (Streamline) way: PS5 Pro's 1512 of 2160 and
 		// 1440 are quality, 1080 performance, the output's own DLAA.
 		const double    share = static_cast<double>(inputs.color.extent.height) / inputs.output.extent.height;
-		ArchDlssFeature feature {};
+		KytyDlssFeature feature {};
 		feature.input_width    = inputs.color.extent.width;
 		feature.input_height   = inputs.color.extent.height;
 		feature.output_width   = inputs.output.extent.width;
@@ -2699,8 +2702,8 @@ bool Upscale(vk::CommandBuffer command, const UpscaleInputs& inputs, const vk::d
 		feature.quality        = share >= 0.95 ? 0 : share >= 0.62 ? 1 : share >= 0.55 ? 2 : share >= 0.45 ? 3 : 4;
 		feature.depth_inverted = 1;
 		feature.hdr            = 1; // (the game's linear HDR scene, before its tone mapping; automatic exposure)
-		// ARCH_DLSS_PRESET=<letter> (a test): that DLSS model for every mode instead of the mode's default.
-		if (const char* preset = std::getenv("ARCH_DLSS_PRESET"); preset != nullptr && *preset >= 'A' && *preset <= 'O')
+		// KYTY_DLSS_PRESET=<letter> (a test): that DLSS model for every mode instead of the mode's default.
+		if (const char* preset = std::getenv("KYTY_DLSS_PRESET"); preset != nullptr && *preset >= 'A' && *preset <= 'O')
 			feature.preset = static_cast<uint32_t>(*preset - 'A' + 1);
 		created_model = ReglagesVif::Modele();
 		if (created_model != 0) feature.preset = created_model;
@@ -2708,14 +2711,21 @@ bool Upscale(vk::CommandBuffer command, const UpscaleInputs& inputs, const vk::d
 		if (made == 0) {
 			std::printf("DLSS super resolution: NGX did not make the feature for %ux%u -> %ux%u (the stretch instead)\n",
 			            feature.input_width, feature.input_height, feature.output_width, feature.output_height);
+			created  = false;
+			prochain = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
+			if (++refus >= 6) {
+				refus = 0;
+				ReglagesVif::g_dlss_panne.store(true, std::memory_order_relaxed);
+				std::printf("[dlss-panne] DLSS refuse 6 fois : FSR a sa place\n");
+			}
 			std::fflush(stdout);
-			failed = true;
 			return false;
 		}
 		static constexpr const char* Modes[] {"DLAA", "Quality", "Balanced", "Performance", "Ultra Performance"};
 		if (made != 2) std::printf("DLSS super resolution: %ux%u -> %ux%u, %s (NVIDIA NGX)\n", feature.input_width, feature.input_height,
 		            feature.output_width, feature.output_height, Modes[feature.quality]);
 		if (made != 2) std::fflush(stdout);
+		refus          = 0;
 		created        = true;
 		created_render = inputs.color.extent;
 		created_output = inputs.output.extent;
@@ -2726,7 +2736,7 @@ bool Upscale(vk::CommandBuffer command, const UpscaleInputs& inputs, const vk::d
 	    std::clamp(std::chrono::duration<float, std::milli>(now - last).count(), 0.0f, 100.0f);
 	last = now;
 
-	ArchDlssEvaluate evaluate {};
+	KytyDlssEvaluate evaluate {};
 	evaluate.color  = BridgeImage(inputs.color, vk::ImageAspectFlagBits::eColor);
 	evaluate.depth  = BridgeImage(inputs.depth, IsDepthFormat(inputs.depth.format) ? vk::ImageAspectFlagBits::eDepth
 	                                                                               : vk::ImageAspectFlagBits::eColor);
@@ -2738,14 +2748,14 @@ bool Upscale(vk::CommandBuffer command, const UpscaleInputs& inputs, const vk::d
 	evaluate.mv_scale_y = inputs.motion_scale_y;
 	evaluate.reset      = inputs.reset ? 1 : 0;
 	evaluate.frame_ms   = frame_ms;
-	// ARCH_DLSS_SHARPNESS=0..1 (a test): NGX's own sharpening of the output.
+	// KYTY_DLSS_SHARPNESS=0..1 (a test): NGX's own sharpening of the output.
 	static const float sharpness = [] {
-		const char* value = std::getenv("ARCH_DLSS_SHARPNESS");
+		const char* value = std::getenv("KYTY_DLSS_SHARPNESS");
 		return value != nullptr ? std::clamp(static_cast<float>(std::atof(value)), 0.0f, 1.0f) : 0.0f;
 	}();
 	evaluate.sharpness = sharpness;
-	// (ARCH_SR_LOG: the first two evaluations' images and constants.)
-	static const bool describe = std::getenv("ARCH_SR_LOG") != nullptr;
+	// (KYTY_SR_LOG: the first two evaluations' images and constants.)
+	static const bool describe = std::getenv("KYTY_SR_LOG") != nullptr;
 	if (describe && reports < 2) {
 		++reports;
 		const std::pair<const char*, const UpscaleImage*> images[] {
@@ -2774,7 +2784,7 @@ bool Upscale(vk::CommandBuffer command, const UpscaleInputs& inputs, const vk::d
 		// image stretched from then on.)
 		static uint32_t failures = 0;
 		if (++failures >= 3) {
-			failed = true;
+			{ created = false; prochain = std::chrono::steady_clock::now() + std::chrono::milliseconds(300); if (++refus >= 6) { refus = 0; ReglagesVif::g_dlss_panne.store(true, std::memory_order_relaxed); } }
 			std::printf("DLSS super resolution: NGX refused it %u times: the game's image is upscaled without it from here "
 			            "on\n",
 			            failures);
@@ -2817,7 +2827,7 @@ bool FsrMarksHud() {
 }
 
 const char* FsrName() {
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 	if (g_fsr && g_fsr_state.fsr4.load(std::memory_order_relaxed)) return "FSR 4";
 #endif
 	return "FSR 3";
@@ -2827,10 +2837,10 @@ uint64_t VideoMemoryReserve() {
 	// Frame generation's: FSR's measured with a 2560x1440 swapchain (the driver's share of the video memory 1.33-1.38 GiB
 	// with it, 0.55-0.70 without; and the HUD images), DLSS-G's (NGX's optical flow and interpolation, its swapchain
 	// images) and FSR's built in taken alike (issue #215: a 16 GB RTX 5080 with DLSS-G at 3440x1440 left the game a
-	// budget it counted as roomy, kept the texture pools and ran out); ARCH_FSR_VRAM_RESERVE_MB overrides it. The super
+	// budget it counted as roomy, kept the texture pools and ran out); KYTY_FSR_VRAM_RESERVE_MB overrides it. The super
 	// resolution's (DLSS's model and history, or FSR 3's built in): 512 MiB more.
 	static const uint64_t generation = [] {
-		const char* value = std::getenv("ARCH_FSR_VRAM_RESERVE_MB");
+		const char* value = std::getenv("KYTY_FSR_VRAM_RESERVE_MB");
 		return (value != nullptr ? std::strtoull(value, nullptr, 10) : 1536ull) << 20u;
 	}();
 	const bool upscaling = g_upscale || FsrNative::UpscalerRequested();
@@ -2838,7 +2848,7 @@ uint64_t VideoMemoryReserve() {
 }
 
 void NoteUiCanvas(uint64_t address) {
-#ifdef ARCH_FRAMEGEN_FSR_HUD
+#ifdef KYTY_FRAMEGEN_FSR_HUD
 	if (g_ui_canvas.exchange(address, std::memory_order_relaxed) != address) {
 		std::printf("Frame generation: FSR HUD from the interface canvas at 0x%" PRIx64 "\n", address);
 		std::fflush(stdout);
@@ -2850,26 +2860,26 @@ void NoteUiCanvas(uint64_t address) {
 
 void RecordHudless(GraphicContext& graphics, vk::CommandBuffer command, const FrameInputs* inputs, vk::Image backbuffer,
                    vk::Extent2D extent, vk::Rect2D region, vk::Format format) {
-#ifdef ARCH_FRAMEGEN_FSR_HUD
+#ifdef KYTY_FRAMEGEN_FSR_HUD
 	auto& h = g_fsr_hud;
 	h.ready = false;
-	// ARCH_FSR_HUD=0: no HUD-less image (FSR interpolates the HUD with the scene); ARCH_FSR_HUD_ALPHA: the canvas alpha
-	// that counts as HUD (default 0.02); ARCH_FSR_HUD_INVERT=1: the canvas's alpha taken as 1 - coverage.
+	// KYTY_FSR_HUD=0: no HUD-less image (FSR interpolates the HUD with the scene); KYTY_FSR_HUD_ALPHA: the canvas alpha
+	// that counts as HUD (default 0.02); KYTY_FSR_HUD_INVERT=1: the canvas's alpha taken as 1 - coverage.
 	static const bool  enabled   = [] {
-		const char* value = std::getenv("ARCH_FSR_HUD");
+		const char* value = std::getenv("KYTY_FSR_HUD");
 		return value == nullptr || std::atoi(value) != 0;
 	}();
 	static const float threshold = [] {
-		const char* value = std::getenv("ARCH_FSR_HUD_ALPHA");
+		const char* value = std::getenv("KYTY_FSR_HUD_ALPHA");
 		return value != nullptr ? static_cast<float>(std::atof(value)) : 0.02f;
 	}();
 	static const bool  invert    = [] {
-		const char* value = std::getenv("ARCH_FSR_HUD_INVERT");
+		const char* value = std::getenv("KYTY_FSR_HUD_INVERT");
 		return value != nullptr && std::atoi(value) != 0;
 	}();
 	// (The Windows backend's swapchain while it generates, in its format; or FSR 3 built in, in the backbuffer's.)
 	bool generating = g_fsr_native && PresenterGenerates() && format != vk::Format::eUndefined;
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 	if (!g_fsr_native) {
 		generating = OwnsSwapchain() && g_fsr_state.fg_context != nullptr && g_fsr_state.mode_on;
 		format     = g_fsr_state.format;
@@ -2947,9 +2957,9 @@ void RecordHudless(GraphicContext& graphics, vk::CommandBuffer command, const Fr
 	command.pushConstants(h.layout, vk::ShaderStageFlagBits::eFragment, 0, sizeof(parameters), &parameters);
 	command.draw(3, 1, 0, 0);
 	command.endRendering();
-	// ARCH_FSR_HUD_VIEW=1 (diagnostic): the HUD-less image shown instead of the frame (the HUD darkened where FSR is
+	// KYTY_FSR_HUD_VIEW=1 (diagnostic): the HUD-less image shown instead of the frame (the HUD darkened where FSR is
 	// told it is).
-	static const bool view = std::getenv("ARCH_FSR_HUD_VIEW") != nullptr;
+	static const bool view = std::getenv("KYTY_FSR_HUD_VIEW") != nullptr;
 	if (view) {
 		Transition(command, image, vk::ImageAspectFlagBits::eColor, vk::ImageLayout::eTransferSrcOptimal,
 		           vk::AccessFlagBits2::eTransferRead, vk::PipelineStageFlagBits2::eTransfer);
@@ -2971,7 +2981,7 @@ void RecordHudless(GraphicContext& graphics, vk::CommandBuffer command, const Fr
 }
 
 void OnFsrQueues(GraphicContext& graphics) {
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 	if (!g_fsr) return;
 	if (graphics.fsr_present_queue == nullptr || graphics.fsr_compute_queue == nullptr ||
 	    graphics.fsr_acquire_queue == nullptr) {
@@ -2994,7 +3004,7 @@ bool OwnsSwapchain() {
 }
 
 vk::Result CreateSwapchain(GraphicContext& graphics, const vk::SwapchainCreateInfoKHR& info, vk::SwapchainKHR* swapchain) {
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 	auto& s = g_fsr_state;
 	ffxCreateContextDescFrameGenerationSwapChainVK create {};
 	create.header.type    = FFX_API_CREATE_CONTEXT_DESC_TYPE_FGSWAPCHAIN_VK;
@@ -3060,7 +3070,7 @@ vk::Result CreateSwapchain(GraphicContext& graphics, const vk::SwapchainCreateIn
 void DestroySwapchain(GraphicContext& graphics, vk::SwapchainKHR swapchain) {
 	(void)graphics;
 	(void)swapchain;
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 	auto& s = g_fsr_state;
 	// Frame generation off, then the swapchain: its destruction stops its present thread and waits for its presents.
 	// Then FSR's own queues (nothing else submits to them) are waited for, and only then go the frame generation context
@@ -3102,7 +3112,7 @@ void DestroySwapchain(GraphicContext& graphics, vk::SwapchainKHR swapchain) {
 }
 
 vk::Result GetSwapchainImages(vk::Device device, vk::SwapchainKHR swapchain, uint32_t* count, vk::Image* images) {
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 	return static_cast<vk::Result>(g_fsr_state.functions.pOutGetSwapchainImagesKHR(
 	    static_cast<VkDevice>(device), static_cast<VkSwapchainKHR>(swapchain), count, reinterpret_cast<VkImage*>(images)));
 #else
@@ -3113,7 +3123,7 @@ vk::Result GetSwapchainImages(vk::Device device, vk::SwapchainKHR swapchain, uin
 
 vk::Result AcquireNextImage(vk::Device device, vk::SwapchainKHR swapchain, uint64_t timeout, vk::Semaphore semaphore,
                             uint32_t* index) {
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 	return static_cast<vk::Result>(g_fsr_state.functions.pOutAcquireNextImageKHR(
 	    static_cast<VkDevice>(device), static_cast<VkSwapchainKHR>(swapchain), timeout, static_cast<VkSemaphore>(semaphore),
 	    VK_NULL_HANDLE, index));
@@ -3123,7 +3133,7 @@ vk::Result AcquireNextImage(vk::Device device, vk::SwapchainKHR swapchain, uint6
 #endif
 }
 
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 // FidelityFX SDK 1.1.4's swapchain when it is not generating (menus, loads) acquires the real swapchain's image inside its
 // present. Given none (the window changed, the real swapchain out of date) it drops the frame, answers VK_SUCCESS and
 // counts the frame as sent without signalling its present semaphore: nothing shows, and the next wait for its presents
@@ -3157,7 +3167,7 @@ static bool FsrSwapchainStale() {
 #endif
 
 vk::Result QueuePresent(vk::Queue queue, const vk::PresentInfoKHR& present) {
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 	if (FsrSwapchainStale()) return vk::Result::eErrorOutOfDateKHR;
 	const VkPresentInfoKHR& info = present;
 	return static_cast<vk::Result>(g_fsr_state.functions.pOutQueuePresentKHR(static_cast<VkQueue>(queue), &info));
@@ -3168,7 +3178,7 @@ vk::Result QueuePresent(vk::Queue queue, const vk::PresentInfoKHR& present) {
 }
 
 void WindowChanging(bool changing) {
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 	g_fsr_window_changing.store(changing, std::memory_order_release);
 #else
 	(void)changing;
@@ -3176,7 +3186,7 @@ void WindowChanging(bool changing) {
 }
 
 bool SkipsFrame(const FrameInputs* inputs) {
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 	auto& s = g_fsr_state;
 	if (!OwnsSwapchain() || !s.mode_on || (inputs != nullptr && inputs->valid)) return false;
 	if (s.run_without + 1 >= FsrTurnOffAfter) return false; // (RecordPrepare turns generation off with it)
@@ -3190,7 +3200,7 @@ bool SkipsFrame(const FrameInputs* inputs) {
 }
 
 bool PresenterGenerates() {
-#ifdef ARCH_FRAMEGEN_NGX
+#ifdef KYTY_FRAMEGEN_NGX
 	return g_ready && g_generate > 0 && !g_fg_failed && (g_dlss != nullptr || g_fsr_native);
 #else
 	return false;
@@ -3199,7 +3209,7 @@ bool PresenterGenerates() {
 
 void RecordPrepare(GraphicContext& graphics, vk::CommandBuffer command, const FrameInputs* inputs, vk::Rect2D region) {
 	(void)graphics;
-#ifdef ARCH_FRAMEGEN_FSR
+#ifdef KYTY_FRAMEGEN_FSR
 	auto& s = g_fsr_state;
 	if (!OwnsSwapchain() || s.swapchain == nullptr) return;
 	const bool usable = inputs != nullptr && inputs->valid;
@@ -3226,8 +3236,8 @@ void RecordPrepare(GraphicContext& graphics, vk::CommandBuffer command, const Fr
 	const uint64_t id = ++s.frame_id;
 
 	static const uint32_t debug_flags = [] {
-		// ARCH_FRAMEGEN_DEBUG=1: tear and reset lines, 2: FSR's debug view.
-		const char* value = std::getenv("ARCH_FRAMEGEN_DEBUG");
+		// KYTY_FRAMEGEN_DEBUG=1: tear and reset lines, 2: FSR's debug view.
+		const char* value = std::getenv("KYTY_FRAMEGEN_DEBUG");
 		const int   level = value != nullptr ? std::atoi(value) : 0;
 		return level >= 2 ? uint32_t(FFX_FRAMEGENERATION_FLAG_DRAW_DEBUG_VIEW)
 		       : level == 1 ? uint32_t(FFX_FRAMEGENERATION_FLAG_DRAW_DEBUG_TEAR_LINES | FFX_FRAMEGENERATION_FLAG_DRAW_DEBUG_RESET_INDICATORS)
@@ -3262,11 +3272,11 @@ void RecordPrepare(GraphicContext& graphics, vk::CommandBuffer command, const Fr
 	// The game's vectors in UV units along the motion (see BeforePresent): FSR wants pixels towards the previous
 	// position.
 	static const float mv_sign = [] {
-		const char* sign = std::getenv("ARCH_FRAMEGEN_MV_SIGN");
+		const char* sign = std::getenv("KYTY_FRAMEGEN_MV_SIGN");
 		return sign != nullptr && std::atof(sign) > 0 ? 1.0f : -1.0f;
 	}();
 	static const bool pixels_mv = [] {
-		const char* mv = std::getenv("ARCH_FRAMEGEN_MV");
+		const char* mv = std::getenv("KYTY_FRAMEGEN_MV");
 		return mv != nullptr && std::string(mv) == "px";
 	}();
 	// FSR SDK 2: the camera's axes in the prepare itself (V2; FSR 4's frame generation requires it), else after it.
@@ -3341,7 +3351,7 @@ bool PresenterGeneratesHdr() {
 
 uint32_t Generate(GraphicContext& graphics, vk::CommandBuffer command, const FrameInputs* inputs, const UpscaleImage& backbuffer,
                   vk::Rect2D region, std::span<const UpscaleImage> outputs, bool hdr) {
-#ifdef ARCH_FRAMEGEN_NGX
+#ifdef KYTY_FRAMEGEN_NGX
 	if (!PresenterGenerates()) return 0;
 	const bool discontinuity =
 	    g_fg_discontinuity.exchange(false, std::memory_order_relaxed) || (inputs != nullptr && inputs->cut);
@@ -3418,7 +3428,7 @@ uint32_t Generate(GraphicContext& graphics, vk::CommandBuffer command, const Fra
 		    g_fg_refused.format == backbuffer.format && g_fg_refused.render == inputs->render_extent &&
 		    now - g_fg_refused.at < FgRetry)
 			return 0;
-		ArchDlssgFeature feature {};
+		KytyDlssgFeature feature {};
 		feature.width         = backbuffer.extent.width;
 		feature.height        = backbuffer.extent.height;
 		feature.format        = static_cast<VkFormat>(backbuffer.format);
@@ -3449,7 +3459,7 @@ uint32_t Generate(GraphicContext& graphics, vk::CommandBuffer command, const Fra
 	// generated frames are not shown.)
 	const bool reset = !g_fg_history || discontinuity;
 
-	ArchDlssgEvaluate evaluate {};
+	KytyDlssgEvaluate evaluate {};
 	evaluate.backbuffer = BridgeImage(backbuffer, vk::ImageAspectFlagBits::eColor);
 	evaluate.depth      = BridgeImage(inputs->depth, inputs->depth_view);
 	evaluate.motion     = BridgeImage(inputs->motion, inputs->motion_view);
@@ -3486,14 +3496,14 @@ uint32_t Generate(GraphicContext& graphics, vk::CommandBuffer command, const Fra
 		evaluate.jitter_x  = inputs->camera.jitter_ndc[0] * width * 0.5f;
 		evaluate.jitter_y  = -inputs->camera.jitter_ndc[1] * height * 0.5f;
 		// The game's vectors point along the motion, in UV units (its TAA reads the history at uv - mv); DLSS-G wants
-		// them towards the previous position, so they are negated (the Streamline way's ARCH_FRAMEGEN_MV_SIGN and
-		// ARCH_FRAMEGEN_MV=px, the same tests).
+		// them towards the previous position, so they are negated (the Streamline way's KYTY_FRAMEGEN_MV_SIGN and
+		// KYTY_FRAMEGEN_MV=px, the same tests).
 		static const bool pixels_mv = [] {
-			const char* mv = std::getenv("ARCH_FRAMEGEN_MV");
+			const char* mv = std::getenv("KYTY_FRAMEGEN_MV");
 			return mv != nullptr && std::string(mv) == "px";
 		}();
 		static const float mv_sign = [] {
-			const char* sign = std::getenv("ARCH_FRAMEGEN_MV_SIGN");
+			const char* sign = std::getenv("KYTY_FRAMEGEN_MV_SIGN");
 			return sign != nullptr && std::atof(sign) > 0 ? 1.0f : -1.0f;
 		}();
 		evaluate.mv_scale_x = pixels_mv ? mv_sign / width : mv_sign;
@@ -3515,7 +3525,7 @@ uint32_t Generate(GraphicContext& graphics, vk::CommandBuffer command, const Fra
 	Copy16(evaluate.prev_clip_to_clip, prev_to_clip);
 	evaluate.depth_inverted = 1;
 	evaluate.reset          = reset ? 1 : 0;
-	// The backbuffer's part with the game image (ARCH_PRESENT_ASPECT, ARCH_RENDER_ASPECT: black around it).
+	// The backbuffer's part with the game image (KYTY_PRESENT_ASPECT, KYTY_RENDER_ASPECT: black around it).
 	if (region.offset.x != 0 || region.offset.y != 0 || region.extent.width != backbuffer.extent.width ||
 	    region.extent.height != backbuffer.extent.height) {
 		evaluate.backbuffer_x      = static_cast<uint32_t>(region.offset.x);

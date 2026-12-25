@@ -14,7 +14,7 @@
 namespace {
 
 void Note(const char* what) {
-    std::fprintf(stderr, "[arch] %s is not available in the arch GPU backend (ARCHPC_GPU_BACKEND=arch)\n", what);
+    std::fprintf(stderr, "[kyty] %s is not available in the kyty GPU backend (ANYPS5_GPU_BACKEND=kyty)\n", what);
     std::fflush(stderr);
 }
 
@@ -23,14 +23,14 @@ void Note(const char* what) {
 namespace AgcDriver {
 
 std::size_t DisplayBufferSize(const DisplayBuffer& buffer) {
-    return ArchShim::Entry::DisplayBufferBytes(buffer);
+    return KytyShim::Entry::DisplayBufferBytes(buffer);
 }
 
 namespace GuestMemory {
 
 void CheckRange(const void* pointer, std::size_t bytes, std::size_t alignment, bool writable) {
     static_cast<void>(writable);
-    ArchShim::Entry::CheckGuestRange(pointer, bytes, alignment);
+    KytyShim::Entry::CheckGuestRange(pointer, bytes, alignment);
 }
 
 }
@@ -50,7 +50,7 @@ extern "C" void AgcDriverRaiseWorkerThreadPriority_nid_postfix(const char* role)
 }
 
 extern "C" void AgcDriverUseGcnShaders_nid_postfix() {
-    throw std::runtime_error("PS4 (GNM) titles are not supported by the arch GPU backend (ARCHPC_GPU_BACKEND=arch): build without the option to run them");
+    throw std::runtime_error("PS4 (GNM) titles are not supported by the kyty GPU backend (ANYPS5_GPU_BACKEND=kyty): build without the option to run them");
 }
 
 extern "C" void AgcDriverTogglePerformanceOverlay_nid_postfix() {

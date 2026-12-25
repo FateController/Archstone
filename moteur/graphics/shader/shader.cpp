@@ -35,7 +35,7 @@
 #include <vector>
 #include <xxhash.h>
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -191,7 +191,7 @@ bool ShaderReadGuest(void* out, const void* guest, size_t bytes) {
 // (PrepareNoFault, the table workers' scopes), which runs only while the mode is not 0: mode 0 tests the global and
 // reads in place, as the base (no call, no thread-local).
 static inline bool ReadGuestHere(void* out, const void* guest, size_t bytes) {
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) == 0) {
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) == 0) {
 		std::memcpy(out, guest, bytes);
 		return true;
 	}
@@ -321,7 +321,7 @@ bool ShaderHashAtNoFault(uint64_t addr, uint64_t& hash) {
 	using LibKernel::Memory::ReadFaults, LibKernel::Memory::TryReadBackingToHost;
 	const auto read = [](uint64_t address, void* out, uint64_t size) {
 #if !defined(_WIN32)
-		// (ARCH_WEAVE_WORKER_READS: a weave worker's without the reader slot.)
+		// (KYTY_WEAVE_WORKER_READS: a weave worker's without the reader slot.)
 		return !ReadFaults(address, size) && LibKernel::Memory::TryReadBackingWorker(address, out, size) &&
 		       !ReadFaults(address, size);
 #else
@@ -349,7 +349,7 @@ static ShaderParams GetShaderParams(uint64_t shader_addr, const char* label, std
 }
 
 static void ShaderDetectBuffers(ShaderVertexInputInfo& info) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 
 	info.buffers_num = 0;
 
@@ -405,7 +405,7 @@ static bool ShaderApplyAttribSemantics(ShaderVertexInputInfo& info,
                                        const ShaderSemantic*  input_semantics,
                                        uint32_t num_input_semantics, const uint32_t* attrib,
                                        const uint32_t* buffer) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_IF(attrib == nullptr || buffer == nullptr);
 
@@ -544,7 +544,7 @@ static bool ShaderGetStaticInputInfoVS(const HW::VertexShaderInfo& regs,
 	                                   const HW::ShaderRegisters& sh,
 	                                   const ShaderMappedData& data,
 	                                   ShaderVertexInputInfo& info) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 
 	ResetNativeVertexInput(info);
 
@@ -566,7 +566,7 @@ static bool ShaderGetStaticInputInfoVS(const HW::VertexShaderInfo& regs,
 	ShaderVertexMetadata metadata;
 	std::string          metadata_error;
 	if (!ShaderReadVertexMetadata(data, HW::UserSgprInfo::SGPRS_MAX, metadata, &metadata_error,
-	                              arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 ? ShaderReadGuest : nullptr)) {
+	                              kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 ? ShaderReadGuest : nullptr)) {
 		if (!t_shader_read_failed)
 			LOGF("ShaderGetInputInfoVS(): invalid AGC metadata shader=0x%016" PRIx64 ": %s\n",
 			     shader_addr, metadata_error.c_str());
@@ -603,7 +603,7 @@ static void ShaderGetStaticInputInfoPS(
     const HW::PixelShaderInfo& regs, const HW::ShaderRegisters& sh,
     std::span<const Prospero::ColorComponentMapping, 8> target_export_mapping,
 	const ShaderMappedData& data, ShaderPixelInputInfo& ps_info) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 
 	ResetNativeStageInput(ps_info);
 	ps_info.scratch_size_dwords = data.scratch_size_dwords;
@@ -890,7 +890,7 @@ void PrepareProgramInto(const HW::ComputeShaderInfo& regs, const HW::ShaderRegis
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void ShaderDbgDumpInputInfo(const ShaderVertexInputInfo& info) {
-	ARCH_PROFILER_BLOCK("ShaderDbgDumpInputInfo(Vs)");
+	KYTY_PROFILER_BLOCK("ShaderDbgDumpInputInfo(Vs)");
 
 	LOGF("ShaderDbgDumpInputInfo()\n");
 
@@ -945,7 +945,7 @@ void ShaderDbgDumpInputInfo(const ShaderVertexInputInfo& info) {
 }
 
 void ShaderDbgDumpInputInfo(const ShaderPixelInputInfo& info) {
-	ARCH_PROFILER_BLOCK("ShaderDbgDumpInputInfo(Ps)");
+	KYTY_PROFILER_BLOCK("ShaderDbgDumpInputInfo(Ps)");
 
 	LOGF("ShaderDbgDumpInputInfo()\n");
 

@@ -40,12 +40,12 @@
 
 namespace Libs::Graphics {
 
-void FlushBufferReclaimer(); // streamBuffer.cpp (ARCH_BUFFER_RECLAIM)
+void FlushBufferReclaimer(); // streamBuffer.cpp (KYTY_BUFFER_RECLAIM)
 
 // Local diagnostic (live `vma <path>`): VMA is thread-safe, so the live thread writes it.
 static VmaAllocator          g_report_allocator = nullptr;
 static const GraphicContext* g_report_context   = nullptr;
-// Freed images kept for reuse (ARCH_IMAGE_POOL): at most 1 GiB, and a 16th of the GPU's memory budget.
+// Freed images kept for reuse (KYTY_IMAGE_POOL): at most 1 GiB, and a 16th of the GPU's memory budget.
 static uint64_t g_image_pool_limit = 1024ull << 20;
 static void WriteVmaReport(const char* path) {
 	if (g_report_allocator == nullptr) return;
@@ -60,7 +60,7 @@ static void WriteVmaReport(const char* path) {
 }
 
 bool GraphicContext::CreateAllocator() {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	EXIT_IF(instance == nullptr || physical_device == nullptr || device == nullptr ||
 	        allocator != nullptr);
 
@@ -78,19 +78,19 @@ bool GraphicContext::CreateAllocator() {
 	if (memory_budget_ext_enabled) {
 		info.flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
 	}
-	// VMA's blocks: 64 MiB on a GPU with less than 13 GiB of video memory (ARCH_SIMULATE_VRAM_MB counts), VMA's 256 MiB
+	// VMA's blocks: 64 MiB on a GPU with less than 13 GiB of video memory (KYTY_SIMULATE_VRAM_MB counts), VMA's 256 MiB
 	// on bigger ones. Such a GPU runs past its budget and the driver keeps part of the game's memory in system memory: 1-1
 	// tours with 8 GB, each order once: walk 70.0 vs 67.4 and 72.2 vs 69.6 fps, spin 68.3 vs 65.9 and 71.4 vs 69.1, the
 	// route's later two thirds 2-6% faster in both (the free space inside the blocks no smaller, 787 vs 545 MiB at the
-	// end: it is where the driver puts the smaller blocks). ARCH_VMA_BLOCK_MB=<n>: n MiB.
+	// end: it is where the driver puts the smaller blocks). KYTY_VMA_BLOCK_MB=<n>: n MiB.
 	{
 		uint64_t video = 0;
 		for (uint32_t heap = 0; heap < physical_device_memory_properties.memoryHeapCount; heap++)
 			if (physical_device_memory_properties.memoryHeaps[heap].flags & vk::MemoryHeapFlagBits::eDeviceLocal)
 				video = std::max<uint64_t>(video, physical_device_memory_properties.memoryHeaps[heap].size);
-		if (const char* simulate = std::getenv("ARCH_SIMULATE_VRAM_MB"); simulate != nullptr && *simulate != '\0')
+		if (const char* simulate = std::getenv("KYTY_SIMULATE_VRAM_MB"); simulate != nullptr && *simulate != '\0')
 			video = std::min<uint64_t>(video, std::strtoull(simulate, nullptr, 10) << 20u);
-		const char* text = std::getenv("ARCH_VMA_BLOCK_MB");
+		const char* text = std::getenv("KYTY_VMA_BLOCK_MB");
 		if (text != nullptr && std::strtoull(text, nullptr, 10) > 0) {
 			info.preferredLargeHeapBlockSize = std::strtoull(text, nullptr, 10) << 20u;
 		} else if (video != 0 && video < (uint64_t {13} << 30u)) {
@@ -103,12 +103,12 @@ bool GraphicContext::CreateAllocator() {
 		LOGF("vmaCreateAllocator failed: %s\n", vk::to_string(result).c_str());
 		return false;
 	}
-	// ARCH_SIMULATE_VRAM_MB=<n>: a GPU with n MiB of video memory, for tests on a bigger one. Unlike an allocator limit
+	// KYTY_SIMULATE_VRAM_MB=<n>: a GPU with n MiB of video memory, for tests on a bigger one. Unlike an allocator limit
 	// (what VMA puts in system memory types the driver still places in video memory while there is room), the rest of
 	// the largest device-local heap is taken here at the highest priority and kept, so the driver and OS move the game's
 	// memory to system memory as on such a GPU. Budget and usage (GetTotalMemoryBudget, GetDeviceMemoryUsage) leave it
 	// out.
-	if (const char* simulate = std::getenv("ARCH_SIMULATE_VRAM_MB"); simulate != nullptr) {
+	if (const char* simulate = std::getenv("KYTY_SIMULATE_VRAM_MB"); simulate != nullptr) {
 		const uint64_t simulated = std::strtoull(simulate, nullptr, 10) << 20u;
 		uint32_t       heap      = 0;
 		for (uint32_t i = 1; i < physical_device_memory_properties.memoryHeapCount; i++) {
@@ -166,7 +166,7 @@ bool GraphicContext::CreateAllocator() {
 	}
 	// The game buffers' pool (graphicContext.h): VMA's device-local type for them, VMA's block sizes (dedicated memory
 	// for big ones, as in the default pools).
-	if (const char* defrag = std::getenv("ARCH_BUFFER_DEFRAG");
+	if (const char* defrag = std::getenv("KYTY_BUFFER_DEFRAG");
 	    defrag == nullptr ? small_video_memory : std::strcmp(defrag, "0") != 0) {
 		VkBufferCreateInfo buffer {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
 		buffer.size  = uint64_t {64} << 10u;
@@ -179,7 +179,7 @@ bool GraphicContext::CreateAllocator() {
 			pool.memoryTypeIndex = type;
 			if (vmaCreatePool(allocator, &pool, &game_buffer_pool) != VK_SUCCESS) game_buffer_pool = nullptr;
 		}
-		std::printf("Game buffers: %s\n", game_buffer_pool != nullptr ? "own pool, compacted (ARCH_BUFFER_DEFRAG=0 turns it off)"
+		std::printf("Game buffers: %s\n", game_buffer_pool != nullptr ? "own pool, compacted (KYTY_BUFFER_DEFRAG=0 turns it off)"
 		                                                               : "pool failed, default pools");
 	}
 	LogVideoMemory("start");
@@ -309,7 +309,7 @@ uint64_t GraphicContext::GetVideoMemoryRoom() const {
 	if (video == UINT32_MAX) {
 		return 0;
 	}
-	// (The driver's usage holds ARCH_SIMULATE_VRAM_MB's ballast: the room left is the same.)
+	// (The driver's usage holds KYTY_SIMULATE_VRAM_MB's ballast: the room left is the same.)
 	const auto& budget = budgets[video];
 	return budget.budget > budget.usage ? budget.budget - budget.usage : 0;
 }
@@ -348,14 +348,14 @@ uint64_t GraphicContext::GetTotalMemoryBudget() const {
 	return std::max(local, available > system_reserve ? available - system_reserve : uint64_t {0});
 }
 
-// Recycling of freed images (ARCH_IMAGE_POOL). The game aliases transient render
+// Recycling of freed images (KYTY_IMAGE_POOL). The game aliases transient render
 // targets in one heap, so the texture cache deletes and re-creates the same few
 // images every frame. An image reaches DeleteImage only after the GPU is done
 // with it; a new image always starts in eUndefined layout, so reusing the VkImage
 // and its memory for identical creation parameters is equivalent to a fresh
 // allocation.
 extern "C" {
-volatile std::atomic<uint32_t> arch_local_image_pool_mode {1};
+volatile std::atomic<uint32_t> kyty_local_image_pool_mode {1};
 }
 namespace {
 struct PooledImage {
@@ -503,19 +503,19 @@ void GraphicContext::NoteHostPreferredTexture(VmaAllocation allocation, double h
 		              static_cast<uint64_t>(budgets[heap].usage) >> 20u, static_cast<uint64_t>(budgets[heap].budget) >> 20u);
 		heaps += part;
 	}
-	std::printf("Textures placed past the threshold (from %.2f of the budget, ARCH_TEXTURE_HOST_AT; mode %s): %" PRIu64 " made, %" PRIu64
+	std::printf("Textures placed past the threshold (from %.2f of the budget, KYTY_TEXTURE_HOST_AT; mode %s): %" PRIu64 " made, %" PRIu64
 	            " MiB, %" PRIu64 " MiB of them in a heap listed as system memory (memory type %u now; where the driver keeps them: the Video memory "
 	            "lines' plain type); heaps:%s\n",
-	            host_at, std::getenv("ARCH_TEXTURE_HOST_MODE") != nullptr ? std::getenv("ARCH_TEXTURE_HOST_MODE") : "host", images,
+	            host_at, std::getenv("KYTY_TEXTURE_HOST_MODE") != nullptr ? std::getenv("KYTY_TEXTURE_HOST_MODE") : "host", images,
 	            bytes >> 20u, system_bytes >> 20u, info.memoryType, heaps.c_str());
 	std::fflush(stdout);
 }
 
 bool GraphicContext::CreateImage(const vk::ImageCreateInfo& image_info, VulkanImage& image, bool guest_texture) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	EXIT_IF(allocator == nullptr || image.image != nullptr || image.allocation != nullptr);
 
-	if (arch_local_image_pool_mode.load(std::memory_order_relaxed) != 0 && image_info.pNext == nullptr &&
+	if (kyty_local_image_pool_mode.load(std::memory_order_relaxed) != 0 && image_info.pNext == nullptr &&
 	    image_info.tiling == vk::ImageTiling::eOptimal &&
 	    image_info.initialLayout == vk::ImageLayout::eUndefined) {
 		const auto key = ImagePoolKey(image_info);
@@ -551,25 +551,25 @@ bool GraphicContext::CreateImage(const vk::ImageCreateInfo& image_info, VulkanIm
 	// fails device-local allocations past its video memory: what came last went to system memory, 8 GB at 1-1:
 	// 22 fps, textures yielding: ~45). It counts that type under the video memory heap: on 8 GB, half is reached
 	// before the first texture.
-	// ARCH_TEXTURE_HOST_AT=<fraction> (boot env, (0, 1], default 0.5: the half above): the budget use from which textures go to that
+	// KYTY_TEXTURE_HOST_AT=<fraction> (boot env, (0, 1], default 0.5: the half above): the budget use from which textures go to that
 	// type (PR #284: on Linux, where that type is system memory, the 1-1 pixel-heavy table draws read such textures over PCIe).
 	static const double host_at = [] {
-		const char*  value    = std::getenv("ARCH_TEXTURE_HOST_AT");
+		const char*  value    = std::getenv("KYTY_TEXTURE_HOST_AT");
 		const double fraction = value != nullptr ? std::strtod(value, nullptr) : 0.0;
 		const double used     = fraction > 0.0 && fraction <= 1.0 ? fraction : 0.5;
 		// (The bench's engage line: read at the first image, early in the boot.)
-		if (value != nullptr) std::printf("Textures: host-preferred from %.2f of the budget (ARCH_TEXTURE_HOST_AT=%s)\n", used, value);
+		if (value != nullptr) std::printf("Textures: host-preferred from %.2f of the budget (KYTY_TEXTURE_HOST_AT=%s)\n", used, value);
 		return used;
 	}();
-	// ARCH_TEXTURE_HOST_MODE (boot env; default: the above): pd = past the threshold a guest texture may go anywhere but prefers video
+	// KYTY_TEXTURE_HOST_MODE (boot env; default: the above): pd = past the threshold a guest texture may go anywhere but prefers video
 	// memory (requiredFlags 0, preferredFlags DEVICE_LOCAL, no AUTO_PREFER_HOST: VMA, given AUTO_PREFER_HOST and no host access, marks
 	// DEVICE_LOCAL not preferred, vk_mem_alloc.h ~4347, so those textures asked for a type outside video memory up front, the driver never
 	// choosing): system memory only when video memory fails; and the emulator's own images (the presenter's frame, frame generation's
 	// inputs, the HUD source) always video memory, as render targets are.
 	static const bool prefer_device = [] {
-		const char* value = std::getenv("ARCH_TEXTURE_HOST_MODE");
+		const char* value = std::getenv("KYTY_TEXTURE_HOST_MODE");
 		const bool  pd    = value != nullptr && std::strcmp(value, "pd") == 0;
-		if (pd) std::printf("Textures: host mode pd (ARCH_TEXTURE_HOST_MODE=pd: guest textures prefer video memory past the threshold, "
+		if (pd) std::printf("Textures: host mode pd (KYTY_TEXTURE_HOST_MODE=pd: guest textures prefer video memory past the threshold, "
 		                    "the emulator's images always video memory)\n");
 		return pd;
 	}();
@@ -636,10 +636,10 @@ bool GraphicContext::CreateImage(const vk::ImageCreateInfo& image_info, VulkanIm
 }
 
 void GraphicContext::DeleteImage(VulkanImage& image) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	EXIT_IF(allocator == nullptr || image.image == nullptr || image.allocation == nullptr);
 
-	if (arch_local_image_pool_mode.load(std::memory_order_relaxed) != 0) {
+	if (kyty_local_image_pool_mode.load(std::memory_order_relaxed) != 0) {
 		VmaAllocationInfo allocation_info {};
 		vmaGetAllocationInfo(allocator, image.allocation, &allocation_info);
 		std::scoped_lock lock(g_image_pool_mutex);

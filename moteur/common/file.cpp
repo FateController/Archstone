@@ -16,7 +16,7 @@
 // IWYU pragma: no_include <windows.h>
 // IWYU pragma: no_include <winbase.h>
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 #ifdef CreateDirectory
 #undef CreateDirectory
 #endif

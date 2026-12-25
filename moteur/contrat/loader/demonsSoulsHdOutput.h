@@ -5,35 +5,35 @@
 
 namespace Loader {
 struct Program;
-// ARCH_HD_OUTPUT=1 (the launcher's "Game output: 1080p"): Demon's Souls 01.007.000 runs its own HD path, the one a PS5
+// KYTY_HD_OUTPUT=1 (the launcher's "Game output: 1080p"): Demon's Souls 01.007.000 runs its own HD path, the one a PS5
 // takes on a 1080p TV: its output, post-processing and interface at 1920x1080 instead of 3840x2160 (the HUD in the
 // game's own HD layout, not the 4K one scaled), the presenter (or Gamescope) scaling that to the window. GPU-bound PCs
 // save the 4K post-processing the performance mode does after its 2560x1440 3D. Its display mode is 1 (the game's
-// 1600x900 3D upscaled to the 1080p output), its render size made the render height's (ARCH_RENDER_HEIGHT,
-// ARCH_RENDER_ASPECT: loader/demonsSoulsRenderSize.h; 1920x1080 by default). Display mode 2 (its own 3D at 1920x1080)
+// 1600x900 3D upscaled to the 1080p output), its render size made the render height's (KYTY_RENDER_HEIGHT,
+// KYTY_RENDER_ASPECT: loader/demonsSoulsRenderSize.h; 1920x1080 by default). Display mode 2 (its own 3D at 1920x1080)
 // is Install's first choice only: it leaves the menus' 3D black (the equipment menu's character, the character
 // creator; issue #138).
 // The game picks its display mode in three places - its video out, its renderer and its interface (which lays out at
 // 4K for modes 3-5) - each the same way: r_Wants4K, else r_Wants4K_Game (kept in the save), else a compiled 3. Each
 // gets the HD mode, its two overrides removed (a save's 4K mode would come back on loading it). The mode alone keeps
 // the 4K display buffers and the video settings' 3840x2160 ceilings (the 1080p picture in a corner of them): both made
-// 1920x1080. Excludes the wide output (ARCH_WIDE_OUTPUT). With the PS5 Pro path (ARCH_UPSCALER) only the interface's
+// 1920x1080. Excludes the wide output (KYTY_WIDE_OUTPUT). With the PS5 Pro path (KYTY_UPSCALER) only the interface's
 // part is taken: the 3D upscaled to a 1080p output there (loader/demonsSoulsSuperResolution.h).
 // (SharpEmu's TitleDisplayPatches found the same places in 01.004.000; these are 01.007.000's, found by their code, and
 // 01.005.000's, where its compiler made them differ: issue #226.)
 namespace DemonsSoulsHdOutput {
-// ARCH_HD_OUTPUT is set (before Install: the other patches keep out of its way), or ARCH_OUTPUT_HEIGHT with an upscaler.
+// KYTY_HD_OUTPUT is set (before Install: the other patches keep out of its way), or KYTY_OUTPUT_HEIGHT with an upscaler.
 [[nodiscard]] bool Requested();
-// ARCH_OUTPUT_HEIGHT=<1080..2159>, with the PS5 Pro path (ARCH_UPSCALER): its output at that height instead of the HD
+// KYTY_OUTPUT_HEIGHT=<1080..2159>, with the PS5 Pro path (KYTY_UPSCALER): its output at that height instead of the HD
 // output's 1080, 16:9 (2560x1440 for 1440: a 1440p screen gets DLSS's own picture, neither the 4K one scaled down nor
 // the 1080p one scaled up) - the 1080p output's places, the display buffers that size, the interface in its HD layout
 // scaled to the output (InterfaceScaled); 0 when unset or out of range.
 [[nodiscard]] uint32_t CustomOutputHeight();
-// The PS5 Pro path's output with the HD output: 1920x1080, or ARCH_OUTPUT_HEIGHT's size.
+// The PS5 Pro path's output with the HD output: 1920x1080, or KYTY_OUTPUT_HEIGHT's size.
 [[nodiscard]] uint32_t UpscaledWidth();
 [[nodiscard]] uint32_t UpscaledHeight();
-// ARCH_OUTPUT_HEIGHT's output above 1080: the interface in its 4K layout at the output's size (InterfaceAtOutput), or
-// with ARCH_OUTPUT_LAYOUT=hd its HD layout's 1920x1080 in the output, which src/local/hud-anchor.h scales to it
+// KYTY_OUTPUT_HEIGHT's output above 1080: the interface in its 4K layout at the output's size (InterfaceAtOutput), or
+// with KYTY_OUTPUT_LAYOUT=hd its HD layout's 1920x1080 in the output, which src/local/hud-anchor.h scales to it
 // (ScaleScope; InterfaceScaled). Scaled, the HD layout lost the thin strokes of its letters at 1.33x (a T read as an I,
 // issue #187), and the menus' 3D views (the character creator's, the equipment menu's) came 1.33x too large from the
 // top left corner (issue #202): the game draws them over the output in its pixels already.
@@ -43,8 +43,8 @@ namespace DemonsSoulsHdOutput {
 // screen size left at 3840x2160 put what lay past the output's size in its layout outside it: the souls, the items,
 // the prompts.)
 [[nodiscard]] bool InterfaceAtOutput();
-// With InterfaceAtOutput and ARCH_RENDER_ASPECT wider than 16:9 (ARCH_WIDE_OUTPUT=0: squeezed into 16:9 instead): the
-// width of the wide output at ARCH_OUTPUT_HEIGHT (3416x1440 at 21:9; DemonsSoulsRenderSize makes it, issue #199), the
+// With InterfaceAtOutput and KYTY_RENDER_ASPECT wider than 16:9 (KYTY_WIDE_OUTPUT=0: squeezed into 16:9 instead): the
+// width of the wide output at KYTY_OUTPUT_HEIGHT (3416x1440 at 21:9; DemonsSoulsRenderSize makes it, issue #199), the
 // display buffers as wide, the interface in its 16:9 part (2560x1440); 0 otherwise.
 [[nodiscard]] uint32_t WideOutputWidth();
 void Install(Program* program);

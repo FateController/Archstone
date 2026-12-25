@@ -845,7 +845,7 @@ struct SystemOverlay::Impl {
 		io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 		io.ConfigNavCursorVisibleAlways = true;
 		io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
-		io.BackendPlatformName = "Arch system overlay input";
+		io.BackendPlatformName = "Kyty system overlay input";
 		// The default font first (dialogs); the panels' where Windows has it.
 		io.Fonts->AddFontDefault();
 #ifdef _WIN32
@@ -1294,7 +1294,7 @@ struct SystemOverlay::Impl {
 		}
 	}
 
-	// ARCH_FPS_HUD: the frame-time graph (the frames green, hitches red; the render thread's busy part of each
+	// KYTY_FPS_HUD: the frame-time graph (the frames green, hitches red; the render thread's busy part of each
 	// orange; lines at 60 and 30 fps) and the detailed panel's rows with the processor's cores as bars.
 	void DrawPerf(const SystemOverlayPerf& perf, float unit) {
 		const ImU32 green = IM_COL32(118, 186, 0, 255), red = IM_COL32(235, 64, 52, 255),
@@ -1372,7 +1372,7 @@ struct SystemOverlay::Impl {
 		ImGui::PopFont();
 	}
 
-	// Top right of the game image, below the game's own corner icon: the frame rate (ARCH_FPS_HUD)
+	// Top right of the game image, below the game's own corner icon: the frame rate (KYTY_FPS_HUD)
 	// and under it the progress line.
 	void DrawHud(SystemOverlayHud& hud) {
 		const auto  region = hud.region;

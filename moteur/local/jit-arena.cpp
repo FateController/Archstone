@@ -48,9 +48,9 @@ bool MapChunk(Chunk& chunk) {
 } // namespace
 
 const void* Copy(const void* code, size_t size) {
-	// ARCH_JIT_ARENA=0: every function keeps its own buffer, as before.
+	// KYTY_JIT_ARENA=0: every function keeps its own buffer, as before.
 	static const bool enabled = [] {
-		const char* value = std::getenv("ARCH_JIT_ARENA");
+		const char* value = std::getenv("KYTY_JIT_ARENA");
 		return value == nullptr || std::string_view(value) != "0";
 	}();
 	if (!enabled || code == nullptr || size == 0 || size > ChunkSize) return nullptr;

@@ -13,7 +13,7 @@
 #include "live-trace.h"
 #include "graphics/host_gpu/renderer/renderContext.h"
 #include "graphics/host_gpu/vulkanCommon.h"
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 #include "vulkan-recording.h"
 #endif
 
@@ -23,7 +23,7 @@
 #include <atomic>
 
 extern "C" {
-extern volatile std::atomic_uint32_t arch_local_speculate_mode; // ARCH_SPECULATE (graphics/guest_gpu/speculation.cpp)
+extern volatile std::atomic_uint32_t kyty_local_speculate_mode; // KYTY_SPECULATE (graphics/guest_gpu/speculation.cpp)
 }
 
 namespace Libs::Graphics {
@@ -49,8 +49,8 @@ bool CommandBuffer::IsInvalid() const {
 }
 
 vk::CommandBuffer CommandBuffer::Handle() const {
-	// (An empty buffer: none. Read by the worker packets' splice only: ARCH_SPECULATE=4.)
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) != 0) ++m_handle_requests;
+	// (An empty buffer: none. Read by the worker packets' splice only: KYTY_SPECULATE=4.)
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0) ++m_handle_requests;
 	EXIT_IF(IsInvalid());
 	FlushCopyRun();
 	if (m_compute_access_pending) {
@@ -61,7 +61,7 @@ vk::CommandBuffer CommandBuffer::Handle() const {
 }
 
 vk::CommandBuffer CommandBuffer::ChainHandle() const {
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) != 0) ++m_handle_requests; // (as Handle)
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0) ++m_handle_requests; // (as Handle)
 	EXIT_IF(IsInvalid() || m_rendering);
 	FlushCopyRun();
 	return m_buffer;
@@ -152,7 +152,7 @@ vk::CommandBuffer CommandBuffer::HandleForFullBarrier() const {
 	return m_buffer;
 }
 
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 static void ReplayBegin(std::span<const LocalVulkanRecording::Segment> segments,
                         const vk::detail::DispatchLoaderDynamic& dispatch) {
 	const auto command = *static_cast<const VkCommandBuffer*>(segments[0].data);
@@ -190,7 +190,7 @@ void CommandBuffer::Begin(bool placeholder) {
 	}
 	// Not Handle(): nothing may be recorded before the buffer begins.
 	const vk::CommandBuffer buffer = m_buffer;
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	// The recording worker owns this pool's buffers while it replays them; begin there too.
 	{
 		const VkCommandBuffer raw = buffer;
@@ -312,8 +312,8 @@ void CommandBuffer::BeginRendering(const RenderState& state) const {
 	rendering.pDepthAttachment     = depth_stencil.has_depth ? &depth : nullptr;
 	rendering.pStencilAttachment   = depth_stencil.has_stencil ? &stencil : nullptr;
 	m_secondary_contents           = false;
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
-	// (ARCH_WEAVE_SECONDARIES: the weave's whole strands may run in it from their workers' secondaries, beside its own.)
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
+	// (KYTY_WEAVE_SECONDARIES: the weave's whole strands may run in it from their workers' secondaries, beside its own.)
 	if (LocalVulkanRecording::SecondaryPasses()) {
 		rendering.flags = vk::RenderingFlags(static_cast<VkRenderingFlags>(VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT |
 		                                                                  VK_RENDERING_CONTENTS_INLINE_BIT_KHR));
@@ -322,7 +322,7 @@ void CommandBuffer::BeginRendering(const RenderState& state) const {
 #endif
 	// (Mode 4: a hook set around this call (RenderingHookScope, a worker's table draw under a captured state whose commit
 	// makes a colour target) records it instead when it names a view the commit makes. The global first.)
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) == 0 || t_rendering_hook == nullptr ||
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) == 0 || t_rendering_hook == nullptr ||
 	    !t_rendering_hook(t_rendering_hook_data, Handle(), rendering))
 		Handle().beginRendering(rendering);
 	LiveCounters::Add(LiveCounters::RenderPasses);

@@ -1,4 +1,4 @@
-// [greffe2] Claude 23/12 : ce que le moteur ArchGPU-DSW demande et que notre port n'utilise pas, ou fait deja ailleurs.
+// [greffe2] Claude 23/12 : ce que le moteur KytyPS5-DSW demande et que notre port n'utilise pas, ou fait deja ailleurs.
 // Reponses neutres et honnetes : « rien d'ouvert », « rien a faire », « refuse ». Aucune ne pretend avoir reussi.
 #include "common/archive.h"
 #include "common/logging/log.h"

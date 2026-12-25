@@ -3,13 +3,13 @@
 // AMD FidelityFX FSR 3 built from source (3rdparty/fidelityfx, SDK 1.1.4) on Linux, where AMD ships no runtime for the
 // ffx-api the Windows FSR frame generation loads (amd_fidelityfx_vk.dll, frame-gen.h), and on Windows for its upscaling
 // (nothing to download). Any Vulkan GPU.
-// - ARCH_UPSCALER=fsr: FSR 3 upscaling in place of Sony's PS5 Pro upscaler the game dispatches, from the inputs DLSS
+// - KYTY_UPSCALER=fsr: FSR 3 upscaling in place of Sony's PS5 Pro upscaler the game dispatches, from the inputs DLSS
 //   takes there (renderSuperResolution.cpp: the game's jittered HDR color before its post-processing, its depth and
 //   motion vectors, the jitter and the reset flag), so the HUD and the post-processing are drawn on the upscaled image.
-// - ARCH_FRAMEGEN_BACKEND=fsr (ARCH_FRAMEGEN=1 implied; Linux): FSR 3 frame interpolation, one frame between two of the
+// - KYTY_FRAMEGEN_BACKEND=fsr (KYTY_FRAMEGEN=1 implied; Linux): FSR 3 frame interpolation, one frame between two of the
 //   game's, made and shown by the present thread as NGX's DLSS-G frames are (swapchain.cpp PresentGenerated,
 //   FrameGen::Generate).
-// ARCH_FSR_SHARPNESS=<0..1> (default 0.6): FSR's RCAS sharpening of the upscaled image (0: none). At Boletaria's start
+// KYTY_FSR_SHARPNESS=<0..1> (default 0.6): FSR's RCAS sharpening of the upscaled image (0: none). At Boletaria's start
 // (1080 -> 2160) 0.8 had a quarter more edge detail than 0.3; the game's jitter as DLSS takes it served FSR as well as
 // any sign change (live switches fsr_jitter_mode, fsr_sharpness_pct, fsr_mv_mode, fsr_debug_view: live-switch.h).
 // Elsewhere (macOS) the functions answer false; on Windows the interpolation's (AMD's runtime makes those frames there).
@@ -21,9 +21,9 @@ namespace Libs::Graphics {
 struct GraphicContext;
 namespace FsrNative {
 
-// ARCH_UPSCALER=fsr in a build with the FidelityFX sources.
+// KYTY_UPSCALER=fsr in a build with the FidelityFX sources.
 [[nodiscard]] bool UpscalerRequested();
-// ARCH_UPSCALER=dlss where DLSS cannot run (no NVIDIA RTX GPU or runtime, or FSR 3 frame generation, which runs without
+// KYTY_UPSCALER=dlss where DLSS cannot run (no NVIDIA RTX GPU or runtime, or FSR 3 frame generation, which runs without
 // Streamline): the upscaling is FSR 3's from then on (UpscalerRequested), not the game's own TAA (issue #85). False
 // where the sources are not built (macOS).
 [[nodiscard]] bool UpscaleInsteadOfDlss();
@@ -32,7 +32,7 @@ namespace FsrNative {
 // their layouts.
 [[nodiscard]] bool Upscale(GraphicContext& graphics, vk::CommandBuffer command, const FrameGen::UpscaleInputs& inputs);
 
-// ARCH_FRAMEGEN_BACKEND=fsr in a build with the FidelityFX sources.
+// KYTY_FRAMEGEN_BACKEND=fsr in a build with the FidelityFX sources.
 [[nodiscard]] bool InterpolationRequested();
 struct InterpolationInputs {
 	FrameGen::UpscaleImage backbuffer;                  // this frame at the swapchain's size, general layout

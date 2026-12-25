@@ -5,7 +5,7 @@
 
 namespace Loader {
 struct Program;
-// ARCH_UPSCALER=dlss (run-windows.ps1 -Upscaler, the launcher's "Upscaler"): Demon's Souls 01.007.000's own PS5 Pro
+// KYTY_UPSCALER=dlss (run-windows.ps1 -Upscaler, the launcher's "Upscaler"): Demon's Souls 01.007.000's own PS5 Pro
 // path. On a PS5 Pro (sceKernelIsTrinityMode) the game's performance mode is its display mode 5: the 3D rendered at
 // 2688x1512, then Sony's super resolution (PSSR, libScePsml) in place of its TAA makes the 3840x2160 image the rest of
 // the frame (bloom, depth of field, motion blur, the HUD) is drawn on; elsewhere mode 3: 2560x1440, the TAA at that
@@ -14,9 +14,9 @@ struct Program;
 // the PS5's) and the performance mode's render config asks for mode 5 (kernel/fileSystem.cpp: loader/gameArgs.h);
 // libs/libPsml.cpp hands the dispatch to the emulator's upscaler (graphics/guest_gpu/superResolution.h). Only where
 // DLSS is ready on the device (frame-gen.h UpscalerReady, made before the game is loaded); elsewhere the game's TAA.
-// ARCH_RENDER_HEIGHT then sizes mode 5 (loader/demonsSoulsRenderSize.h): 1080 and up, or 720 with SetLeastHeight (the
+// KYTY_RENDER_HEIGHT then sizes mode 5 (loader/demonsSoulsRenderSize.h): 1080 and up, or 720 with SetLeastHeight (the
 // game's super resolution is off below its least height, SuperResolution::IsEnabled).
-// With ARCH_HD_OUTPUT=1 too, the same path makes a 1920x1080 output instead of 3840x2160 (the upscaler's image, the
+// With KYTY_HD_OUTPUT=1 too, the same path makes a 1920x1080 output instead of 3840x2160 (the upscaler's image, the
 // processing after it and the interface at 1080p, loader/demonsSoulsHdOutput.h, demonsSoulsRenderSize.h): DLSS from
 // a lower render height to 1080p, where the game's own HD path has no upscaler (its TAA, bloom and depth of field run
 // at the render size, the final composite stretches them). Its least render height is then the render height itself
@@ -26,7 +26,7 @@ namespace DemonsSoulsSuperResolution {
 void Install(Program* program);
 // Install turned the game's super resolution path on.
 [[nodiscard]] bool Active();
-// ... with the HD output (ARCH_HD_OUTPUT): a 1920x1080 output.
+// ... with the HD output (KYTY_HD_OUTPUT): a 1920x1080 output.
 [[nodiscard]] bool HdOutput();
 // The least view height the game's super resolution runs at (its 1080 in SuperResolution::IsEnabled), for a render
 // height below 1080 with the HD output: a constant of its own in the padding after the function, the comparison

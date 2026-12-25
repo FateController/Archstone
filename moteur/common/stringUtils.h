@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_STRING_UTILS_H_
-#define ARCH_COMMON_STRING_UTILS_H_
+#ifndef KYTY_COMMON_STRING_UTILS_H_
+#define KYTY_COMMON_STRING_UTILS_H_
 
 #include "common/byteBuffer.h"
 #include "common/common.h"
@@ -352,4 +352,4 @@ inline std::string HexFromBin(const ByteBuffer& bin) {
 
 } // namespace Common
 
-#endif /* ARCH_COMMON_STRING_UTILS_H_ */
+#endif /* KYTY_COMMON_STRING_UTILS_H_ */

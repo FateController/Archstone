@@ -26,7 +26,7 @@ class GuestGpu final {
 public:
 	explicit GuestGpu(RenderContext& renderer);
 	~GuestGpu();
-	ARCH_CLASS_NO_COPY(GuestGpu);
+	KYTY_CLASS_NO_COPY(GuestGpu);
 
 	void               Shutdown();
 	[[nodiscard]] bool IsStopping();
@@ -48,7 +48,7 @@ public:
 	[[nodiscard]] static bool IsGpuThread() noexcept;
 	// (upload_at_copy: a queued command that takes the render lock as the draw path does.)
 	[[nodiscard]] RenderContext& Renderer() noexcept { return m_renderer; }
-	// ARCH_SERVE_IN_WAITS (live serve_in_waits, default 1): where the GPU thread runs the guest commands queued for it (a
+	// KYTY_SERVE_IN_WAITS (live serve_in_waits, default 1): where the GPU thread runs the guest commands queued for it (a
 	// game thread's readback fault among them) besides before each packet: 1 while it waits for the upload worker (only
 	// from the drains told to serve, never inside a command), 2 after each segment a speculation commits, 4 while it
 	// waits for a speculation's chunk and between chunks.
@@ -56,7 +56,7 @@ public:
 	// GPU thread: runs the guest commands queued for it, if any (ProcessCommands); not from inside one of them.
 	static void               ServePendingCommands();
 	[[nodiscard]] static bool CommandsPending() noexcept;
-	// The GPU thread, or the speculation's thread while the GPU thread waits for its translation (ARCH_SPECULATE=2):
+	// The GPU thread, or the speculation's thread while the GPU thread waits for its translation (KYTY_SPECULATE=2):
 	// what reads the GPU thread's caches to translate (not what may fault: only the GPU thread reads back).
 	[[nodiscard]] static bool IsTranslatingThread() noexcept;
 	static void               SetSpeculationThread(bool speculation) noexcept;
@@ -64,14 +64,14 @@ public:
 	// Offline tools (xpr_replay_tests) run the renderer on their own thread.
 	static void SetOfflineGpuThread(bool gpu_thread) noexcept;
 
-	// Tripwire (spec_thread_gpu_faults): the fault this thread's exception handler serves (ArchExceptionHandler around
+	// Tripwire (spec_thread_gpu_faults): the fault this thread's exception handler serves (KytyExceptionHandler around
 	// HandleGpuFault; null outside one), returning the one it replaces. A SendCommandSync made under it from a host thread
 	// other than the GPU thread (a speculation's; not a guest thread) is a fault that waits for the GPU thread: counted
 	// and logged, then served as before. The invariant says it never happens: it must read 0. It is the only
 	// unconditional rule: the GPU thread serves queued commands in some of its waits only: a flip's (WAIT_FLIP_DONE,
 	// FlipQueue::Wait: live serve_in_flip_waits, default 1, 2face264), the upload worker's from the drains told to serve
-	// (ARCH_SERVE_IN_WAITS & 1), after a committed segment (& 2) and a speculation's chunk's, outside a command (& 4)
-	// (serve_in_waits: 7, all three, under ARCH_SPECULATE=4; 1 otherwise); not in its other waits (joining the workers
+	// (KYTY_SERVE_IN_WAITS & 1), after a committed segment (& 2) and a speculation's chunk's, outside a command (& 4)
+	// (serve_in_waits: 7, all three, under KYTY_SPECULATE=4; 1 otherwise); not in its other waits (joining the workers
 	// in Speculation::Stop / ~Speculation, any plain lock: PipelineCache m_mutex, CatalogWrite, the texture cache m_lock,
 	// the descriptor pools' alloc_mutex).
 	struct FaultSite {
@@ -100,14 +100,14 @@ private:
 		bool                      command_complete  = false;
 		bool                      constant_complete = false;
 		bool                      blocked           = false;
-		// ARCH_SPECULATE=4: requeued by a yield (Speculation::Outcome::Yield), not blocked: passed over once while
+		// KYTY_SPECULATE=4: requeued by a yield (Speculation::Outcome::Yield), not blocked: passed over once while
 		// another front is runnable (GuestGpu::m_yields counts the queued ones).
 		bool                      yielded           = false;
 		uint64_t                  flip_request_id   = 0;
 		uint64_t                  frame_epoch       = 0;
 		uint64_t                  scout_sequence    = 0; // queue 0's graphics submissions, numbered (scout.h)
 		uint64_t                  serial            = 0; // its place in its queue (from 1)
-		// ARCH_SPECULATE=4: the chunk committed next; whether the one it is in is translated the normal way, up to where
+		// KYTY_SPECULATE=4: the chunk committed next; whether the one it is in is translated the normal way, up to where
 		// the next begins (none: to the end).
 		uint32_t                    spec_chunk  = 0;
 		bool                        spec_normal = false;
@@ -118,13 +118,13 @@ private:
 	bool              CanProcessSubmission(const Submission& submission) const;
 
 public:
-	// ARCH_SPECULATE=4, on the GPU thread (Speculation::CommitReady, holding no speculation's lock): another queue's
+	// KYTY_SPECULATE=4, on the GPU thread (Speculation::CommitReady, holding no speculation's lock): another queue's
 	// compute front runnable now: 1 the async speculation's front with its chunk translated, 2 another (unspeculated)
 	// one; 0 none.
 	[[nodiscard]] static int ReadyFrontElsewhere() noexcept;
 
 private:
-	// ARCH_SPECULATE=4, on the GPU thread holding m_queue_mutex (released for the reads, taken again): the blocked fronts
+	// KYTY_SPECULATE=4, on the GPU thread holding m_queue_mutex (released for the reads, taken again): the blocked fronts
 	// whose stored WAIT_REG_MEM (m_failed_waits) passes now unblocked; how many.
 	uint32_t          RetestBlockedFronts();
 	void              ProcessCommands();
@@ -155,7 +155,7 @@ private:
 	// Under m_queue_mutex: the last graphics submission's number, and a reset a flip preparation carried (the next one's).
 	uint64_t                                       m_scout_sequence    = 0;
 	bool                                           m_scout_reset       = false;
-	// Under m_queue_mutex, ARCH_SPECULATE=4 only (0 / empty otherwise): the queued submissions a yield marked; and for a
+	// Under m_queue_mutex, KYTY_SPECULATE=4 only (0 / empty otherwise): the queued submissions a yield marked; and for a
 	// compute front requeued blocked at a WAIT_REG_MEM, that wait with the front's serial (size 0: none), and how many.
 	struct FailedWait {
 		uint64_t serial = 0, address = 0, reference = 0, mask = 0;
@@ -166,11 +166,11 @@ private:
 	uint32_t                                       m_failed_waits_n    = 0;
 
 	std::unique_ptr<CommandProcessor>                                m_gfx_cp;
-	// ARCH_SPECULATE (speculation.h): made at the first graphics command buffer it translates.
+	// KYTY_SPECULATE (speculation.h): made at the first graphics command buffer it translates.
 	std::unique_ptr<Speculation>                                     m_speculation;
-	std::atomic<Speculation*>                                        m_ahead {nullptr}; // ARCH_SPECULATE=4's
-	// ARCH_SPECULATE_ASYNC=<queue id> (mode 4): that async compute queue's command buffers speculated too, by
-	// ARCH_SPECULATE_ASYNC_THREADS threads of their own (the culling chain's, 3.7 ms a frame on the GPU thread, 10-31).
+	std::atomic<Speculation*>                                        m_ahead {nullptr}; // KYTY_SPECULATE=4's
+	// KYTY_SPECULATE_ASYNC=<queue id> (mode 4): that async compute queue's command buffers speculated too, by
+	// KYTY_SPECULATE_ASYNC_THREADS threads of their own (the culling chain's, 3.7 ms a frame on the GPU thread, 10-31).
 	std::unique_ptr<Speculation>                                     m_speculation_async;
 	std::atomic<Speculation*>                                        m_ahead_async {nullptr};
 	uint32_t                                                         m_async_queue = 0; // (0: none)

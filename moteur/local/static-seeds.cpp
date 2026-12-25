@@ -1,4 +1,4 @@
-// arch_shader_precompile --make-seeds: the static precompile's seed file, made from the game's files. This is
+// kyty_shader_precompile --make-seeds: the static precompile's seed file, made from the game's files. This is
 // the port of `tools/local/static-precompile/precompile.py seeds` (with what it uses of agc.py, keys.py,
 // materials.py and warmfile.py), which needs Python 3 with numpy, and it writes the same file byte for byte:
 // the same records and pipeline recipes, deduplicated and ordered the same way, under the same identity line
@@ -71,7 +71,7 @@ constexpr uint8_t TypeCs = 0, TypePs = 1, TypeGs = 2;
 // The host GPU as precompile.py assumes it: no wave64 compute, fragment subgroup reduction.
 constexpr uint32_t HostSubgroupSize = 32, LodStatsSubgroup = 1;
 // precompile.py SEED_IDENTITY: Demon's Souls' title, whatever the game.
-constexpr std::string_view SeedIdentity = "ArchShaderSeeds2:PPSA01341\n";
+constexpr std::string_view SeedIdentity = "KytyShaderSeeds2:PPSA01341\n";
 
 #ifdef _WIN32
 // pathlib's Windows paths: '\' separates too, and paths compare, hash and match patterns case-insensitively.
@@ -1463,7 +1463,7 @@ int Make(const Options& options) {
 		std::fflush(stdout);
 		return 0;
 	} catch (const std::exception& error) {
-		std::fprintf(stderr, "arch_shader_precompile --make-seeds: %s\n", error.what());
+		std::fprintf(stderr, "kyty_shader_precompile --make-seeds: %s\n", error.what());
 		return 1;
 	}
 }

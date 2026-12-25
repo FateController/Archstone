@@ -43,7 +43,7 @@
 #include "performance-switches.h"
 #include "speculation-state.h"
 #include "xpr-capture.h"
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 #include "graphics/host_gpu/renderer/demonsSouls.h"
 #include "vulkan-recording.h"
 #include "weave-parcel.h"
@@ -74,15 +74,15 @@ extern "C" {
 // 0: synchronous frame boundary. 1: the guest may prepare the following frame
 // while the renderer consumes the previous one; guest reads of GPU-written
 // memory are then served by asynchronous readbacks (BufferCache).
-[[gnu::used]] volatile std::atomic_uint32_t arch_local_frame_pipeline_mode {1};
+[[gnu::used]] volatile std::atomic_uint32_t kyty_local_frame_pipeline_mode {1};
 // 1: a full barrier with no recorded work since the previous one is skipped.
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_global_barrier_dedupe {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_global_barrier_dedupe {1};
 // 1: a guest memory write of the command processor made while older upload jobs are pending lands at once and is hidden
 // from the game until they are done (local/write-guard.h); 0: it waits for them. Off by default because each guarded
 // write protects pages of a mapped view and back, and per-page protection churn on the views is behind
 // MEMORY_MANAGEMENT blue screens on small-memory Windows PCs under memory pressure (#5, #50). Not set (2,
-// ARCH_WRITE_GUARD unset): on under ARCH_SPECULATE=4 only, where a commit's writes need it (WriteGuard::Enabled).
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_write_guard_mode {2};
+// KYTY_WRITE_GUARD unset): on under KYTY_SPECULATE=4 only, where a commit's writes need it (WriteGuard::Enabled).
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_write_guard_mode {2};
 }
 
 static thread_local CommandProcessor* g_current_processor = nullptr;
@@ -90,7 +90,7 @@ static thread_local Pm4Execution*     g_current_execution = nullptr;
 static thread_local bool              g_gpu_mutex_owned   = false;
 static thread_local bool              g_gpu_thread        = false;
 static thread_local GuestGpu*         g_gpu_state         = nullptr;
-// ARCH_SPECULATE=4: the WAIT_REG_MEM the GPU thread's last unsatisfied wait suspended at (size 0: none); taken when its
+// KYTY_SPECULATE=4: the WAIT_REG_MEM the GPU thread's last unsatisfied wait suspended at (size 0: none); taken when its
 // submission is requeued (GuestGpu::ThreadRun).
 struct FailedWaitWords {
 	uint64_t serial = 0, address = 0, reference = 0, mask = 0;
@@ -177,7 +177,7 @@ bool GuestGpu::IsStopping() {
 	return m_stopping;
 }
 
-// Every run of a guest command on the GPU thread, whichever path ran it (ARCH_SERVE_IN_WAITS: no command is served
+// Every run of a guest command on the GPU thread, whichever path ran it (KYTY_SERVE_IN_WAITS: no command is served
 // from inside another; the unmap command drains the upload worker over its range before the range goes).
 static thread_local uint32_t t_command_depth = 0;
 struct CommandScope {
@@ -201,7 +201,7 @@ void GuestGpu::SendCommand(Common::UniqueFunction<void>&& command) {
 		command();
 		return;
 	}
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	// A caller may hand its current command buffer to the GPU thread (for example,
 	// fault-driven readback). The receiver can drain only its own recording stream.
 	// Finish recording the caller's commands before publishing that handoff.
@@ -230,7 +230,7 @@ bool GuestGpu::TrySendCommand(Common::UniqueFunction<void>&& command) {
 		command();
 		return true;
 	}
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	LocalVulkanRecording::Drain(); // (as SendCommand)
 #endif
 	{
@@ -285,7 +285,7 @@ static void PrefetchNextDraw(const uint32_t* packet, uint32_t remaining_dw) {
 			continue;
 		}
 		if ((header >> 30u) != 3u) return;
-		const uint32_t len = ARCH_PM4_LEN(header);
+		const uint32_t len = KYTY_PM4_LEN(header);
 		if (len > remaining_dw - at) return;
 		const uint32_t  op = (header >> 8u) & 0xffu;
 		const uint32_t* p  = packet + at;
@@ -314,14 +314,14 @@ static void PrefetchNextDraw(const uint32_t* packet, uint32_t remaining_dw) {
 
 // A game thread's readback fault sends its command here and waits for it, and the GPU thread took commands only before
 // each packet: a request queued ~0.1 ms, 11-15 ms of the game's threads' time a frame at Demon's Souls' stone arch.
-// Run while the GPU thread waits for the upload worker as well, where it spun anyway (ARCH_SERVE_IN_WAITS).
+// Run while the GPU thread waits for the upload worker as well, where it spun anyway (KYTY_SERVE_IN_WAITS).
 uint32_t GuestGpu::ServeInWaits() noexcept {
 	static auto& serve = LiveSwitch::Find("serve_in_waits", [] {
-		const char* value = std::getenv("ARCH_SERVE_IN_WAITS");
-		// (Under ARCH_SPECULATE=4, 7: also after each committed segment and in the chunk waits.)
+		const char* value = std::getenv("KYTY_SERVE_IN_WAITS");
+		// (Under KYTY_SPECULATE=4, 7: also after each committed segment and in the chunk waits.)
 		return value != nullptr ? std::atoll(value) : ModeToggle::Default("serve_in_waits");
 	}());
-	// (Any nonzero value serves in the upload waits, as upstream's 1 did: ARCH_SERVE_IN_WAITS=2 or 4 keeps them.)
+	// (Any nonzero value serves in the upload waits, as upstream's 1 did: KYTY_SERVE_IN_WAITS=2 or 4 keeps them.)
 	const auto value = static_cast<uint32_t>(serve.load(std::memory_order_relaxed));
 	return value != 0 ? value | 1u : 0u;
 }
@@ -396,7 +396,7 @@ void GuestGpu::SendCommandSync(Common::UniqueFunction<void>&& command) {
 		return;
 	}
 	// (NoteFault is called only under a non-zero mode (HandleGpuFault): mode 0 tests the global, no thread-local.)
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 && t_fault_site != nullptr) [[unlikely]]
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 && t_fault_site != nullptr) [[unlikely]]
 		NoteSpecThreadGpuFault(*t_fault_site);
 	// The caller spins a while (~20 us, about the time a guest readback command waits for its turn and runs) before it
 	// sleeps: waking a sleeping caller cost the GPU thread a system call each, ~200 a frame at 1-1 (same process: GPU
@@ -477,7 +477,7 @@ void GuestGpu::SubmitFlipPreparation(uint64_t request_id) {
 void GuestGpu::Done() {
 	GpuMutexLock lock(m_submission_mutex);
 	if (!IsGpuThread()) {
-		if (arch_local_frame_pipeline_mode.load(std::memory_order_relaxed) != 0) {
+		if (kyty_local_frame_pipeline_mode.load(std::memory_order_relaxed) != 0) {
 			// Permit CPU preparation of one following frame. Before publishing
 			// another boundary, the preceding frame must have been consumed on
 			// every PM4 queue. Host commands remain serviceable during this wait.
@@ -541,7 +541,7 @@ const uint32_t* CommandProcessor::SuspendedPacket(const Pm4Execution& execution,
 	const auto& cursor = execution.m_buffer_stack.back();
 	EXIT_IF(cursor.offset_dw >= cursor.commands.size() || cursor.deferred_advance_dw != 0);
 	const auto* packet = cursor.commands.data() + cursor.offset_dw;
-	dwords             = *packet == 0x80000000u ? 1u : ARCH_PM4_LEN(*packet);
+	dwords             = *packet == 0x80000000u ? 1u : KYTY_PM4_LEN(*packet);
 	EXIT_IF(dwords == 0 || dwords > cursor.commands.size() - cursor.offset_dw);
 	return packet;
 }
@@ -551,7 +551,7 @@ bool CommandProcessor::SuspendedPacketFits(const Pm4Execution& execution) {
 	const auto& cursor = execution.m_buffer_stack.back();
 	if (cursor.offset_dw >= cursor.commands.size() || cursor.deferred_advance_dw != 0) return false;
 	const auto header = cursor.commands[cursor.offset_dw];
-	const auto dwords = header == 0x80000000u ? 1u : ARCH_PM4_LEN(header);
+	const auto dwords = header == 0x80000000u ? 1u : KYTY_PM4_LEN(header);
 	return dwords != 0 && dwords <= cursor.commands.size() - cursor.offset_dw;
 }
 
@@ -659,14 +659,14 @@ static bool StatePassRuns(uint32_t opcode, uint32_t header) {
 		case Pm4::IT_COND_EXEC:
 		case Pm4::IT_SET_PREDICATION:
 		case Pm4::IT_EVENT_WRITE: return true; // (an occlusion counter dump counts: TriggerEvent)
-		case Pm4::IT_NOP: return ARCH_PM4_R(header) == Pm4::R_CONTEXT_STATE || ARCH_PM4_R(header) == Pm4::R_DISPATCH_RESET;
+		case Pm4::IT_NOP: return KYTY_PM4_R(header) == Pm4::R_CONTEXT_STATE || KYTY_PM4_R(header) == Pm4::R_DISPATCH_RESET;
 		default: return false;
 	}
 }
 
 // A SET_PREDICATION's op (CpOpSetPredication's two layouts): nonzero reads the predicate from memory.
 static bool StatePassPredicationReads(const uint32_t* packet) {
-	const auto         payload_dw = ARCH_PM4_LEN(packet[0]) - 1u;
+	const auto         payload_dw = KYTY_PM4_LEN(packet[0]) - 1u;
 	constexpr uint32_t mask       = 0x00071100u;
 	if (payload_dw < 2) return true;
 	const bool     packed = payload_dw >= 3 && (packet[1] & ~mask) == 0 && packet[3] <= 0x0000ffffu;
@@ -675,12 +675,12 @@ static bool StatePassPredicationReads(const uint32_t* packet) {
 }
 
 bool CommandProcessor::SameState(const CommandProcessorState& other) const {
-	// ARCH_SPEC_START_INSTANCE_FREE (live spec_start_instance_free, on by default under ARCH_SPECULATE=4): not the
+	// KYTY_SPEC_START_INSTANCE_FREE (live spec_start_instance_free, on by default under KYTY_SPECULATE=4): not the
 	// start-instance user SGPR (HW::Shader::
 	// SameButStartInstance): a draw's hole sets it where the state pass, which passes draws over, does not, and a chunk's
 	// commit then stopped at "ahead: another start state" (~0.3 ms a frame of in-order translation with spec_predict_dcc).
 	static auto& start_instance_free = LiveSwitch::Find("spec_start_instance_free", [] {
-		const char* value = std::getenv("ARCH_SPEC_START_INSTANCE_FREE");
+		const char* value = std::getenv("KYTY_SPEC_START_INSTANCE_FREE");
 		return value != nullptr ? std::atoll(value) : ModeToggle::Default("spec_start_instance_free");
 	}());
 	const bool same_sh = start_instance_free.load(std::memory_order_relaxed) != 0 ? m_sh_ctx.SameButStartInstance(other.m_sh_ctx)
@@ -813,7 +813,7 @@ void CommandProcessor::DumpConstRam(uint32_t* dst, uint32_t offset, uint32_t dw_
 	if (Scout::Running()) Scout::NoteHostWrite(reinterpret_cast<uint64_t>(dst), uint64_t {dw_num} * 4);
 }
 
-// ARCH_WRITE_GUARD (local/write-guard.h): an execution's command buffers over a guarded page read through the backing
+// KYTY_WRITE_GUARD (local/write-guard.h): an execution's command buffers over a guarded page read through the backing
 // view, the same bytes (GNM allocates labels in its command buffers). ProcessPm4 takes each packet from its buffer's
 // span anew, so the switch takes effect between packets.
 static void RebaseGuardedCommands(Pm4Execution* execution) {
@@ -827,12 +827,12 @@ static void RebaseGuardedCommands(Pm4Execution* execution) {
 	});
 }
 
-// (ARCH_WRITE_GUARD.) The upload worker, behind the jobs pending at the write: the page's guard lifted.
+// (KYTY_WRITE_GUARD.) The upload worker, behind the jobs pending at the write: the page's guard lifted.
 static void LiftGuardCall(void* /*context*/, uint64_t page, uint64_t token) {
 	WriteGuard::Lift(page, token);
 }
 
-// (ARCH_WRITE_GUARD.) Today's write-fault path for the page of `address`, on this thread, the guest's value unchanged:
+// (KYTY_WRITE_GUARD.) Today's write-fault path for the page of `address`, on this thread, the guest's value unchanged:
 // a locked add of 0 (an idempotent atomic RMW is compiled to a fenced load, which does not fault on a write-protected
 // page).
 static void TouchForWrite(uint64_t address) {
@@ -840,10 +840,10 @@ static void TouchForWrite(uint64_t address) {
 	asm volatile("lock addl $0, %0" : "+m"(*word) : : "memory");
 }
 
-// ARCH_WRITE_GUARD (local/write-guard.h): the write made at once and hidden from the game until the upload jobs pending
+// KYTY_WRITE_GUARD (local/write-guard.h): the write made at once and hidden from the game until the upload jobs pending
 // now are done. False: the caller drains them and writes, as without it (no older job is pending, so there is nothing
 // to hide the write behind; or the form does not apply).
-// A guarded write's bytes through the backing view. Under ARCH_SPECULATE=4 only (spec_label_cpu_backing): where no
+// A guarded write's bytes through the backing view. Under KYTY_SPECULATE=4 only (spec_label_cpu_backing): where no
 // page of the range is GPU-modified, as the CPU-owned writer (TryWriteCpuBacking: its own mutex and fence) instead of
 // as a data
 // writer (TryWriteBacking: the data mutex it shares with the readbacks' write-backs, which the guarded labels waited
@@ -853,7 +853,7 @@ static void TouchForWrite(uint64_t address) {
 // writer now or until it marks it. (The test creates no region manager: Iterate<false>.) False as before: the caller
 // drains and writes through the guest mapping.
 static bool WriteGuardedBacking(uint64_t address, const void* data, uint64_t size) {
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 &&
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 &&
 	    g_gpu_buffers != nullptr &&
 	    !g_gpu_buffers->IsRegionGpuModified(address, size) && Libs::LibKernel::Memory::TryWriteCpuBacking(address, data, size))
 		return true;
@@ -862,10 +862,10 @@ static bool WriteGuardedBacking(uint64_t address, const void* data, uint64_t siz
 
 static bool GuardedWrite(void* dst, const void* src, uint32_t size) {
 	// (Not under a speculation's translation, whose writes are journaled, nor in mode 4, whose threads read the
-	// processor's writes: ARCH_SPECULATE=0, the default, only.)
+	// processor's writes: KYTY_SPECULATE=0, the default, only.)
 	if (!WriteGuard::Enabled() || size == 0 || !AsyncUpload::g_used.load(std::memory_order_relaxed) ||
 	    !GuestGpu::IsGpuThread() ||
-	    (arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 && !WriteGuard::InSpeculation()))
+	    (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 && !WriteGuard::InSpeculation()))
 		return false;
 	auto&          worker  = AsyncUpload::Get();
 	const uint64_t address = reinterpret_cast<uint64_t>(dst);
@@ -881,7 +881,7 @@ static bool GuardedWrite(void* dst, const void* src, uint32_t size) {
 	AsyncUpload::DrainRange(address, size);
 	if (worker.Pushed() <= worker.Done()) return false;
 	const uint64_t first = address & ~(WriteGuard::Page - 1), end = address + size;
-	// ARCH_WRITE_GUARD_FAST (local/write-guard.h): the lookups below without g_lock when the filter says no page of the
+	// KYTY_WRITE_GUARD_FAST (local/write-guard.h): the lookups below without g_lock when the filter says no page of the
 	// write is guarded, else under one shared take; the same answers: only this thread arms, so a page not guarded at
 	// the probe stays so until the arm below (a lift meanwhile is the race the separate takes had too). Up to 64 pages.
 	constexpr uint64_t FastPages = 64;
@@ -933,7 +933,7 @@ static bool GuardedWrite(void* dst, const void* src, uint32_t size) {
 			if (!guarded) TouchForWrite(at);
 		}
 	}
-	// (ARCH_WRITE_GUARD_FAST: each page's backing view for this thread's own table, WriteGuard::OwnBacking: its entry's
+	// (KYTY_WRITE_GUARD_FAST: each page's backing view for this thread's own table, WriteGuard::OwnBacking: its entry's
 	// while it holds, else looked up here, outside g_lock, which the address space's lock must not be taken under. No
 	// unmap runs meanwhile: its Drop runs on this thread, GpuResourceManager::UnmapMemory.)
 	std::array<const uint8_t*, FastPages> backings {};
@@ -949,7 +949,7 @@ static bool GuardedWrite(void* dst, const void* src, uint32_t size) {
 	uint64_t token = 0;
 	bool     armed = true;
 	{
-		auto lock = WriteGuard::TakeArm(first, end); // (ARCH_GUARD_SPIN, ARCH_GUARD_HONOUR_UNLOCKED)
+		auto lock = WriteGuard::TakeArm(first, end); // (KYTY_GUARD_SPIN, KYTY_GUARD_HONOUR_UNLOCKED)
 		token = WriteGuard::NextToken();
 		for (uint64_t page = first, i = 0; page < end; page += WriteGuard::Page, ++i) {
 			const bool ok = WriteGuard::Arm(page, token);
@@ -967,14 +967,14 @@ static bool GuardedWrite(void* dst, const void* src, uint32_t size) {
 	return true;
 }
 
-// after_guard_batch (under ARCH_SPECULATE=4): a commit's labels on one 4 KiB guard page, in their order:
+// after_guard_batch (under KYTY_SPECULATE=4): a commit's labels on one 4 KiB guard page, in their order:
 // GuardedWrite's steps once for the page (the drain over the run's span, the guard lookups, one TouchForWrite, one Arm, one
 // lift job, one rebase), then each label's bytes through the backing view. Returns how many were written, in order (0:
 // none; the caller writes the rest as before).
 size_t CommitGuardedWriteRun(const uint64_t* addresses, const uint64_t* values, const uint32_t* sizes, size_t count) {
 	if (count == 0 || !WriteGuard::Enabled() || !AsyncUpload::g_used.load(std::memory_order_relaxed) ||
 	    !GuestGpu::IsGpuThread() ||
-	    (arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 && !WriteGuard::InSpeculation()))
+	    (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 && !WriteGuard::InSpeculation()))
 		return 0;
 	auto&    worker = AsyncUpload::Get();
 	uint64_t low = UINT64_MAX, high = 0;
@@ -1004,7 +1004,7 @@ size_t CommitGuardedWriteRun(const uint64_t* addresses, const uint64_t* values, 
 	uint64_t token = 0;
 	bool     armed = false;
 	{
-		auto lock = WriteGuard::TakeArm(page, page + WriteGuard::Page); // (ARCH_GUARD_SPIN, ARCH_GUARD_HONOUR_UNLOCKED)
+		auto lock = WriteGuard::TakeArm(page, page + WriteGuard::Page); // (KYTY_GUARD_SPIN, KYTY_GUARD_HONOUR_UNLOCKED)
 		token = WriteGuard::NextToken();
 		armed = WriteGuard::Arm(page, token);
 	}
@@ -1020,7 +1020,7 @@ size_t CommitGuardedWriteRun(const uint64_t* addresses, const uint64_t* values, 
 	return written;
 }
 
-// ARCH_WRITE_GUARD_SPEC: a commit's guest memory write (Speculation::After) guarded as the normal path's are; false: the
+// KYTY_WRITE_GUARD_SPEC: a commit's guest memory write (Speculation::After) guarded as the normal path's are; false: the
 // caller drains and writes, as before.
 bool CommitGuardedWrite(void* dst, const void* src, uint32_t size) {
 	if (!GuardedWrite(dst, src, size)) return false;
@@ -1039,7 +1039,7 @@ bool CommitGuardedCopyWrite(void* dst, const void* src, uint32_t size) {
 }
 
 // A guest memory write of the command processor: a label, or data the game or later work reads. The buffer copies
-// recorded before it are made first (ARCH_ASYNC_UPLOAD): the game takes a label as the GPU being done and may rewrite
+// recorded before it are made first (KYTY_ASYNC_UPLOAD): the game takes a label as the GPU being done and may rewrite
 // the buffers those copies read at once, and a copy made after that took the new bytes for the earlier draws (issue
 // #196: lit ground and water flickered white; the frame boundary's wait, 5c6f80fa, came after the labels). A
 // speculative translation's writes are made when it is committed (speculation-state.h), in order with its other
@@ -1071,7 +1071,7 @@ static void WriteGuestMemory(void* dst, const void* src, uint32_t size) {
 				parts.Find(reinterpret_cast<uint64_t>(dst), src, size);
 			else
 				parts.address = reinterpret_cast<uint64_t>(dst), parts.size = size;
-			// (ARCH_SPEC_LABEL_KNOWN_WRITER: into watched pages through the backing view, the watch kept,
+			// (KYTY_SPEC_LABEL_KNOWN_WRITER: into watched pages through the backing view, the watch kept,
 			// BufferCache::WriteGuestKnownWriter; else, and with it off, through the guest's view.)
 			if (g_gpu_buffers == nullptr ||
 			    !g_gpu_buffers->WriteGuestKnownWriter(reinterpret_cast<uint64_t>(dst), src, size, /*source_in_guest=*/true))
@@ -1080,7 +1080,7 @@ static void WriteGuestMemory(void* dst, const void* src, uint32_t size) {
 			if (Scout::Running()) Scout::NoteWrite(dst, size); // (as upstream: the unguarded write)
 		}
 		// (The labels a speculation's waits check: none without speculation.)
-		if (arch_local_speculate_mode.load(std::memory_order_relaxed) != 0)
+		if (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0)
 			for (uint32_t offset = 0; offset < size; offset += 4) Spec::NoteLabel(reinterpret_cast<uint64_t>(dst) + offset);
 		return;
 	}
@@ -1100,7 +1100,7 @@ static T ReadGuestMemory(const T* address) {
 		return Spec::Refuse("GPU-written guest memory"), T {};
 	auto* spec = Spec::Current();
 	if (spec == nullptr) {
-		// (ARCH_WRITE_GUARD: a page a pending guest write guards read through the backing view, the bytes this thread
+		// (KYTY_WRITE_GUARD: a page a pending guest write guards read through the backing view, the bytes this thread
 		// wrote: WAIT_REG_MEM's label, local/write-guard.h.)
 		if (const auto* backing = WriteGuard::GuardedBacking(reinterpret_cast<uint64_t>(address), sizeof(T))) {
 			T value;
@@ -1188,13 +1188,13 @@ void CommandProcessor::WaitRegMem(uint32_t func, const T* addr, T ref, T mask, u
 		LiveTrace::Event(LiveTrace::FrontSuspend, reinterpret_cast<uint64_t>(addr),
 		                 (static_cast<uint64_t>(value) << 32u) | static_cast<uint32_t>(ref));
 		SuspendPm4();
-		// (ARCH_SPECULATE=4: kept for the queue selection's re-test, GuestGpu::RetestBlockedFronts.)
-		if (arch_local_speculate_mode.load(std::memory_order_relaxed) == 4) [[unlikely]]
+		// (KYTY_SPECULATE=4: kept for the queue selection's re-test, GuestGpu::RetestBlockedFronts.)
+		if (kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4) [[unlikely]]
 			g_failed_wait = {0, reinterpret_cast<uint64_t>(addr), static_cast<uint64_t>(ref), static_cast<uint64_t>(mask), func,
 			                 static_cast<uint32_t>(sizeof(T))};
 	} else if (Spec::Current() == nullptr) { // (a speculation's commit publishes them)
 		BdaDirtyRegions::Publish();
-		// ARCH_SCOUT=2: a wait the scout passes, on a word another writer changed (Scout::CheckWait).
+		// KYTY_SCOUT=2: a wait the scout passes, on a word another writer changed (Scout::CheckWait).
 		if (Scout::Mode() == 2 && !IsAsyncComputeQueue() && Scout::Running()) Scout::CheckWait(addr, sizeof(T));
 	}
 }
@@ -1326,10 +1326,10 @@ void GuestGpu::Enqueue(Submission submission) {
 		submission.scout_sequence = ++m_scout_sequence;
 		Scout::Feed(submission.scout_sequence, submission.commands, !submission.constant_commands.empty(),
 		            submission.reset_processor || m_scout_reset);
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
-		// (The weave's reader is fed as the scout is, with the reset a flip preparation carries, while ARCH_SPECULATE
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
+		// (The weave's reader is fed as the scout is, with the reset a flip preparation carries, while KYTY_SPECULATE
 		// is 0: weave-reader.inc.)
-		if (Weave::Enabled() && arch_local_speculate_mode.load(std::memory_order_relaxed) == 0) [[unlikely]]
+		if (Weave::Enabled() && kyty_local_speculate_mode.load(std::memory_order_relaxed) == 0) [[unlikely]]
 			CommandProcessor::WeaveFeed(submission.scout_sequence, submission.commands,
 			                            !submission.constant_commands.empty(),
 			                            submission.reset_processor || m_scout_reset);
@@ -1339,7 +1339,7 @@ void GuestGpu::Enqueue(Submission submission) {
 		m_scout_reset = true;
 	}
 	submission.serial      = ++m_serials[submission.queue_id];
-	// (ARCH_SPECULATE=4: the graphics queue's, translated ahead from now on.)
+	// (KYTY_SPECULATE=4: the graphics queue's, translated ahead from now on.)
 	if (auto* ahead = m_ahead.load(std::memory_order_acquire); ahead != nullptr && submission.queue_id == 0)
 		ahead->Push({submission.serial, submission.commands, submission.reset_processor,
 		             submission.type == SubmissionType::FlipPreparation || submission.type == SubmissionType::FrameBoundary
@@ -1347,7 +1347,7 @@ void GuestGpu::Enqueue(Submission submission) {
 		             : submission.type == SubmissionType::Graphics && submission.constant_commands.empty()
 		                 ? Speculation::Job::Kind::Graphics
 		                 : Speculation::Job::Kind::Other});
-	// (ARCH_SPECULATE_ASYNC: that queue's command buffers, passed and translated as the graphics queue's are.)
+	// (KYTY_SPECULATE_ASYNC: that queue's command buffers, passed and translated as the graphics queue's are.)
 	if (auto* ahead = m_ahead_async.load(std::memory_order_acquire);
 	    ahead != nullptr && submission.queue_id == m_async_queue && submission.queue_id != 0)
 		ahead->Push({submission.serial, submission.commands, submission.reset_processor,
@@ -1368,7 +1368,7 @@ void GuestGpu::WaitForIdle() {
 	}
 }
 
-// ARCH_SPECULATE=4: a blocked front's stored wait re-tested where the selector and ReadyFrontElsewhere trusted
+// KYTY_SPECULATE=4: a blocked front's stored wait re-tested where the selector and ReadyFrontElsewhere trusted
 // `blocked` (cleared otherwise only when a submission completes or after the selector's idle wait). The word is read as
 // the GPU thread's WAIT_REG_MEM reads it (no speculation): through the backing view on a page a pending guarded write
 // guards, else the guest's word. Where that read would fault into the fault handler (a read-watched page: its read-back,
@@ -1483,7 +1483,7 @@ bool GuestGpu::CanProcessSubmission(const Submission& submission) const {
 void GuestGpu::ThreadRun(void* data) {
 	auto* gpu = static_cast<GuestGpu*>(data);
 	EXIT_IF(gpu == nullptr);
-	ARCH_PROFILER_THREAD("Thread_Gpu");
+	KYTY_PROFILER_THREAD("Thread_Gpu");
 	g_gpu_thread = true;
 	g_gpu_state  = gpu;
 	g_gpu_buffers = &gpu->m_renderer.GetBufferCache();
@@ -1494,20 +1494,20 @@ void GuestGpu::ThreadRun(void* data) {
 	InitializePerformanceSwitches();
 #if defined(__linux__)
 	static const auto check_write_guard_uffd = [] { // (static: apply_mode calls it too)
-	// ARCH_WRITE_GUARD with the userfaultfd write watch (ARCH_UFFD_WP=1, the Steam Deck build's and the weave's default
+	// KYTY_WRITE_GUARD with the userfaultfd write watch (KYTY_UFFD_WP=1, the Steam Deck build's and the weave's default
 	// unless 0; sysLinuxVirtual.cpp WriteWatchInit): the GPU thread faulted forever on a WAIT_REG_MEM label read before
 	// the menu (issue #289: a view page's protection unrecorded, see sysLinuxVirtual.cpp). The guard stays off with it
-	// unless ARCH_WRITE_GUARD_UFFD=1. (The watch as start-up made it: a live `mode 4` after a start with the weave.)
+	// unless KYTY_WRITE_GUARD_UFFD=1. (The watch as start-up made it: a live `mode 4` after a start with the weave.)
 	if (WriteGuard::Enabled()) {
 		const bool watch = Common::VirtualMemory::WriteWatchByUffd();
-		// ARCH_WRITE_GUARD_UFFD=1 (default 0): the cause fixed (the views' protection recorded, sysLinuxVirtual.cpp), the
+		// KYTY_WRITE_GUARD_UFFD=1 (default 0): the cause fixed (the views' protection recorded, sysLinuxVirtual.cpp), the
 		// guard kept.
-		const char* fixed = std::getenv("ARCH_WRITE_GUARD_UFFD");
+		const char* fixed = std::getenv("KYTY_WRITE_GUARD_UFFD");
 		if (watch && fixed != nullptr && fixed[0] == '1') {
-			std::printf("Write guard: on with the userfaultfd write watch (ARCH_WRITE_GUARD_UFFD=1, issue #289)\n");
+			std::printf("Write guard: on with the userfaultfd write watch (KYTY_WRITE_GUARD_UFFD=1, issue #289)\n");
 		} else if (watch) {
-			arch_local_write_guard_mode.store(0, std::memory_order_relaxed);
-			std::printf("Write guard: off with the userfaultfd write watch (ARCH_UFFD_WP, issue #289)\n");
+			kyty_local_write_guard_mode.store(0, std::memory_order_relaxed);
+			std::printf("Write guard: off with the userfaultfd write watch (KYTY_UFFD_WP, issue #289)\n");
 		}
 	}
 	};
@@ -1521,24 +1521,24 @@ void GuestGpu::ThreadRun(void* data) {
 	};
 	// (Mode 4's machinery: at the start, and again on a live `mode 4` (mode-toggle.h, below).)
 	const auto start_speculation = [gpu] {
-		// ARCH_SPEC_PASS_THREAD (unset: on, mode 4 only as all of this; 0 off): the state pass on its own thread
+		// KYTY_SPEC_PASS_THREAD (unset: on, mode 4 only as all of this; 0 off): the state pass on its own thread
 		// (Speculation::AheadRun), its packet slot after the workers'.
-		const char* pass_env    = std::getenv("ARCH_SPEC_PASS_THREAD");
+		const char* pass_env    = std::getenv("KYTY_SPEC_PASS_THREAD");
 		const bool  pass_thread = (pass_env == nullptr || std::atoi(pass_env) > 0) &&
-		                          arch_local_speculate_threads.load(std::memory_order_relaxed) + 1 < Spec::MaxPacketSlots;
+		                          kyty_local_speculate_threads.load(std::memory_order_relaxed) + 1 < Spec::MaxPacketSlots;
 		static_assert(AsyncUpload::SpecPacketSlots == Spec::MaxPacketSlots); // (the upload pipe's count repeats this test)
 		AsyncUpload::g_spec_pass_made.store(pass_thread ? 1 : 0, std::memory_order_relaxed);
 		gpu->m_speculation = std::make_unique<Speculation>(gpu->m_renderer, 0, 0, 0, pass_thread);
 		gpu->m_ahead.store(gpu->m_speculation.get(), std::memory_order_release);
 		// (The async queue's threads take the packet slots after the graphics queue's: none left, no async speculation.)
-		// ARCH_SPECULATE_ASYNC unset: the compute queue 49 (Demon's Souls' async compute; a queue a game does not use
-		// costs nothing) with 2 threads unless ARCH_SPECULATE_ASYNC_THREADS says otherwise; 0 none.
-		const char* async_value = std::getenv("ARCH_SPECULATE_ASYNC");
+		// KYTY_SPECULATE_ASYNC unset: the compute queue 49 (Demon's Souls' async compute; a queue a game does not use
+		// costs nothing) with 2 threads unless KYTY_SPECULATE_ASYNC_THREADS says otherwise; 0 none.
+		const char* async_value = std::getenv("KYTY_SPECULATE_ASYNC");
 		const int   async       = async_value != nullptr ? std::atoi(async_value) : 49;
 		if (async > 0 && static_cast<uint32_t>(async) < QueueCount &&
 		    gpu->m_speculation->TranslatorCount() < Spec::MaxPacketSlots) {
 			const auto  queue   = static_cast<uint32_t>(async);
-			const char* threads = std::getenv("ARCH_SPECULATE_ASYNC_THREADS");
+			const char* threads = std::getenv("KYTY_SPECULATE_ASYNC_THREADS");
 			const auto  base    = gpu->m_speculation->TranslatorCount(); // (its translators, the workers and the pass thread)
 			gpu->m_speculation_async = std::make_unique<Speculation>(
 			    gpu->m_renderer, static_cast<int>(ComputeQueueBase + queue - 1), base,
@@ -1548,12 +1548,12 @@ void GuestGpu::ThreadRun(void* data) {
 			gpu->m_ahead_async.store(gpu->m_speculation_async.get(), std::memory_order_release);
 		}
 	};
-	// (A ARCH_SPECULATE=4 boot: the mode table's values set before the first packet, as a live `mode 4` sets them; the
+	// (A KYTY_SPECULATE=4 boot: the mode table's values set before the first packet, as a live `mode 4` sets them; the
 	// switches whose Find keeps main's default, the four levers, take mode 4's here.)
-	// (ARCH_SPEC_TEXCACHE_SHARED: the texture cache lock's shared mode, after the switches above, before the speculation
+	// (KYTY_SPEC_TEXCACHE_SHARED: the texture cache lock's shared mode, after the switches above, before the speculation
 	// threads that take it shared exist.)
-	gpu->m_renderer.GetTextureCache().ApplySharedMode(arch_local_speculate_mode.load(std::memory_order_relaxed) == 4);
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
+	gpu->m_renderer.GetTextureCache().ApplySharedMode(kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4);
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
 		ModeToggle::ApplyTable(4);
 		start_speculation();
 	}
@@ -1563,7 +1563,7 @@ void GuestGpu::ThreadRun(void* data) {
 	const auto apply_mode = [gpu, &start_speculation] {
 		const int want = ModeToggle::g_request.load(std::memory_order_acquire);
 		if (want < 0) return;
-		// (ARCH_SPEC_TEXCACHE_SHARED: the texture cache lock's shared mode for mode 4, before m_queue_mutex (its take
+		// (KYTY_SPEC_TEXCACHE_SHARED: the texture cache lock's shared mode for mode 4, before m_queue_mutex (its take
 		// waits for the lock's exclusive holder: no new lock order) and before start_speculation makes the threads that
 		// take it shared. Turned on even if the switch to mode 4 below waits for a later call: until then mode 0's takes
 		// only find no readers to drain.)
@@ -1576,7 +1576,7 @@ void GuestGpu::ThreadRun(void* data) {
 			};
 			if (started(0) || (gpu->m_speculation_async && started(gpu->m_async_queue))) return;
 			ModeToggle::g_request.store(-1, std::memory_order_release);
-			if (static_cast<int>(arch_local_speculate_mode.load(std::memory_order_relaxed)) == want) return;
+			if (static_cast<int>(kyty_local_speculate_mode.load(std::memory_order_relaxed)) == want) return;
 			ModeToggle::ApplyTable(want);
 			if (want == 0) {
 				gpu->m_ahead.store(nullptr, std::memory_order_release);
@@ -1584,7 +1584,7 @@ void GuestGpu::ThreadRun(void* data) {
 				old       = std::move(gpu->m_speculation);
 				old_async = std::move(gpu->m_speculation_async);
 			} else {
-				arch_local_speculate_mode.store(4, std::memory_order_relaxed);
+				kyty_local_speculate_mode.store(4, std::memory_order_relaxed);
 #if defined(__linux__)
 				check_write_guard_uffd(); // (the guard turns on with mode 4: #289's check, as at boot)
 #endif
@@ -1615,27 +1615,27 @@ void GuestGpu::ThreadRun(void* data) {
 		// the GPU thread between submissions.)
 		if (want == 0) {
 			RenderExecutor::SettleDrain(true); // (the commits' catalog parts still waiting, under mode 4's catalog writes)
-			arch_local_speculate_mode.store(0, std::memory_order_relaxed);
-			Speculation::GpuThreadAffinityAtFlip(); // (ARCH_SPEC_GPU_AFFINITY: the GPU thread's mask given back, if changed)
+			kyty_local_speculate_mode.store(0, std::memory_order_relaxed);
+			Speculation::GpuThreadAffinityAtFlip(); // (KYTY_SPEC_GPU_AFFINITY: the GPU thread's mask given back, if changed)
 		}
-		std::printf("Mode: ARCH_SPECULATE=%d (live)\n", want);
+		std::printf("Mode: KYTY_SPECULATE=%d (live)\n", want);
 		std::fflush(stdout);
 		Loader::DemonsSoulsWarp::ShowNotice(want == 4 ? "Mode 4 (speculation on)" : "Mode 0 (speculation off)", 3);
 	};
 	LiveControl::Start();
 	XprCapture::Initialize();
-	// ARCH_SCOUT: not while a capture sees every draw on the normal path.
+	// KYTY_SCOUT: not while a capture sees every draw on the normal path.
 	if (!XprCapture::Enabled()) Scout::Start(gpu->m_renderer.GetGpuResources());
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	LocalVulkanRecording::ProducerScope recording;
 #endif
 
 	for (;;) {
 		if (ModeToggle::g_request.load(std::memory_order_relaxed) >= 0) apply_mode();
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
-		// ARCH_WEAVE: paused once a live change has set ARCH_SPECULATE to 4, before another packet or guest command
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
+		// KYTY_WEAVE: paused once a live change has set KYTY_SPECULATE to 4, before another packet or guest command
 		// runs (weave-order.inc).
-		if (Weave::Active() && arch_local_speculate_mode.load(std::memory_order_relaxed) != 0) [[unlikely]]
+		if (Weave::Active() && kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0) [[unlikely]]
 			gpu->m_gfx_cp->WeaveModeChanged();
 #endif
 		PageManager::FlushDeferredProtection(); // (before a guest command, an idle wait, another queue's turn)
@@ -1686,12 +1686,12 @@ void GuestGpu::ThreadRun(void* data) {
 				EXIT_IF(gpu->m_pending_commands.fetch_sub(1, std::memory_order_acq_rel) == 0);
 				gpu->m_processing = true;
 			} else {
-				// (ARCH_SPECULATE=4: a front blocked at a wait that passes now is runnable; the mutex was released for the
+				// (KYTY_SPECULATE=4: a front blocked at a wait that passes now is runnable; the mutex was released for the
 				// reads, so what came meanwhile is looked at again: a pass, or a command whose Signal found no waiter then.)
 				if (gpu->m_failed_waits_n != 0) [[unlikely]]
 					if (gpu->RetestBlockedFronts() != 0 || !gpu->m_commands.empty()) continue;
 				int selected_queue = -1;
-				// (ARCH_SPECULATE=4: a front requeued by a yield is passed over in the first look, taken in the second when
+				// (KYTY_SPECULATE=4: a front requeued by a yield is passed over in the first look, taken in the second when
 				// no other front is runnable. With none marked, one look.)
 				for (int look = gpu->m_yields != 0 ? 0 : 1; look < 2 && selected_queue < 0; ++look)
 					for (uint32_t offset = 0; offset < QueueCount; offset++) {
@@ -1703,6 +1703,31 @@ void GuestGpu::ThreadRun(void* data) {
 							break;
 						}
 					}
+				// [gel] (Claude, 23/12) files toutes bloquees depuis 5 s : dire sur quoi, une fois.
+				static std::chrono::steady_clock::time_point gel_debut {};
+				static int                                   gel_dits = 0;
+				if (selected_queue >= 0) gel_debut = {};
+				else if (gel_debut == std::chrono::steady_clock::time_point {}) gel_debut = std::chrono::steady_clock::now();
+				else if (gel_dits < 3 && std::chrono::steady_clock::now() - gel_debut > std::chrono::seconds(5)) {
+					++gel_dits;
+					gel_debut = {};
+					for (uint32_t id = 0; id < QueueCount; ++id) {
+						if (gpu->m_queues[id].empty()) continue;
+						const auto& f = gpu->m_queues[id].front();
+						const auto& w = gpu->m_failed_waits[id];
+						std::fprintf(stderr, "[gel] file %u : %zu travaux, type %d, no %llu, commence %d, fini %d/%d, image %llu, attente @%llx sur %u octets\n", id, gpu->m_queues[id].size(),
+						             static_cast<int>(f.type), static_cast<unsigned long long>(f.serial), f.started, f.command_complete, f.constant_complete,
+						             static_cast<unsigned long long>(f.flip_request_id), static_cast<unsigned long long>(w.address), static_cast<unsigned>(w.size));
+						for (const auto* e: {&f.command_execution, &f.constant_execution}) {
+							const auto mots = e->Prochains();
+							if (mots.empty()) continue;
+							std::fprintf(stderr, "[gel]   commande en cours :");
+							for (const uint32_t m: mots) std::fprintf(stderr, " %08x", m);
+							std::fprintf(stderr, "\n");
+						}
+					}
+					std::fflush(stderr);
+				}
 				if (selected_queue < 0) {
 					if (gpu->m_renderer.GetCommandScheduler().FlushPending()) {
 						gpu->m_queue_mutex.Unlock();
@@ -1743,7 +1768,7 @@ void GuestGpu::ThreadRun(void* data) {
 			}
 		}
 		if (should_stop) {
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 			if (Weave::Enabled()) Weave::StopAll(); // (before the scout: its threads read the scout's write clock)
 #endif
 			Scout::Stop();
@@ -1783,14 +1808,14 @@ void GuestGpu::ThreadRun(void* data) {
 
 		Common::LockGuard lock(gpu->m_queue_mutex);
 		LiveCounters::Add(LiveCounters::Submissions);
-		// (ARCH_SPECULATE=4: a yield's mark lasts until the next submission returns.)
+		// (KYTY_SPECULATE=4: a yield's mark lasts until the next submission returns.)
 		if (gpu->m_yields != 0) [[unlikely]]
 			for (auto& queue: gpu->m_queues)
 				if (!queue.empty() && queue.front().yielded) {
 					queue.front().yielded = false;
 					--gpu->m_yields;
 				}
-		// (ARCH_SPECULATE=4: the wait this run suspended at, taken; a compute submission requeued blocked keeps it for
+		// (KYTY_SPECULATE=4: the wait this run suspended at, taken; a compute submission requeued blocked keeps it for
 		// the re-test, any other run none.)
 		if (g_failed_wait.size != 0) [[unlikely]] {
 			const auto wait   = std::exchange(g_failed_wait, {});
@@ -1803,7 +1828,7 @@ void GuestGpu::ThreadRun(void* data) {
 		}
 		if (!complete) {
 			LiveCounters::Add(LiveCounters::SubmissionRequeues);
-			// (ARCH_SPECULATE=4: requeued by a yield, not blocked.)
+			// (KYTY_SPECULATE=4: requeued by a yield, not blocked.)
 			if (submission.yielded) [[unlikely]]
 				++gpu->m_yields;
 			else
@@ -1828,7 +1853,7 @@ bool GuestGpu::Process(Submission& submission) {
 	BdaDirtyRegions::Publish();
 	if (submission.type == SubmissionType::FrameBoundary) {
 		EXIT_IF(submission.started || submission.queue_id != 0);
-		// The frame's upload copies taken first (ARCH_ASYNC_UPLOAD: the upload worker reads guest memory after the
+		// The frame's upload copies taken first (KYTY_ASYNC_UPLOAD: the upload worker reads guest memory after the
 		// render thread recorded them): past the boundary the game writes what that frame's work read (the next frame
 		// but one, double buffered), and a copy still pending took those bytes - lit ground and water flickered white
 		// for a frame on a fast PC with the game's async compute (issue #196). Without deferred submits each submission
@@ -1851,8 +1876,8 @@ bool GuestGpu::Process(Submission& submission) {
 	if (first_slice) {
 		submission.started = true;
 		if (submission.type == SubmissionType::Graphics && Scout::Running()) Scout::BeginSubmission(submission.scout_sequence);
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
-		// (The weave: queue 0's graphics submissions woven, its others not; paused while ARCH_SPECULATE=4,
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
+		// (The weave: queue 0's graphics submissions woven, its others not; paused while KYTY_SPECULATE=4,
 		// weave-order.inc.)
 		if (Weave::Enabled() && submission.queue_id == 0) [[unlikely]]
 			cp.WeaveSubmission(submission.type == SubmissionType::Graphics ? submission.scout_sequence : 0);
@@ -1864,7 +1889,7 @@ bool GuestGpu::Process(Submission& submission) {
 
 	// The graphics queue's command buffers, speculation on: speculatively first (speculation.h).
 	const bool speculate = submission.type == SubmissionType::Graphics && submission.queue_id == 0 &&
-	                       arch_local_speculate_mode.load(std::memory_order_relaxed) != 0;
+	                       kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0;
 	if (speculate && !m_speculation) m_speculation = std::make_unique<Speculation>(m_renderer);
 	// (What the translation does a speculation not committed yet must see.)
 	struct EffectsScope {
@@ -1876,7 +1901,7 @@ bool GuestGpu::Process(Submission& submission) {
 			Spec::t_effects       = nullptr;
 			Spec::t_effects_async = nullptr;
 		}
-		ARCH_CLASS_NO_COPY(EffectsScope);
+		KYTY_CLASS_NO_COPY(EffectsScope);
 	} effects_scope {m_speculation.get(), m_speculation_async.get()};
 
 	cp.BufferInit();
@@ -1893,10 +1918,10 @@ bool GuestGpu::Process(Submission& submission) {
 					if (speculation != nullptr) speculation->NoteQueueTime(Speculation::NowNs() - start);
 				}
 			} queue_time {speculate ? m_speculation.get() : nullptr};
-			// ARCH_SPECULATE=4: chunk by chunk, each committed as the speculation's threads translated it, or translated
+			// KYTY_SPECULATE=4: chunk by chunk, each committed as the speculation's threads translated it, or translated
 			// the normal way up to where the next begins (Speculation::CommitReady).
 			if (speculate && submission.constant_commands.empty() &&
-			    arch_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
+			    kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
 				const Speculation::Job job {submission.serial, submission.commands};
 				for (;;) {
 					if (!submission.spec_normal) {
@@ -1923,7 +1948,7 @@ bool GuestGpu::Process(Submission& submission) {
 						submission.spec_normal = true;
 					}
 					cp.SetStopAt(submission.spec_end ? &*submission.spec_end : nullptr);
-					// (ARCH_SPEC_CHUNK_IN_ORDER: no end known, the chunk the pass will cut, Speculation::ChunkInOrder.)
+					// (KYTY_SPEC_CHUNK_IN_ORDER: no end known, the chunk the pass will cut, Speculation::ChunkInOrder.)
 					const bool chunked = !submission.spec_end && Speculation::ChunkInOrder();
 					if (chunked) cp.SetChunking(Speculation::ChunkWork);
 					const auto processed = cp.Process(submission.command_execution, submission.commands);
@@ -1961,8 +1986,8 @@ bool GuestGpu::Process(Submission& submission) {
 				}
 			} else if (speculate && submission.constant_commands.empty() &&
 			           (first_slice || CommandProcessor::AtWait(submission.command_execution))) {
-				const auto mode = arch_local_speculate_mode.load(std::memory_order_relaxed);
-				// ARCH_SPECULATE=3: from its start, translated ahead with the graphics queue's command buffers after it.
+				const auto mode = kyty_local_speculate_mode.load(std::memory_order_relaxed);
+				// KYTY_SPECULATE=3: from its start, translated ahead with the graphics queue's command buffers after it.
 				if (first_slice && mode == 3) {
 					std::vector<Speculation::Job> queued;
 					{
@@ -2036,7 +2061,7 @@ bool GuestGpu::Process(Submission& submission) {
 			break;
 		}
 		case SubmissionType::Compute: {
-			// ARCH_SPECULATE_ASYNC: that async queue's command buffers chunk by chunk, as the graphics queue's (above).
+			// KYTY_SPECULATE_ASYNC: that async queue's command buffers chunk by chunk, as the graphics queue's (above).
 			if (m_speculation_async && submission.queue_id == m_async_queue && submission.constant_commands.empty()) {
 				auto&                   speculation = *m_speculation_async;
 				bool                    progressed  = false;
@@ -2119,7 +2144,7 @@ bool GuestGpu::Process(Submission& submission) {
 			break;
 		case SubmissionType::FrameBoundary: EXIT("frame boundary already handled\n");
 	}
-	// (ARCH_SPECULATE=4: the state after the graphics queue's submission, for a chain that could not follow it.)
+	// (KYTY_SPECULATE=4: the state after the graphics queue's submission, for a chain that could not follow it.)
 	if (complete && submission.queue_id == 0 && m_ahead.load(std::memory_order_relaxed) != nullptr)
 		m_speculation->Done(submission.serial, cp);
 	if (complete && submission.queue_id == m_async_queue && submission.queue_id != 0 &&
@@ -2131,13 +2156,13 @@ bool GuestGpu::Process(Submission& submission) {
 
 Pm4ProcessResult CommandProcessor::Process(Pm4Execution&             execution,
                                            std::span<const uint32_t> commands) {
-	ARCH_PROFILER_BLOCK("CommandProcessor::Process");
+	KYTY_PROFILER_BLOCK("CommandProcessor::Process");
 	EXIT_IF(g_current_execution != nullptr);
 	EXIT_IF(commands.size() > UINT32_MAX);
 	if (execution.m_buffer_stack.empty() && !commands.empty()) {
 		execution.m_buffer_stack.push_back({commands});
 	}
-	RebaseGuardedCommands(&execution); // (ARCH_WRITE_GUARD: a resumed execution's too)
+	RebaseGuardedCommands(&execution); // (KYTY_WRITE_GUARD: a resumed execution's too)
 	execution.m_suspended     = false;
 	execution.m_made_progress = false;
 
@@ -2175,7 +2200,7 @@ void CommandProcessor::ProcessIndirectBuffer(std::span<const uint32_t> commands)
 	auto&      execution  = *g_current_execution;
 	const auto stop_depth = execution.m_buffer_stack.size();
 	execution.m_buffer_stack.push_back({commands});
-	RebaseGuardedCommands(&execution); // (ARCH_WRITE_GUARD: a buffer over a guarded page through the backing view)
+	RebaseGuardedCommands(&execution); // (KYTY_WRITE_GUARD: a buffer over a guarded page through the backing view)
 	ProcessPm4(execution, stop_depth);
 }
 
@@ -2185,7 +2210,7 @@ void CommandProcessor::SuspendPm4() {
 	g_current_execution->m_suspended = true;
 }
 
-// ARCH_SPEC_DRAW_INDIRECT (live spec_draw_indirect, on by default under ARCH_SPECULATE=4): a DRAW_INDIRECT
+// KYTY_SPEC_DRAW_INDIRECT (live spec_draw_indirect, on by default under KYTY_SPECULATE=4): a DRAW_INDIRECT
 // (non-indexed) as a table draw, its arguments read on the GPU as a DRAW_INDEX_INDIRECT table draw reads its own
 // (CommandProcessor::TryNativeIndirectAutoDraw), on the GPU thread and in a speculative translation. Off: the packet
 // is a speculation's hole, drawn the normal way.
@@ -2193,14 +2218,14 @@ static bool SpecDrawIndirect() {
 	static auto& on = LiveSwitch::Find("spec_draw_indirect", ModeToggle::Default("spec_draw_indirect"));
 	return on.load(std::memory_order_relaxed) != 0;
 }
-// ARCH_SPEC_DRAW_INDIRECT_VERIFY (live spec_draw_indirect_verify, default 0): every Nth of those table draws (on any
+// KYTY_SPEC_DRAW_INDIRECT_VERIFY (live spec_draw_indirect_verify, default 0): every Nth of those table draws (on any
 // thread) checked against the normal path's draw on the GPU thread (VerifyDrawIndirect); 0 none.
 static int64_t SpecDrawIndirectVerifyEvery() {
 	static auto& every = LiveSwitch::Find("spec_draw_indirect_verify", 0);
 	return every.load(std::memory_order_relaxed);
 }
 
-// ARCH_SPEC_DRAW_INDIRECT_VERIFY: a DRAW_INDIRECT table draw (`entry`, noted where it was translated) against what the
+// KYTY_SPEC_DRAW_INDIRECT_VERIFY: a DRAW_INDIRECT table draw (`entry`, noted where it was translated) against what the
 // normal path (CpOpDrawIndirect -> DrawIndirect -> TryGpuIndirectDraw / its CPU read) would draw here, on the GPU
 // thread where the arguments are current (a speculation's: after its segment's Before()). What differs sets a bit:
 //   0x1   the packet's dwords in memory now are not those translated;
@@ -2309,9 +2334,9 @@ static bool SpeculationTakes(uint32_t opcode, uint32_t header) {
 		case Pm4::IT_WRITE_DATA:
 		case Pm4::IT_DISPATCH_DIRECT:
 		case Pm4::IT_DISPATCH_INDIRECT: return true;
-		case Pm4::IT_INDIRECT_BUFFER: return ARCH_PM4_LEN(header) == 4u; // (not a branch)
+		case Pm4::IT_INDIRECT_BUFFER: return KYTY_PM4_LEN(header) == 4u; // (not a branch)
 		case Pm4::IT_NOP: {
-			const auto r = ARCH_PM4_R(header);
+			const auto r = KYTY_PM4_R(header);
 			return r == Pm4::R_ZERO || r == Pm4::R_RELEASE_MEM || r == Pm4::R_ACQUIRE_MEM ||
 			       r == Pm4::R_CONTEXT_STATE || r == Pm4::R_DISPATCH_RESET || r == Pm4::R_PUSH_MARKER ||
 			       r == Pm4::R_POP_MARKER;
@@ -2333,20 +2358,20 @@ static int32_t GsUserSgprAt(uint32_t location) {
 	return id < 32u ? static_cast<int32_t>(id) : -1;
 }
 
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 #include "weave-reader.inc"
 #include "weave-order.inc"
 #include "weave-copies.inc"
 #endif
 
 void CommandProcessor::ProcessPm4(Pm4Execution& execution, size_t stop_depth) {
-	// (ARCH_SPECULATE=4: the state pass, the speculation's threads and the GPU thread's chunked runs take
+	// (KYTY_SPECULATE=4: the state pass, the speculation's threads and the GPU thread's chunked runs take
 	// ProcessPm4Spec. Mode 0 runs main's loop: none of their per-packet checks. The mode is 4 from before the first
 	// speculation until its results are discarded, so a run never changes copies midway.)
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) != 0) [[unlikely]]
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0) [[unlikely]]
 		return ProcessPm4Spec(execution, stop_depth);
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
-	// (ARCH_WEAVE=1: queue 0's processor while the weave runs on it, the same loop with its hooks at the draw packets.)
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
+	// (KYTY_WEAVE=1: queue 0's processor while the weave runs on it, the same loop with its hooks at the draw packets.)
 	if (g_weave_order.turns == this) [[unlikely]]
 		return ProcessPm4Loop<true>(execution, stop_depth);
 #endif
@@ -2357,10 +2382,10 @@ template <bool kWeave>
 void CommandProcessor::ProcessPm4Loop(Pm4Execution& execution, size_t stop_depth) {
 	while (execution.m_buffer_stack.size() > stop_depth) {
 		if (g_gpu_state != nullptr) {
-			// (ARCH_SELF_SERVE: game threads' serves armed as the switch says, before the guest commands.)
+			// (KYTY_SELF_SERVE: game threads' serves armed as the switch says, before the guest commands.)
 			g_gpu_state->m_renderer.GetBufferCache().SelfServeBetweenPackets();
 			g_gpu_state->ProcessCommands();
-			// (ARCH_EAGER_FEEDBACK: completed copy-feedback snapshots written back between packets.)
+			// (KYTY_EAGER_FEEDBACK: completed copy-feedback snapshots written back between packets.)
 			g_gpu_state->m_renderer.GetBufferCache().WriteBackCompletedFeedback(true);
 		}
 		const auto buffer_index = execution.m_buffer_stack.size() - 1;
@@ -2396,22 +2421,22 @@ void CommandProcessor::ProcessPm4Loop(Pm4Execution& execution, size_t stop_depth
 		if (GraphicsRunDebugDumpEnabled()) {
 			LOGF("CP packet: offset=0x%05" PRIx32 " cmd_id=0x%08" PRIx32 " op=0x%02" PRIx32
 			     " len=%" PRIu32 "\n",
-			     total_dw - remaining_dw, packet_header, opcode, ARCH_PM4_LEN(packet_header));
+			     total_dw - remaining_dw, packet_header, opcode, KYTY_PM4_LEN(packet_header));
 		}
 
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
-		// ARCH_WEAVE: at a top-level draw packet, a parcel opened or passed, a part of a worker's strand spliced here
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
+		// KYTY_WEAVE: at a top-level draw packet, a parcel opened or passed, a part of a worker's strand spliced here
 		// (its packets skipped: true), or the packet the GPU thread's own (weave-order.inc).
 		if constexpr (kWeave)
 			if (buffer_index == 0 && WeaveDrawPacket(opcode) && WeaveAt(execution)) continue;
 #endif
-		// ARCH_SCOUT: queue 0's draws, numbered as the scout numbers them (skipped ones too).
+		// KYTY_SCOUT: queue 0's draws, numbered as the scout numbers them (skipped ones too).
 		if (Scout::IsDraw(opcode) && !IsAsyncComputeQueue() && Scout::Running()) Scout::NoteDraw(packet);
 
 		if ((packet_header & 1u) != 0 && ShouldSkipPredicatedPackets()) {
-			auto packet_dw = ARCH_PM4_LEN(packet_header);
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
-			if (arch_local_native_xpr_mode.load(std::memory_order_relaxed) != 0)
+			auto packet_dw = KYTY_PM4_LEN(packet_header);
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
+			if (kyty_local_native_xpr_mode.load(std::memory_order_relaxed) != 0)
 				DrawStateObserver::ObservePacket(opcode, packet, packet_dw, true);
 #endif
 			EXIT_NOT_IMPLEMENTED(packet_dw == 0 || packet_dw > remaining_dw);
@@ -2419,10 +2444,10 @@ void CommandProcessor::ProcessPm4Loop(Pm4Execution& execution, size_t stop_depth
 			if (skip_log_count.load(std::memory_order_relaxed) < 2048 && skip_log_count.fetch_add(1, std::memory_order_relaxed) < 2048) {
 				LOGF("\t predicated skip: op=0x%02" PRIx32 ", r=0x%02" PRIx32 ", len=%" PRIu32
 				     ", packet=0x%016" PRIx64 ", cmd_id=0x%08" PRIx32 "\n",
-				     opcode, ARCH_PM4_R(packet_header), packet_dw,
+				     opcode, KYTY_PM4_R(packet_header), packet_dw,
 				     reinterpret_cast<uint64_t>(packet), packet_header);
 			}
-			if (opcode == Pm4::IT_NOP && ARCH_PM4_R(packet_header) == Pm4::R_RELEASE_MEM &&
+			if (opcode == Pm4::IT_NOP && KYTY_PM4_R(packet_header) == Pm4::R_RELEASE_MEM &&
 			    packet_dw >= 7) {
 				static std::atomic<uint32_t> log_count {0};
 				if (log_count.load(std::memory_order_relaxed) < 128 && log_count.fetch_add(1, std::memory_order_relaxed) < 128) {
@@ -2469,7 +2494,7 @@ void CommandProcessor::ProcessPm4Loop(Pm4Execution& execution, size_t stop_depth
 				XprCapture::ObserveDraw(0);
 			}
 		}
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 		// Native XPR draws; on refusal the normal path stores a record, with the
 		// reads of its SRT evaluation logged until this packet completes.
 		std::optional<ShaderReadObserver> native_reads;
@@ -2479,8 +2504,8 @@ void CommandProcessor::ProcessPm4Loop(Pm4Execution& execution, size_t stop_depth
 				if (executor) executor->NativeXprEndPacket();
 			}
 		} native_store_end;
-		if (const auto native = arch_local_native_xpr_mode.load(std::memory_order_relaxed); native != 0) {
-			DrawStateObserver::ObservePacket(opcode, packet, std::min(ARCH_PM4_LEN(packet_header), remaining_dw),
+		if (const auto native = kyty_local_native_xpr_mode.load(std::memory_order_relaxed); native != 0) {
+			DrawStateObserver::ObservePacket(opcode, packet, std::min(KYTY_PM4_LEN(packet_header), remaining_dw),
 			                                 false);
 			if (opcode == Pm4::IT_DRAW_INDEX_INDIRECT &&
 			    (packet_header != 0xc0032500u || GraphicsRunDebugDumpEnabled()))
@@ -2555,7 +2580,7 @@ void CommandProcessor::ProcessPm4Loop(Pm4Execution& execution, size_t stop_depth
 					    log);
 				}
 			}
-			// ARCH_WEAVE_DRAW_INDIRECT: in the weave's loop, a draw of vertices of GPU-written arguments as a table draw
+			// KYTY_WEAVE_DRAW_INDIRECT: in the weave's loop, a draw of vertices of GPU-written arguments as a table draw
 			// (the normal path stores the pair's state, as for an auto draw).
 			if constexpr (kWeave)
 				if (packet_header == 0xc0032400u && !GraphicsRunDebugDumpEnabled() &&
@@ -2569,7 +2594,7 @@ void CommandProcessor::ProcessPm4Loop(Pm4Execution& execution, size_t stop_depth
 					}
 				}
 		}
-		// ARCH_WEAVE: a draw of the open parcel that a handler makes is watched: if it changes the registers, the
+		// KYTY_WEAVE: a draw of the open parcel that a handler makes is watched: if it changes the registers, the
 		// parcel closes (weave-order.inc).
 		if constexpr (kWeave)
 			if (g_weave_order.open && WeaveDrawPacket(opcode)) [[unlikely]]
@@ -2583,7 +2608,7 @@ void CommandProcessor::ProcessPm4Loop(Pm4Execution& execution, size_t stop_depth
 				execution.m_buffer_stack[buffer_index].offset_dw += consumed;
 				execution.m_made_progress = true;
 				GetScheduler().CompleteDraws(consumed / 5u);
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 				if constexpr (kWeave)
 					if (g_weave_order.yield) [[unlikely]]
 						WeaveYieldEnd();
@@ -2608,8 +2633,8 @@ void CommandProcessor::ProcessPm4Loop(Pm4Execution& execution, size_t stop_depth
 			     total_dw - remaining_dw, packet_header);
 		}
 
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
-		// ARCH_WEAVE: a queue-0 top-level DISPATCH_DIRECT tested against the reader's record of it (weave-copies.inc).
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
+		// KYTY_WEAVE: a queue-0 top-level DISPATCH_DIRECT tested against the reader's record of it (weave-copies.inc).
 		bool weave_copy = false;
 		if constexpr (kWeave)
 			weave_copy = buffer_index == 0 && opcode == Pm4::IT_DISPATCH_DIRECT && WeaveCopyBefore(execution);
@@ -2623,13 +2648,13 @@ void CommandProcessor::ProcessPm4Loop(Pm4Execution& execution, size_t stop_depth
 			return;
 		}
 		EXIT_IF(execution.m_buffer_stack.size() != buffer_index + 1);
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 		if constexpr (kWeave)
 			if (weave_copy) WeaveCopyAfter();
 #endif
 		execution.m_buffer_stack[buffer_index].offset_dw += packet_dw;
 		execution.m_made_progress = true;
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 		if constexpr (kWeave)
 			if (g_weave_order.yield) [[unlikely]]
 				WeaveYieldEnd();
@@ -2645,16 +2670,16 @@ void CommandProcessor::ProcessPm4Loop(Pm4Execution& execution, size_t stop_depth
 // (TryNativeXprDraws, TryDrawIndirectRun): what they read from a run's first word is within DrawIndirectRunMax * 5 dwords.
 static constexpr uint32_t DrawIndirectRunMax = 64;
 
-// ARCH_SPECULATE=4's PM4 loop (ProcessPm4 chooses it): the state pass's and a speculation's checks, refusals and
+// KYTY_SPECULATE=4's PM4 loop (ProcessPm4 chooses it): the state pass's and a speculation's checks, refusals and
 // recoverable exits, and the GPU thread's chunk stops.
 void CommandProcessor::ProcessPm4Spec(Pm4Execution& execution, size_t stop_depth) {
-	// (Behind a plain global: ARCH_SPECULATE unset, no thread-local read.)
-	auto* const spec = arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 ? Spec::Current() : nullptr;
+	// (Behind a plain global: KYTY_SPECULATE unset, no thread-local read.)
+	auto* const spec = kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 ? Spec::Current() : nullptr;
 	// (A speculation's translation off the GPU thread: its command words among its segment's reads, Spec::State::
 	// NoteCommandWords. The GPU thread's holes read them when they run.)
 	const bool note_words = spec != nullptr && !GuestGpu::IsGpuThread();
 	// (spec_flush_keep: read once a call; mode 4 only.)
-	const bool flush_keep = arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	const bool flush_keep = kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 	// (Mode 4, a speculation's thread off the GPU thread: packet_light.) A register packet (SET_CONTEXT_REG, SET_SH_REG,
 	// SET_UCONFIG_REG(_INDEX); not the INDIRECT forms, which read memory) takes no Spec::EnterPacket and no Mark at its
 	// start. Its handlers (pm4Handlers.cpp CpOpSetContextReg / CpOpSetShaderReg / CpOpSetUconfigReg and the HwCtx / HwSh /
@@ -2701,12 +2726,12 @@ void CommandProcessor::ProcessPm4Spec(Pm4Execution& execution, size_t stop_depth
 	// (below, at the stop check). (A protection added after the probe is the race the tripwire still counts.)
 	// The pages are probed, not asked: a guarded one-byte copy of each page's first byte read (Common::GuardedCopy, which the
 	// exception filter resumes before any fault handler, so a probe never waits for the GPU thread). Asking the read watchers
-	// (Memory::ReadFaults) missed the other protections (ARCH_READ_GUARD's guard pages among them): the tripwire still read 0.1
+	// (Memory::ReadFaults) missed the other protections (KYTY_READ_GUARD's guard pages among them): the tripwire still read 0.1
 	// a frame (fxv6r, 14 Nov). The probe reads the pointer the packet is read through (a backing view's when rebased).
 	// Linux: asked, not probed. A GuardedCopy is a pread of /proc/self/mem there, a system call a page and so at least one
 	// a packet, and it reads a page mprotect left without access, so it never stops. Asked instead are the protections a
 	// plain load faults on there: the read watchers (Spec::WorkerReadable; a backing view's range readable) and the write
-	// guard's no-access pages (ARCH_WRITE_GUARD, Spec::WriteGuarded: a load there waits in WriteGuard::OnFault for the
+	// guard's no-access pages (KYTY_WRITE_GUARD, Spec::WriteGuarded: a load there waits in WriteGuard::OnFault for the
 	// lift), so it stops where Windows' probe stops. The read guards are Windows' only (PAGE_GUARD).
 	const bool off_gpu_thread = (spec != nullptr || m_state_only) && !GuestGpu::IsGpuThread();
 	uint64_t   clean_end      = 0;
@@ -2738,15 +2763,15 @@ void CommandProcessor::ProcessPm4Spec(Pm4Execution& execution, size_t stop_depth
 		if (packet_light) spec->light_unmarked = false; // (a packet before this one is done with its Mark)
 		if (spec != nullptr && spec->refused != nullptr) return refuse(spec->refused);
 		if (g_gpu_state != nullptr && spec == nullptr) { // (a speculation's thread runs no guest commands)
-			g_gpu_state->m_renderer.GetBufferCache().SelfServeBetweenPackets(); // (ARCH_SELF_SERVE, as in ProcessPm4Loop)
+			g_gpu_state->m_renderer.GetBufferCache().SelfServeBetweenPackets(); // (KYTY_SELF_SERVE, as in ProcessPm4Loop)
 			g_gpu_state->ProcessCommands();
-			// (ARCH_EAGER_FEEDBACK: completed copy-feedback snapshots written back between packets; its verify's
+			// (KYTY_EAGER_FEEDBACK: completed copy-feedback snapshots written back between packets; its verify's
 			// synchronous download only outside a recorder.)
 			g_gpu_state->m_renderer.GetBufferCache().WriteBackCompletedFeedback(CommandScheduler::ThreadRecorder() ==
 			                                                                    nullptr);
 		}
-		// (ARCH_WRITE_GUARD_SPEC: a page the GPU thread guarded since this thread's buffers were rebased: rebased again,
-		// before the next packet is read through a mapping that has no access now. ARCH_WRITE_GUARD_LOCKFREE: only when a
+		// (KYTY_WRITE_GUARD_SPEC: a page the GPU thread guarded since this thread's buffers were rebased: rebased again,
+		// before the next packet is read through a mapping that has no access now. KYTY_WRITE_GUARD_LOCKFREE: only when a
 		// page armed since lies in one of its buffers, or the ring of armed pages no longer holds them all.)
 		if (spec != nullptr) {
 			static thread_local uint64_t seen_arms = 0;
@@ -2793,12 +2818,12 @@ void CommandProcessor::ProcessPm4Spec(Pm4Execution& execution, size_t stop_depth
 		// pass there (the rest is translated the normal way) and is refused by a speculation, instead of the exits
 		// below (one ended a mode 4 run while the stone arch loaded, 10-31).
 		if ((m_state_only || spec != nullptr) && packet_header != 0x80000000u &&
-		    (remaining_dw < 2 || ARCH_PM4_LEN(packet_header) == 0 || ARCH_PM4_LEN(packet_header) > remaining_dw)) {
+		    (remaining_dw < 2 || KYTY_PM4_LEN(packet_header) == 0 || KYTY_PM4_LEN(packet_header) > remaining_dw)) {
 			if (spec != nullptr) return refuse("malformed packet");
 			execution.m_suspended = true;
 			return;
 		}
-		if (packet_header != 0x80000000u && watched(packet_at, uint64_t {ARCH_PM4_LEN(packet_header)} * 4u)) return;
+		if (packet_header != 0x80000000u && watched(packet_at, uint64_t {KYTY_PM4_LEN(packet_header)} * 4u)) return;
 		// (The words a prefetch, a hint, may read from here: off the GPU thread, the checked range only.)
 		const auto run_dw = off_gpu_thread ? static_cast<uint32_t>(std::min<uint64_t>(remaining_dw, (clean_end - packet_at) / 4u))
 		                                   : remaining_dw;
@@ -2815,16 +2840,16 @@ void CommandProcessor::ProcessPm4Spec(Pm4Execution& execution, size_t stop_depth
 		if (GraphicsRunDebugDumpEnabled()) {
 			LOGF("CP packet: offset=0x%05" PRIx32 " cmd_id=0x%08" PRIx32 " op=0x%02" PRIx32
 			     " len=%" PRIu32 "\n",
-			     total_dw - remaining_dw, packet_header, opcode, ARCH_PM4_LEN(packet_header));
+			     total_dw - remaining_dw, packet_header, opcode, KYTY_PM4_LEN(packet_header));
 		}
 
-		// ARCH_SCOUT: queue 0's draws, numbered as the scout numbers them (skipped ones too).
+		// KYTY_SCOUT: queue 0's draws, numbered as the scout numbers them (skipped ones too).
 		if (Scout::IsDraw(opcode) && !IsAsyncComputeQueue() && Scout::Running()) Scout::NoteDraw(packet);
 
 		if ((packet_header & 1u) != 0 && ShouldSkipPredicatedPackets()) {
-			auto packet_dw = ARCH_PM4_LEN(packet_header);
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
-			if (arch_local_native_xpr_mode.load(std::memory_order_relaxed) != 0)
+			auto packet_dw = KYTY_PM4_LEN(packet_header);
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
+			if (kyty_local_native_xpr_mode.load(std::memory_order_relaxed) != 0)
 				DrawStateObserver::ObservePacket(opcode, packet, packet_dw, true);
 #endif
 			EXIT_NOT_IMPLEMENTED(packet_dw == 0 || packet_dw > remaining_dw);
@@ -2832,10 +2857,10 @@ void CommandProcessor::ProcessPm4Spec(Pm4Execution& execution, size_t stop_depth
 			if (skip_log_count.load(std::memory_order_relaxed) < 2048 && skip_log_count.fetch_add(1, std::memory_order_relaxed) < 2048) {
 				LOGF("\t predicated skip: op=0x%02" PRIx32 ", r=0x%02" PRIx32 ", len=%" PRIu32
 				     ", packet=0x%016" PRIx64 ", cmd_id=0x%08" PRIx32 "\n",
-				     opcode, ARCH_PM4_R(packet_header), packet_dw,
+				     opcode, KYTY_PM4_R(packet_header), packet_dw,
 				     reinterpret_cast<uint64_t>(packet), packet_header);
 			}
-			if (opcode == Pm4::IT_NOP && ARCH_PM4_R(packet_header) == Pm4::R_RELEASE_MEM &&
+			if (opcode == Pm4::IT_NOP && KYTY_PM4_R(packet_header) == Pm4::R_RELEASE_MEM &&
 			    packet_dw >= 7) {
 				static std::atomic<uint32_t> log_count {0};
 				if (log_count.load(std::memory_order_relaxed) < 128 && log_count.fetch_add(1, std::memory_order_relaxed) < 128) {
@@ -2950,21 +2975,21 @@ void CommandProcessor::ProcessPm4Spec(Pm4Execution& execution, size_t stop_depth
 			};
 			if (opcode == Pm4::IT_WRITE_DATA) {
 				static thread_local std::vector<uint32_t> write_copy;
-				const uint32_t                           dwords = ARCH_PM4_LEN(packet_header);
+				const uint32_t                           dwords = KYTY_PM4_LEN(packet_header);
 				write_copy.resize(dwords);
 				if (dwords < 4u || Spec::WorkerCopy(write_copy.data(), packet, uint64_t {dwords} * 4u, false) != 0)
 					return stop_before();
 				handler_words = write_copy.data();
 			} else if ((opcode == Pm4::IT_SET_CONTEXT_REG_INDIRECT || opcode == Pm4::IT_SET_SH_REG_INDIRECT ||
 			            opcode == Pm4::IT_SET_UCONFIG_REG_INDIRECT) &&
-			           ARCH_PM4_LEN(packet_header) >= 5u) { // (as the observer reads one; its handler takes 5 only)
+			           KYTY_PM4_LEN(packet_header) >= 5u) { // (as the observer reads one; its handler takes 5 only)
 				const uint64_t table = (uint64_t {packet[1]} & 0xfffffffcu) | (uint64_t {packet[2]} << 32u);
 				const uint32_t pairs = packet[4] & 0x3fffu;
 				if (table != 0 && pairs != 0) {
 					auto&          copy  = t_indirect_table_copy;
 					const uint64_t bytes = uint64_t {pairs} * 8u;
 					copy.words.resize(size_t {pairs} * 2u);
-					// (ARCH_WRITE_GUARD_SPEC: a table on a guarded page through the backing view, as GuardTable reads it.)
+					// (KYTY_WRITE_GUARD_SPEC: a table on a guarded page through the backing view, as GuardTable reads it.)
 					if (Spec::WorkerCopy(copy.words.data(), reinterpret_cast<const void*>(table), bytes, true) != 0)
 						return stop_before();
 					// (Shared with a state pass's GuardTable; a speculation's compares its own copy with it.)
@@ -2988,7 +3013,7 @@ void CommandProcessor::ProcessPm4Spec(Pm4Execution& execution, size_t stop_depth
 		m_chunk_last_opcode = opcode;
 		if (note_words)
 			spec->NoteCommandWords(reinterpret_cast<uint64_t>(cursor.Position() + cursor.offset_dw),
-			                       uint64_t {ARCH_PM4_LEN(packet_header)} * 4u);
+			                       uint64_t {KYTY_PM4_LEN(packet_header)} * 4u);
 		if (spec != nullptr) {
 			// (packet_light: a register packet's EnterPacket and Mark left out; see `packet_light`.)
 			const bool light = packet_light &&
@@ -3016,7 +3041,7 @@ void CommandProcessor::ProcessPm4Spec(Pm4Execution& execution, size_t stop_depth
 					for (uint32_t i = 0; i < 256; ++i) all[256 + i] = "packet NOP R" + std::to_string(i);
 					return all;
 				}();
-				return refuse(names[opcode == Pm4::IT_NOP ? 256u + (ARCH_PM4_R(packet_header) & 0xffu) : opcode].c_str());
+				return refuse(names[opcode == Pm4::IT_NOP ? 256u + (KYTY_PM4_R(packet_header) & 0xffu) : opcode].c_str());
 			}
 		}
 		// The CP writes an indirect draw's start instance into the user SGPR the packet names
@@ -3028,7 +3053,7 @@ void CommandProcessor::ProcessPm4Spec(Pm4Execution& execution, size_t stop_depth
 			case Pm4::IT_DRAW_INDEX_INDIRECT_MULTI:
 				// (Off the GPU thread, one too short to hold it is other data, its word 3 past its probed words: the execution
 				// suspends before reading it. Only a state pass meets one: a speculation takes these by their headers.)
-				if (ARCH_PM4_LEN(packet_header) < 4u && off_gpu_thread) {
+				if (KYTY_PM4_LEN(packet_header) < 4u && off_gpu_thread) {
 					execution.m_suspended = true;
 					return;
 				}
@@ -3052,7 +3077,7 @@ void CommandProcessor::ProcessPm4Spec(Pm4Execution& execution, size_t stop_depth
 				return;
 			}
 			if (!StatePassRuns(opcode, packet_header)) {
-				const auto packet_dw = ARCH_PM4_LEN(packet_header);
+				const auto packet_dw = KYTY_PM4_LEN(packet_header);
 				EXIT_NOT_IMPLEMENTED(packet_dw == 0 || packet_dw > remaining_dw);
 				cursor.offset_dw += packet_dw;
 				execution.m_made_progress = true;
@@ -3062,13 +3087,13 @@ void CommandProcessor::ProcessPm4Spec(Pm4Execution& execution, size_t stop_depth
 
 		// Only state, draws and dispatches keep the deferred read protections pending: before a label, a memory write,
 		// a wait or anything else the pages GPU work writes are protected (PageManager::DeferReadProtection).
-		// spec_flush_keep (ARCH_SPECULATE=4 only): an EVENT_WRITE other than the occlusion dump (0x39, which
+		// spec_flush_keep (KYTY_SPECULATE=4 only): an EVENT_WRITE other than the occlusion dump (0x39, which
 		// writes guest memory) keeps them pending too. CommandProcessor::TriggerEvent: its other types record a barrier,
 		// break a compute chain or end the process; none writes guest memory, raises an interrupt or reads guest memory on
 		// the CPU, so the guest learns nothing from one (the observation epoch keeps its meaning) and the next label, write
 		// or wait still flushes first. (EVENT_WRITE asked for 45-57 % of the non-empty flushes.)
 		if (!KeepsDeferredProtection(opcode) &&
-		    !(flush_keep && opcode == Pm4::IT_EVENT_WRITE && ARCH_PM4_LEN(packet_header) >= 2u && (packet[1] & 0x3fu) != 0x39u))
+		    !(flush_keep && opcode == Pm4::IT_EVENT_WRITE && KYTY_PM4_LEN(packet_header) >= 2u && (packet[1] & 0x3fu) != 0x39u))
 			PageManager::FlushDeferredProtection();
 		auto handler = g_cp_op_func[opcode];
 		LiveCounters::AddPm4(opcode);
@@ -3084,7 +3109,7 @@ void CommandProcessor::ProcessPm4Spec(Pm4Execution& execution, size_t stop_depth
 				XprCapture::ObserveDraw(0);
 			}
 		}
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 		// Native XPR draws; on refusal the normal path stores a record, with the
 		// reads of its SRT evaluation logged until this packet completes.
 		std::optional<ShaderReadObserver> native_reads;
@@ -3094,9 +3119,9 @@ void CommandProcessor::ProcessPm4Spec(Pm4Execution& execution, size_t stop_depth
 				if (executor) executor->NativeXprEndPacket();
 			}
 		} native_store_end;
-		if (const auto native = arch_local_native_xpr_mode.load(std::memory_order_relaxed); native != 0) {
+		if (const auto native = kyty_local_native_xpr_mode.load(std::memory_order_relaxed); native != 0) {
 			// (Off the GPU thread, an indirect register table from its copy above.)
-			DrawStateObserver::ObservePacket(opcode, packet, std::min(ARCH_PM4_LEN(packet_header), remaining_dw),
+			DrawStateObserver::ObservePacket(opcode, packet, std::min(KYTY_PM4_LEN(packet_header), remaining_dw),
 			                                 false, off_gpu_thread ? &table_words : nullptr);
 			if (opcode == Pm4::IT_DRAW_INDEX_INDIRECT &&
 			    (packet_header != 0xc0032500u || GraphicsRunDebugDumpEnabled()))
@@ -3106,10 +3131,10 @@ void CommandProcessor::ProcessPm4Spec(Pm4Execution& execution, size_t stop_depth
 				    TryNativeXprDraws({run_words, draw_run_dw}, DrawStateObserver::g_shadow.last_clean);
 				if (consumed) {
 					// (The run's other packets: their words noted too, after the first's.)
-					if (note_words && consumed > ARCH_PM4_LEN(packet_header))
+					if (note_words && consumed > KYTY_PM4_LEN(packet_header))
 						spec->NoteCommandWords(
-						    reinterpret_cast<uint64_t>(cursor.Position() + cursor.offset_dw + ARCH_PM4_LEN(packet_header)),
-						    uint64_t {consumed - ARCH_PM4_LEN(packet_header)} * 4u);
+						    reinterpret_cast<uint64_t>(cursor.Position() + cursor.offset_dw + KYTY_PM4_LEN(packet_header)),
+						    uint64_t {consumed - KYTY_PM4_LEN(packet_header)} * 4u);
 					m_draw_run_skip = 0;
 					if (Scout::Running() && !IsAsyncComputeQueue()) Scout::SkipDraws(consumed / 5u - 1u);
 					execution.m_buffer_stack[buffer_index].offset_dw += consumed;
@@ -3198,11 +3223,11 @@ void CommandProcessor::ProcessPm4Spec(Pm4Execution& execution, size_t stop_depth
 			const auto consumed = TryDrawIndirectRun({run_words, draw_run_dw});
 			if (consumed) {
 				// (The run's other packets: their words noted too, after the first's.)
-				if (note_words && consumed > ARCH_PM4_LEN(packet_header))
+				if (note_words && consumed > KYTY_PM4_LEN(packet_header))
 					spec->NoteCommandWords(
-					    reinterpret_cast<uint64_t>(cursor.Position() + cursor.offset_dw + ARCH_PM4_LEN(packet_header)),
-					    uint64_t {consumed - ARCH_PM4_LEN(packet_header)} * 4u);
-				// (ARCH_SPEC_CHUNK_IN_ORDER: the run's other draws counted as the state pass counts them, one a packet, so
+					    reinterpret_cast<uint64_t>(cursor.Position() + cursor.offset_dw + KYTY_PM4_LEN(packet_header)),
+					    uint64_t {consumed - KYTY_PM4_LEN(packet_header)} * 4u);
+				// (KYTY_SPEC_CHUNK_IN_ORDER: the run's other draws counted as the state pass counts them, one a packet, so
 				// the in-order chunk ends where the pass cut it.)
 				if (m_chunk_every != 0) m_chunk_work += consumed / 5u - 1u;
 				if (Scout::Running() && !IsAsyncComputeQueue()) Scout::SkipDraws(consumed / 5u - 1u);
@@ -3361,7 +3386,7 @@ bool CommandProcessor::DrawIndex(DrawIndexArgs args) {
 		LOGF("\t draw indexed offsets: base_vertex = %" PRId32 ", first_instance = %" PRIu32 "\n",
 		     args.base_vertex, args.first_instance);
 	}
-	// ARCH_OUTPUT_HEIGHT: the interface's HD layout scaled to the output (hud-anchor.h).
+	// KYTY_OUTPUT_HEIGHT: the interface's HD layout scaled to the output (hud-anchor.h).
 	std::optional<HudAnchor::ScaleScope> scaled;
 	if (HudAnchor::Scaled(m_ctx, m_sh_ctx.GetVs(), m_sh_ctx.GetPs())) scaled.emplace(m_ctx, m_sh_ctx.GetPs());
 	return m_renderer.GetRenderExecutor().DrawIndex(m_submit_id, CurrentBuffer(), args);
@@ -3418,7 +3443,7 @@ void CommandProcessor::DrawIndexOffset(uint32_t index_offset, uint32_t index_cou
 	DrawIndex({.index_count = index_count, .index_addr = index_addr});
 }
 
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 bool CommandProcessor::NativeXprDrawsArgs(std::span<const uint32_t> packets, NativeDrawArgs& args) const {
 	static_assert(NativeDrawArgs::MaxDraws == DrawIndirectRunMax);
 	if (packets.size() < 5 || (packets[4] & ~0x20u) != 2u || m_index_type_and_size > 1 || !m_index_base_addr ||
@@ -3504,7 +3529,7 @@ uint32_t CommandProcessor::TryNativeXprDraws(std::span<const uint32_t> packets, 
 	LiveTrace::MarkAfter gpu_mark {[&] { return GetScheduler().Current().RawHandle(); }, LiveTrace::MarkNativeXpr,
 	                               m_sh_ctx.GetPs().ps_regs.data_addr};
 	LiveCounters::g_last_dispatch_shader = 0;
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	auto& executor = m_renderer.GetRenderExecutor();
 	if (FrameCapture::Active()) { // a recorded frame sees every draw on the normal path
 		executor.NativeXprForgetState();
@@ -3536,7 +3561,7 @@ uint32_t CommandProcessor::TryNativeMultiDraw(std::span<const uint32_t> packet) 
 	LiveCensus::Scope census(LiveCensus::NativeXpr, 0);
 	LiveTrace::MarkAfter gpu_mark {[&] { return GetScheduler().Current().RawHandle(); }, LiveTrace::MarkNativeXpr,
 	                               m_sh_ctx.GetPs().ps_regs.data_addr};
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	auto&      executor = m_renderer.GetRenderExecutor();
 	const auto skip     = [&] {
 		executor.NativeXprForgetState();
@@ -3565,7 +3590,7 @@ uint32_t CommandProcessor::TryNativeDirectDraw(std::span<const uint32_t> packet)
 	LiveCensus::Scope census(LiveCensus::NativeXpr, 1);
 	LiveTrace::MarkAfter gpu_mark {[&] { return GetScheduler().Current().RawHandle(); }, LiveTrace::MarkNativeXpr,
 	                               m_sh_ctx.GetPs().ps_regs.data_addr};
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	auto& executor = m_renderer.GetRenderExecutor();
 	// A draw never tried leaves the cached draw-state key behind: the next clean draw would take it.
 	const auto skip = [&] {
@@ -3593,7 +3618,7 @@ uint32_t CommandProcessor::TryNativeDirectDraw(std::span<const uint32_t> packet)
 
 uint32_t CommandProcessor::TryNativeAutoDraw(std::span<const uint32_t> packet) {
 	LiveCensus::Scope census(LiveCensus::NativeXpr, 2);
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	using Prospero::PrimitiveType;
 	// What CpOpDrawIndexAuto accepts and draws (no vertices: nothing), of a type drawn as it is.
 	const auto primitive = m_ucfg.GetPrimType();
@@ -3602,9 +3627,9 @@ uint32_t CommandProcessor::TryNativeAutoDraw(std::span<const uint32_t> packet) {
 	    (primitive != PrimitiveType::kTriList && primitive != PrimitiveType::kTriStrip))
 		return 0;
 	CheckBuffer();
-	// ARCH_RENDER_ASPECT: the HUD at its sides of the screen, unstretched (hud-anchor.h); a draw over several of its
+	// KYTY_RENDER_ASPECT: the HUD at its sides of the screen, unstretched (hud-anchor.h); a draw over several of its
 	// areas goes the normal way, drawn once for each. A menu's own draw notes the menu first (its interface then goes
-	// to the middle, ARCH_PRESENT_ASPECT=fit).
+	// to the middle, KYTY_PRESENT_ASPECT=fit).
 	HudAnchor::NoteMenuDraw(m_sh_ctx.GetVs(), m_sh_ctx.GetPs());
 	const auto hud =
 	    HudAnchor::Split(HudAnchor::Classify(m_ctx, m_sh_ctx.GetVs(), m_ucfg.GetIndexOffset(), packet[1], primitive));
@@ -3633,7 +3658,7 @@ uint32_t CommandProcessor::TryNativeAutoDraw(std::span<const uint32_t> packet) {
 
 uint32_t CommandProcessor::TryNativeIndirectAutoDraw(std::span<const uint32_t> packet) {
 	LiveCensus::Scope census(LiveCensus::NativeXpr, 3);
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	using Prospero::PrimitiveType;
 	// What CpOpDrawIndirect / DrawIndirect accept (anything else exits there), drawn as TryGpuIndirectDraw draws a draw of
 	// vertices from arguments the GPU reads (one, DrawIndirectArgs): a type drawn as it is, the arguments aligned, mapped
@@ -3677,7 +3702,7 @@ uint32_t CommandProcessor::TryNativeIndirectAutoDraw(std::span<const uint32_t> p
 	executor.m_table_args_emit                         = {};
 	if (!executor.NativeXprTry(CurrentBuffer(), false, commands, 0, 0, vk::IndexType::eUint16, &draw)) return 0u;
 	LiveCounters::Add(LiveCounters::DrawIndirectTables);
-	// ARCH_SPEC_DRAW_INDIRECT_VERIFY: every Nth, what it was translated from and drew, checked on the GPU thread (at
+	// KYTY_SPEC_DRAW_INDIRECT_VERIFY: every Nth, what it was translated from and drew, checked on the GPU thread (at
 	// once here, a speculation's at its segment's commit).
 	if (const auto every = SpecDrawIndirectVerifyEvery(); every > 0) {
 		static std::atomic<uint64_t> taken {0};
@@ -4044,7 +4069,7 @@ bool CommandProcessor::DrawIndexAuto(DrawAutoArgs args) {
 	if (args.instance_count == 0) {
 		args.instance_count = m_num_instances;
 	}
-	// ARCH_RENDER_ASPECT: the HUD at its sides of the screen, unstretched (hud-anchor.h); a menu's own draw notes the
+	// KYTY_RENDER_ASPECT: the HUD at its sides of the screen, unstretched (hud-anchor.h); a menu's own draw notes the
 	// menu first.
 	HudAnchor::NoteMenuDraw(m_sh_ctx.GetVs(), m_sh_ctx.GetPs());
 	const auto hud = HudAnchor::Split(
@@ -4363,14 +4388,14 @@ void CommandProcessor::EmitGlobalBarrier() {
 	// (cs_memset32, ~70 at the end of a frame) each followed by a compute partial flush made a run of their own each:
 	// ~5 barriers a copy, drains in the GPU's frame tail (Latria turning in place, same process: 69.8 -> 70.8 fps).
 	if (CurrentBuffer().InCopyRun()) return;
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	{
-		// ARCH_GLOBAL_BARRIER_DEDUPE: a barrier orders all earlier work in submission order, so
+		// KYTY_GLOBAL_BARRIER_DEDUPE: a barrier orders all earlier work in submission order, so
 		// one with nothing recorded since the previous barrier of the same command buffer orders nothing new (draws
 		// recorded as packets are work too).
 		auto&      last_work = CurrentBuffer().BarrierWork();
 		const auto work      = LocalVulkanRecording::RecordedWork();
-		if (work == last_work && arch_local_global_barrier_dedupe.load(std::memory_order_relaxed) != 0) return;
+		if (work == last_work && kyty_local_global_barrier_dedupe.load(std::memory_order_relaxed) != 0) return;
 		last_work = work + 1; // this barrier's own recorded call
 	}
 #endif
@@ -4390,10 +4415,10 @@ void CommandProcessor::EmitGlobalBarrier() {
 	dependency.pMemoryBarriers    = &barrier;
 	GetScheduler().EndRendering();
 	CurrentBuffer().HandleForFullBarrier().pipelineBarrier2(dependency);
-	// ARCH_RESULT_SNAPSHOTS: the results noted since copied behind this barrier (BufferCache::FlushResultSnapshots). The
+	// KYTY_RESULT_SNAPSHOTS: the results noted since copied behind this barrier (BufferCache::FlushResultSnapshots). The
 	// copies order nothing later, so the dedupe's mark goes past them.
 	if (m_renderer.GetBufferCache().FlushResultSnapshots(CurrentBuffer())) [[unlikely]] {
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 		CurrentBuffer().BarrierWork() = LocalVulkanRecording::RecordedWork();
 #endif
 	}
@@ -4512,10 +4537,10 @@ void CommandProcessor::TriggerEvent(uint32_t event_type, uint32_t event_index,
 void CommandProcessor::Flip() {
 	LiveControl::Flip();
 	FrameCapture::OnFlip();
-	m_renderer.GetBufferCache().SnapshotFrame(); // (ARCH_RESULT_SNAPSHOTS: the value for the next frame)
-	// (ARCH_SPEC_GPU_AFFINITY, mode 4: the GPU thread's CPUs without the workers' cores, taken here after a change. The
+	m_renderer.GetBufferCache().SnapshotFrame(); // (KYTY_RESULT_SNAPSHOTS: the value for the next frame)
+	// (KYTY_SPEC_GPU_AFFINITY, mode 4: the GPU thread's CPUs without the workers' cores, taken here after a change. The
 	// commits' catalog parts still waiting run here under a write that waits: none waits past its frame.)
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 && GuestGpu::IsGpuThread()) {
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 && GuestGpu::IsGpuThread()) {
 		Speculation::GpuThreadAffinityAtFlip();
 		if (RenderExecutor::s_settle_pending_n.load(std::memory_order_relaxed) != 0) RenderExecutor::SettleDrain(true);
 	}
@@ -4630,5 +4655,8 @@ void GuestGpu::SetSpeculationThread(bool speculation) noexcept {
 void GuestGpu::SetOfflineGpuThread(bool gpu_thread) noexcept {
 	g_gpu_thread = gpu_thread;
 }
+
+thread_local IndirectTableCopy t_indirect_table_copy;
+namespace XprCapture { thread_local State g_state; }
 
 } // namespace Libs::Graphics

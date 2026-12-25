@@ -20,7 +20,7 @@ public:
 
 	BlitHelper(GraphicContext& graphics, CommandScheduler& scheduler);
 	~BlitHelper();
-	ARCH_CLASS_NO_COPY(BlitHelper);
+	KYTY_CLASS_NO_COPY(BlitHelper);
 
 	void ReinterpretColorAsMsDepth(Image& source, Image& destination);
 

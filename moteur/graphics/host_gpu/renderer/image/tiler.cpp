@@ -400,7 +400,7 @@ static constexpr uint32_t TimingSlots = 4096; // (pairs of timestamps)
 
 uint32_t TileManager::TimingBegin(vk::CommandBuffer command) {
 	static const bool enabled = [] {
-		const char* value = std::getenv("ARCH_TILER_TIMING");
+		const char* value = std::getenv("KYTY_TILER_TIMING");
 		return value != nullptr && value[0] == '1';
 	}();
 	if (!enabled) return UINT32_MAX;

@@ -1,5 +1,5 @@
-#ifndef ARCH_LOADER_GAME_PATCH_H_
-#define ARCH_LOADER_GAME_PATCH_H_
+#ifndef KYTY_LOADER_GAME_PATCH_H_
+#define KYTY_LOADER_GAME_PATCH_H_
 
 #include "common/common.h"
 
@@ -21,4 +21,4 @@ void Clear();
 
 } // namespace Loader
 
-#endif // ARCH_LOADER_GAME_PATCH_H_
+#endif // KYTY_LOADER_GAME_PATCH_H_

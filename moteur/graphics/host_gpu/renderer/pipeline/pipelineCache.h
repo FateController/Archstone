@@ -31,7 +31,7 @@ namespace Libs::Graphics {
 struct GraphicContext;
 struct RenderColorInfo;
 struct RenderDepthInfo;
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 struct LocalDescriptorPlan;
 #endif
 class CommandBuffer;
@@ -127,10 +127,10 @@ class PipelineCache {
 public:
 	explicit PipelineCache(GraphicContext& graphics);
 	~PipelineCache();
-	ARCH_CLASS_NO_COPY(PipelineCache);
+	KYTY_CLASS_NO_COPY(PipelineCache);
 	bool Save();
 
-#ifdef ARCH_STATIC_PRECOMPILE
+#ifdef KYTY_STATIC_PRECOMPILE
 	// The static precompile, a program of its own (src/local/shader-precompile.cpp): a seed file's
 	// shaders and pipelines (tools/local/static-precompile) into the static pipeline cache.
 	struct PrecompileOptions {
@@ -157,18 +157,18 @@ public:
 		// Native XPR variants of a seed file without recorded specializations too (its guesses; see WarmSeeds).
 		bool                  native_guesses = false;
 		// Native XPR variants at all (--native-variants): without it none are made. The emulator builds a missing one
-		// in the background (TryCreateGraphicsPipeline, ARCH_ASYNC_XPR_PIPELINES: run-windows.ps1's default), its draws
+		// in the background (TryCreateGraphicsPipeline, KYTY_ASYNC_XPR_PIPELINES: run-windows.ps1's default), its draws
 		// taking the normal path meanwhile; native records draw well under 1% of a frame's draws since table mode.
 		// (1.07: 18,935 of the recorded specializations' 89,091 pipelines; a fresh 1-1 start built ~170 of them in the
 		// background, with fewer slow frames than before.)
 		bool                  native_variants = false;
 		// Compute seeds translated for this host subgroup size instead of the one they were listed or recorded with
-		// (0: as they were): arch_shader_precompile passes the GPU's (GetComputeProgram's), --amd what a GPU running
+		// (0: as they were): kyty_shader_precompile passes the GPU's (GetComputeProgram's), --amd what a GPU running
 		// wave64 programs natively (AMD RDNA3) gets.
 		uint32_t              host_subgroup_size = 0;
 	};
 	// left_out: pipelines whose binaries were left out (PipelineBinaryWriter) and work items a shard left at its capture
-	// cap (ARCH_PRECOMPILE_SHARD_CAP), for a smaller shard.
+	// cap (KYTY_PRECOMPILE_SHARD_CAP), for a smaller shard.
 	static bool Precompile(GraphicContext& graphics, const PrecompileOptions& options, size_t& left_out);
 	// The shader prefetch's inputs (--static-inputs) are this GPU's and driver's, newer than the seeds;
 	// the static pipeline cache is this GPU's and driver's and, unless seeds is empty, newer than the seeds too (a
@@ -221,7 +221,7 @@ public:
 		// last bound in (local/scene-tags.h: noted once per scene).
 		uint64_t         recipe      = 0;
 		mutable uint64_t scene_noted = 0;
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 		// Immutable encoding plan; queued packets keep their own shared ownership.
 		mutable std::shared_ptr<const LocalDescriptorPlan> local_descriptor_plan;
 #endif
@@ -337,7 +337,7 @@ public:
 	// The last GetGraphicsPrograms or GetComputeProgram in table mode found a program a worker still translates
 	// (its empty program is no refusal: asked again, it is there).
 	[[nodiscard]] bool TablePending() const;
-	// Two table programs of one source (ARCH_TABLE_LEARN_PORTABLE): the buffers whose specializations differ only in
+	// Two table programs of one source (KYTY_TABLE_LEARN_PORTABLE): the buffers whose specializations differ only in
 	// the V#'s format / swizzle (bits by buffer); UINT32_MAX when anything else differs or either is not a table
 	// permutation here.
 	[[nodiscard]] uint32_t TableFormatOnlyBuffers(const void* want, const void* got) const;
@@ -351,11 +351,11 @@ public:
 	// A program entry that still holds its warm code is compared on the code copied before the lock only (params.code_unread
 	// clear), the entry left as it is; not copied, or another code: empty.
 	static inline thread_local bool t_find_only = false;
-	// ARCH_TABLE_NEEDED_ONLY (live table_needed_only; 1 with the weave, 0: off, the path before it): a table program is asked
+	// KYTY_TABLE_NEEDED_ONLY (live table_needed_only; 1 with the weave, 0: off, the path before it): a table program is asked
 	// for only where what it is for will use it: not for a stand-in texture bound while the real one loads (table-further.h),
 	// nor a pair's vertex program while its pixel program is being made (ProgramCache::GetVertex).
 	[[nodiscard]] static bool TableNeededOnly();
-	// (ARCH_TABLE_NEEDED_ONLY, the GPU thread's) What such a lookup in table mode says of a program it did not find, next to
+	// (KYTY_TABLE_NEEDED_ONLY, the GPU thread's) What such a lookup in table mode says of a program it did not find, next to
 	// `want`, another table program of the same source (a dispatch pair's own); left as it is where the lookup failed before
 	// it could tell, or the program is refused in table mode. `form`, the program by its specialization's hash; `flat`: it
 	// binds a flat texture where the code declares a volume and `want` has one there (or the reverse); `images`: its images
@@ -367,7 +367,7 @@ public:
 		bool        images  = false;
 	};
 	static inline thread_local TableMiss* t_table_miss = nullptr;
-	// ARCH_SPEC_PAIR_PUSH_FIT: this thread's last table-mode GetGraphicsPrograms returned the retry's pair (the pixel
+	// KYTY_SPEC_PAIR_PUSH_FIT: this thread's last table-mode GetGraphicsPrograms returned the retry's pair (the pixel
 	// program's reduced form); its caller marks the pair (TablePair::push_fit, spec_pair_push_fit_draws_n).
 	static inline thread_local bool t_push_fit_taken = false;
 	// With t_find_only, a program whose permutation is not in memory but whose module the prefetch holds DONE is adopted
@@ -431,8 +431,8 @@ public:
 	// Stops a warmup still running beside the game, and waits for it (the window's close; not under m_mutex).
 	void StopWarmup();
 	[[nodiscard]] PrefetchProgress GetPrefetchProgress() const;
-	// ARCH_PREFETCH_WAIT=1 (default off): the game's first instruction waits until the shader prefetch has translated
-	// every program (a warmup beside the game first, which starts it), at most ARCH_PREFETCH_WAIT_S seconds (default 600,
+	// KYTY_PREFETCH_WAIT=1 (default off): the game's first instruction waits until the shader prefetch has translated
+	// every program (a warmup beside the game first, which starts it), at most KYTY_PREFETCH_WAIT_S seconds (default 600,
 	// clamped to 1-7200), so a PGO training records no frame beside translation. The counters are not zeroed there: the
 	// emulator's start-up and the prefetch count as an unheld training counts them. Called on the guest's main thread before
 	// any guest code (RuntimeLinker::Execute, through WindowHoldForShaderPrefetch); `show` gets the progress about 4
@@ -608,7 +608,7 @@ private:
 	void      FinishCompileWorkers();
 	bool      m_session_reported = false; // (ReportSession)
 	// The start-up warmup (the constructor's choices): in front of the game, or beside it on m_warmup_thread
-	// (ARCH_SHADER_WARMUP_BACKGROUND) until done or m_warmup_stop.
+	// (KYTY_SHADER_WARMUP_BACKGROUND) until done or m_warmup_stop.
 	struct WarmupSettings {
 		bool     compile_shaders = false, warm_pipelines = false, background = false;
 		uint64_t compute_video = UINT64_MAX;
@@ -617,10 +617,10 @@ private:
 	void              StartShaderPrefetch(std::vector<std::vector<uint32_t>> recorded_inputs);
 	std::thread       m_warmup_thread;
 	std::atomic<bool> m_warmup_stop {false};
-	// The game held until the shader prefetch is done (HoldForShaderPrefetch): from the start with ARCH_PREFETCH_WAIT=1,
+	// The game held until the shader prefetch is done (HoldForShaderPrefetch): from the start with KYTY_PREFETCH_WAIT=1,
 	// before any warmup thread reads it.
 	std::atomic<bool> m_game_held {PrefetchWaitEnabled()};
-	// The warmup by scene (local/scene-tags.h, ARCH_SCENE_WARMUP): the recording's file (its .scenes beside it), whether
+	// The warmup by scene (local/scene-tags.h, KYTY_SCENE_WARMUP): the recording's file (its .scenes beside it), whether
 	// it is on, and what it made. WarmScene: the pipelines of `scene` (every recorded one for a scene not known yet), from
 	// the warmup's own records (`in_memory`, the first scene) or the recording read again; SceneLoop: those of each scene
 	// the game loads later, until m_warmup_stop.
@@ -681,7 +681,7 @@ private:
 	// The recorded pipelines; compute ones, newest first, while they took less than `compute_video` bytes of video memory.
 	// `only`: of these recipes alone (LocalShaderWarmup::RecipeKey), none the cache has.
 	void WarmPipelines(uint64_t compute_video, bool background, const std::unordered_set<uint64_t>* only = nullptr);
-#ifdef ARCH_STATIC_PRECOMPILE
+#ifdef KYTY_STATIC_PRECOMPILE
 	bool SaveStaticCache(vk::PipelineCache cache, const std::filesystem::path& path);
 	static bool MergeBinaryShards(GraphicContext& graphics, bool prune, bool keep_shards);
 	bool WarmSeeds(const PrecompileOptions& options, size_t& left_out);
@@ -716,7 +716,7 @@ void MaterializationReaders(ShaderRecompiler::IR::SrtRuntime& runtime);
 // (ReadShaderGuestMemory: a GPU-written one does not).
 [[nodiscard]] uint32_t ReadSrtWordInOrder(uint64_t address);
 [[nodiscard]] bool     ReadSpecializationWordInOrder(uint64_t address);
-// ARCH_PIPELINE_KEY_LOG (diagnostic): a PIPEKEY line with the driver key of each pipeline the static store did not
+// KYTY_PIPELINE_KEY_LOG (diagnostic): a PIPEKEY line with the driver key of each pipeline the static store did not
 // hold (the precompile: of each it makes) and its modules' shader and SPIR-V hashes.
 bool PipelineKeyLog();
 // The session's line of what the game's pipelines got from the static store, its binaries or blobs (shaders.cpp): made
@@ -744,7 +744,7 @@ void DestroySharedLayouts(vk::Device device);
 // gives a graphics pipeline of these inputs, set in `pipeline` without making the pipeline: its bindings' shared ones.
 void SharedGraphicsLayouts(GraphicContext& graphics, PipelineCache::Pipeline& pipeline, const ShaderVertexInputInfo& vs_input_info,
                            const ShaderPixelInputInfo* ps_input_info, bool native_bindings);
-// ARCH_PIPELINE_SOURCE_LOG (diagnostic): a PIPESRC line for each pipeline made (its kind, identity, whether the static
+// KYTY_PIPELINE_SOURCE_LOG (diagnostic): a PIPESRC line for each pipeline made (its kind, identity, whether the static
 // cache gave it, its build and time; from a cache blob: the blob's size and the microseconds of its read, of the cache
 // made of it and of the driver's creation) and a PIPESPV line (its SPIR-V size and the microseconds before its
 // identity, of the identity and of the handle), a PROGSRC line per program permutation made (adopted from the

@@ -1,8 +1,8 @@
 #pragma once
-// ARCH_ASYNC_UPLOAD: buffer upload copies (guest memory -> host-visible staging memory) run on
+// KYTY_ASYNC_UPLOAD: buffer upload copies (guest memory -> host-visible staging memory) run on
 // one worker, in the order the render thread recorded them; a queue submission first waits for
 // the copies recorded before it. The render thread only records the copy commands.
-// ARCH_ASYNC_UPLOAD=2: the staging copies of image uploads (ObtainBufferForImage) as well.
+// KYTY_ASYNC_UPLOAD=2: the staging copies of image uploads (ObtainBufferForImage) as well.
 //
 // The worker reads the guest range through the guest's mapping where it can (CopyFrom: a page without access
 // ends a guarded copy) and through the backing view past that: a guest write or protection change never takes it
@@ -17,7 +17,7 @@
 #include "spin-gate.h"
 #include "write-guard.h"
 #if defined(__linux__)
-#include "weave.h" // (Weave::UploadCpuFallback: ARCH_LINUX_UPLOAD_CPU's default, Worker::Run)
+#include "weave.h" // (Weave::UploadCpuFallback: KYTY_LINUX_UPLOAD_CPU's default, Worker::Run)
 #endif
 
 #include <algorithm>
@@ -39,26 +39,26 @@
 #include <x86intrin.h>
 
 extern "C" {
-extern volatile std::atomic<uint32_t> arch_local_async_upload_mode;
-extern volatile std::atomic_uint32_t  arch_local_speculate_threads; // (ARCH_SPECULATE_THREADS: PipeCopyThreads)
-// ARCH_UPLOAD_LANES (live 1..3, default 1; PR #287): 2 = a run's write protections split by
+extern volatile std::atomic<uint32_t> kyty_local_async_upload_mode;
+extern volatile std::atomic_uint32_t  kyty_local_speculate_threads; // (KYTY_SPECULATE_THREADS: PipeCopyThreads)
+// KYTY_UPLOAD_LANES (live 1..3, default 1; PR #287): 2 = a run's write protections split by
 // guest region (4 MiB, the trackers' and the page manager's region: their per-region locks) over the worker and a second thread
-// (Arch.Upload2), which sleeps on a futex between runs and never spins; the run's copies still start only after both lanes are done,
+// (Kyty.Upload2), which sleeps on a futex between runs and never spins; the run's copies still start only after both lanes are done,
 // and one region's protections stay in queue order in its one lane. 3 = 2 with the order checks (upload_lane_mismatch must stay 0).
 // (At 1-1 the waited batches' protections were all single-region with no call among them, the lanes 45-57 / 43-55 %.)
-extern volatile std::atomic<uint32_t> arch_local_upload_lanes;
-// ARCH_UPLOAD_HELP (live arch_local_upload_help): whether the render thread's Drain runs the jobs the upload worker is not
+extern volatile std::atomic<uint32_t> kyty_local_upload_lanes;
+// KYTY_UPLOAD_HELP (live kyty_local_upload_help): whether the render thread's Drain runs the jobs the upload worker is not
 // at itself (Worker::Help): 1 always (the Steam Deck build's default), 0 never, 2 (the default elsewhere) while the
 // process's CPUs are busy, the spin gate shut (fewer than three of them idle, spin-gate.h). On the Deck's four cores the
 // worker, asleep or waiting for a CPU, left the render thread waiting 7.2-7.7 ms a frame, 1.1-1.3 with it helping (stand
 // 30.5 -> 32.8 fps). The 22-CPU desktop held to six of them: the wait 1.8-1.9 -> 0.6 ms, 63.7-66.3 -> 66.6-68.5 fps at
 // 1-1, the same lows; to four: 4.1-4.4 -> 0.9-1.0 ms, +4% (the jobs at normal priority: Help). With CPUs to spare the
 // worker is at its jobs at once, and the render thread taking them gained nothing and made the 1% lows worse (10-27).
-inline volatile std::atomic<uint32_t> arch_local_upload_help {[] {
-	const char* value = std::getenv("ARCH_UPLOAD_HELP");
+inline volatile std::atomic<uint32_t> kyty_local_upload_help {[] {
+	const char* value = std::getenv("KYTY_UPLOAD_HELP");
 	if (value != nullptr && (value[0] == '0' || value[0] == '1' || value[0] == '2') && value[1] == '\0')
 		return static_cast<uint32_t>(value[0] - '0');
-#if defined(ARCH_STEAM_DECK)
+#if defined(KYTY_STEAM_DECK)
 	return 1u;
 #else
 	return 2u;
@@ -76,7 +76,7 @@ inline constexpr uint32_t        SpecPacketSlots = 12;
 // True on the worker's thread (a fault there cannot wait for the render thread, which may wait for the worker).
 inline thread_local bool t_worker = false;
 
-// ARCH_SERVE_IN_WAITS bit 1 (GuestGpu::ServeInWaits), set by the GPU thread. Asked only by a Wait that was told to serve
+// KYTY_SERVE_IN_WAITS bit 1 (GuestGpu::ServeInWaits), set by the GPU thread. Asked only by a Wait that was told to serve
 // (the drains before a guest memory write of the command processor and at the frame boundary; a submit's or an
 // unmap's drain never serves). With false: whether that Wait spins to the copies' end, running the guest commands
 // queued for the GPU thread meanwhile (a game thread's readback fault waits for its command there); with true: run
@@ -86,10 +86,10 @@ inline bool (*g_serve_hook)(bool serve) = nullptr;
 class Worker {
 public:
 	static constexpr uint64_t Capacity = 1u << 16;
-	// What a call job is, set where it is pushed (ARCH_SPEC_UPLOAD_PIPE: a lift's or a Read's pages are known; any other
+	// What a call job is, set where it is pushed (KYTY_SPEC_UPLOAD_PIPE: a lift's or a Read's pages are known; any other
 	// call holds the pipe's walk until it has run).
 	enum class JobKind : uint8_t { Other, Lift, Read };
-	// ARCH_UPLOAD_LANES: the guest region a lane is chosen by: the trackers' region managers' and the page manager's region,
+	// KYTY_UPLOAD_LANES: the guest region a lane is chosen by: the trackers' region managers' and the page manager's region,
 	// whose locks protections take (bufferCache.cpp asserts it is TRACKER_REGION_SIZE).
 	static constexpr uint64_t LaneRegion = uint64_t {4} << 20u;
 
@@ -120,8 +120,8 @@ public:
 		return Add({reinterpret_cast<uint8_t*>(a), {nullptr}, b, call, context, guest, guest_size, false, kind});
 	}
 	// Render thread only: as PushCall, for a write protection of guest pages the copies pushed after it read
-	// (ARCH_ASYNC_REPROTECT): it may run before copies pushed ahead of it too (Run).
-	// `merge` (ARCH_SPEC_UPLOAD_PIPE; nullptr: never merged): merge(context, a, b, count) does what `count` of these calls
+	// (KYTY_ASYNC_REPROTECT): it may run before copies pushed ahead of it too (Run).
+	// `merge` (KYTY_SPEC_UPLOAD_PIPE; nullptr: never merged): merge(context, a, b, count) does what `count` of these calls
 	// over adjacent ranges joined into [a, a + b) would.
 	using MergeCall = void (*)(void* context, uint64_t a, uint64_t b, uint64_t count);
 	uint64_t PushProtection(void (*call)(void*, uint64_t, uint64_t), void* context, uint64_t a, uint64_t b,
@@ -135,7 +135,7 @@ public:
 	}
 	// Render thread only: the sequence number of the last pushed copy.
 	[[nodiscard]] uint64_t Pushed() const { return m_head.load(std::memory_order_relaxed); }
-	// Render thread only: the sequence number of the last finished job (ARCH_WRITE_GUARD: whether any is pending).
+	// Render thread only: the sequence number of the last finished job (KYTY_WRITE_GUARD: whether any is pending).
 	[[nodiscard]] uint64_t Done() const { return m_done.load(std::memory_order_acquire); }
 	// Render thread only: the sequence number of the last pending job on guest [vaddr, vaddr + size), or 0.
 	[[nodiscard]] uint64_t PendingOn(uint64_t vaddr, uint64_t size) const {
@@ -185,11 +185,11 @@ public:
 		// The jobs at the worker's priority, not the render thread's above the game's threads: held to four CPUs, the game's
 		// threads starved behind them, frames of 100-500 ms with the render thread idle (1-1, 1% lows 25-45 -> 7-13 fps;
 		// at normal priority the lows as without the help, +4% fps). (The Steam Deck build keeps the render thread's core
-		// for it alone, ARCH_RENDER_CORE: nothing of the game's runs there.)
+		// for it alone, KYTY_RENDER_CORE: nothing of the game's runs there.)
 		std::optional<LocalPlatform::NormalPriority> normal;
 		for (int spin = 0; m_done.load(std::memory_order_acquire) < sequence;) {
 			if (m_process.try_lock()) {
-#if !defined(ARCH_STEAM_DECK)
+#if !defined(KYTY_STEAM_DECK)
 				if (!normal) normal.emplace();
 #endif
 				const uint64_t done = m_done.load(std::memory_order_relaxed);
@@ -239,8 +239,8 @@ private:
 		return head + 1;
 	}
 
-	// The worker's threads above the game's (ARCH_UPLOAD_PRIORITY=0: at their normal priority, as before 11-14). Held to the
-	// performance cores (ARCH_RECORDING_CPUS) at the same priority as the game's threads, which fill those cores while a
+	// The worker's threads above the game's (KYTY_UPLOAD_PRIORITY=0: at their normal priority, as before 11-14). Held to the
+	// performance cores (KYTY_RECORDING_CPUS) at the same priority as the game's threads, which fill those cores while a
 	// world loads, the worker lost its CPU for whole time slices while it held the guest address space's lock to protect
 	// pages: the game's next map waited for it, and every thread for that map, the render thread in its label drains (one
 	// boot, the soak's world changes, the priority switched live: 22 stalls of 3-30 ms in 6 loads at normal priority, none
@@ -248,31 +248,31 @@ private:
 	// 1% low -3 fps (it ran on efficiency cores). (Called unconditionally: Run keeps its trained profile.)
 	static void RaisePriority() {
 		static const bool raise = [] {
-			const char* value = std::getenv("ARCH_UPLOAD_PRIORITY");
+			const char* value = std::getenv("KYTY_UPLOAD_PRIORITY");
 			return value == nullptr || value[0] != '0';
 		}();
 		if (raise) LocalPlatform::MakeAboveGameThread();
 	}
 
 	void Run() {
-		LocalPlatform::SetThreadName("Arch.Upload");
+		LocalPlatform::SetThreadName("Kyty.Upload");
 		t_worker = true;
-		WriteGuard::t_no_wait = true; // (ARCH_WRITE_GUARD: the lifts are this thread's jobs)
+		WriteGuard::t_no_wait = true; // (KYTY_WRITE_GUARD: the lifts are this thread's jobs)
 		// Created by the render thread: do not inherit its dedicated CPU.
-		LocalPlatform::PinThreadToCpuList(std::getenv("ARCH_RECORDING_CPUS"));
+		LocalPlatform::PinThreadToCpuList(std::getenv("KYTY_RECORDING_CPUS"));
 		RaisePriority();
 #if defined(__linux__)
-		// ARCH_LINUX_UPLOAD_CPU=<cpu>: this worker alone on that CPU. Kicked while asleep, it can be woken onto a CPU
+		// KYTY_LINUX_UPLOAD_CPU=<cpu>: this worker alone on that CPU. Kicked while asleep, it can be woken onto a CPU
 		// another thread holds and wait there for its turn, mostly behind the recording worker, the game's job workers
 		// and the weave's, seldom on an idle CPU. Alone it answers a kick at once, so the threads waiting on its copies
 		// wait less, with no CPU spent spinning.
 		// Unset: auto (a core beside the GPU thread's) while the weave runs on Weave::UploadCpuMinCpus or more logical
-		// CPUs of the performance class (Weave::UploadCpuFallback), unless ARCH_RECORDING_CPUS placed this worker above
-		// (as ARCH_RENDER_CPUS keeps ARCH_RENDER_CORE's default off); else not; 0: not. The threads it makes later that
+		// CPUs of the performance class (Weave::UploadCpuFallback), unless KYTY_RECORDING_CPUS placed this worker above
+		// (as KYTY_RENDER_CPUS keeps KYTY_RENDER_CORE's default off); else not; 0: not. The threads it makes later that
 		// call AvoidCpuList are born on its CPU and leave it: the pipe's copy threads, the second lane's and the copy
-		// pool's (Arch.UploadCopy).
-		const bool placed = LocalPlatform::CpuListMask(std::getenv("ARCH_RECORDING_CPUS")) != 0;
-		(void)LocalPlatform::KeepThreadAloneOnCpu("ARCH_LINUX_UPLOAD_CPU", Weave::UploadCpuFallback() && !placed);
+		// pool's (Kyty.UploadCopy).
+		const bool placed = LocalPlatform::CpuListMask(std::getenv("KYTY_RECORDING_CPUS")) != 0;
+		(void)LocalPlatform::KeepThreadAloneOnCpu("KYTY_LINUX_UPLOAD_CPU", Weave::UploadCpuFallback() && !placed);
 #endif
 		// Pause iterations the worker polls for new copies before it sleeps (while its CPUs idle: spin-gate.h).
 		constexpr uint32_t UploadSpins = 20000;
@@ -307,7 +307,7 @@ private:
 		}
 	}
 
-	// ARCH_SPEC_UPLOAD_PIPE (live spec_upload_pipe; on under ARCH_SPECULATE=4, 0 otherwise: mode-toggle.h; set, it acts in
+	// KYTY_SPEC_UPLOAD_PIPE (live spec_upload_pipe; on under KYTY_SPECULATE=4, 0 otherwise: mode-toggle.h; set, it acts in
 	// either mode), read at each batch: the worker's batches as pipe sessions (PipeSession) in place of Process's runs, and
 	// the queued protections a batch runs merged where adjacent (RunProtectionMerged). Off: one relaxed load a batch. With
 	// no copy threads (PipeCopyThreads 0) it stays off as if the switch were 0.
@@ -316,12 +316,12 @@ private:
 		return on.load(std::memory_order_relaxed) != 0 && PipeCopyThreads() != 0;
 	}
 
-	// ARCH_SPEC_UPLOAD_PIPE_THREADS=<n> (0-16, digits only): the pipe's copy threads; 0: none, the walker only, which is
-	// the pipe off (Process's runs, no merged protections: ARCH_SPEC_UPLOAD_PIPE=0); anything else is not a count, said,
+	// KYTY_SPEC_UPLOAD_PIPE_THREADS=<n> (0-16, digits only): the pipe's copy threads; 0: none, the walker only, which is
+	// the pipe off (Process's runs, no merged protections: KYTY_SPEC_UPLOAD_PIPE=0); anything else is not a count, said,
 	// and the rule decides. Unset: the physical cores left after the threads that are busy, at most 7 (every pipe measure
 	// ran with 7): the cores the process may run on, every efficiency class (LocalPlatform::CoresIn), less 3 (the GPU,
-	// record and upload threads), and under ARCH_SPECULATE=4 less the workers' (ARCH_SPECULATE_THREADS, at most the
-	// cores of their CPU list: speculate_cpu_mask, else ARCH_SPECULATE_CPUS, else LocalPlatform::SpeculationCpuList; a
+	// record and upload threads), and under KYTY_SPECULATE=4 less the workers' (KYTY_SPECULATE_THREADS, at most the
+	// cores of their CPU list: speculate_cpu_mask, else KYTY_SPECULATE_CPUS, else LocalPlatform::SpeculationCpuList; a
 	// core each where there is no list) and 1 for the state pass thread where it has one (g_spec_pass_made, or
 	// start_speculation's test). The async queue's 2 speculation threads are not counted. 8 P-cores (16 CPUs) + 8
 	// E-cores, workers on CPUs 8-15: 16 - 4 - 3 - 1 = 8, so 7. 8 cores alike (16 CPUs; the workers on 8-15), or that
@@ -333,44 +333,44 @@ private:
 		static const uint32_t threads = [] {
 			char        why[256] = {};
 			uint32_t    count    = PipeThreadsMax;
-			const char* value    = std::getenv("ARCH_SPEC_UPLOAD_PIPE_THREADS");
+			const char* value    = std::getenv("KYTY_SPEC_UPLOAD_PIPE_THREADS");
 			const bool  set      = value != nullptr && *value != '\0';
 			const bool  digits   = set && std::strlen(value) <= 9 && std::strspn(value, "0123456789") == std::strlen(value);
 			if (digits) {
 				count = static_cast<uint32_t>(std::min<unsigned long>(std::strtoul(value, nullptr, 10), 16ul));
-				std::snprintf(why, sizeof(why), "ARCH_SPEC_UPLOAD_PIPE_THREADS=%s", value);
+				std::snprintf(why, sizeof(why), "KYTY_SPEC_UPLOAD_PIPE_THREADS=%s", value);
 			} else {
-				const bool        spec      = ::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+				const bool        spec      = ::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 				static auto&      live_cpus = LiveSwitch::Find("speculate_cpu_mask", 0);
 				const int64_t     live      = live_cpus.load(std::memory_order_relaxed);
-				const char*       named     = std::getenv("ARCH_SPECULATE_CPUS");
+				const char*       named     = std::getenv("KYTY_SPECULATE_CPUS");
 				const std::string list = named != nullptr && *named != '\0' ? std::string(named) : LocalPlatform::SpeculationCpuList();
 				const uint64_t    mask = live != 0 ? static_cast<uint64_t>(live) : LocalPlatform::CpuListMask(list.c_str());
 				const uint32_t    cores        = LocalPlatform::CoresIn(~uint64_t {0});
-				const uint32_t    workers      = ::arch_local_speculate_threads.load(std::memory_order_relaxed);
+				const uint32_t    workers      = ::kyty_local_speculate_threads.load(std::memory_order_relaxed);
 				const uint32_t    list_cores   = mask != 0 ? LocalPlatform::CoresIn(mask) : 0;
 				const uint32_t    worker_cores = !spec ? 0u : list_cores != 0 ? std::min(workers, list_cores) : workers;
-				const char*       pass_env     = std::getenv("ARCH_SPEC_PASS_THREAD");
+				const char*       pass_env     = std::getenv("KYTY_SPEC_PASS_THREAD");
 				const int32_t     made         = g_spec_pass_made.load(std::memory_order_relaxed);
 				const bool        pass_test    = (pass_env == nullptr || std::atoi(pass_env) > 0) && workers + 1 < SpecPacketSlots;
 				const uint32_t    pass         = spec && (made >= 0 ? made > 0 : pass_test) ? 1u : 0u;
 				const int64_t     left = int64_t {cores} - int64_t {worker_cores} - 3 - int64_t {pass};
 				char              rejected[96] = {};
 				if (set)
-					std::snprintf(rejected, sizeof(rejected), "ARCH_SPEC_UPLOAD_PIPE_THREADS='%.40s' not a count: the rule; ", value);
+					std::snprintf(rejected, sizeof(rejected), "KYTY_SPEC_UPLOAD_PIPE_THREADS='%.40s' not a count: the rule; ", value);
 				if (cores == 0) {
 					std::snprintf(why, sizeof(why), "%sthe cores not known: %u", rejected, PipeThreadsMax);
 				} else if (!spec) {
 					count = static_cast<uint32_t>(std::clamp<int64_t>(left, 0, PipeThreadsMax));
 					std::snprintf(why, sizeof(why),
 					              "%s%u cores - 3 GPU, record, upload = %lld, at most %u (no speculation threads: not mode 4); "
-					              "ARCH_SPEC_UPLOAD_PIPE_THREADS sets it",
+					              "KYTY_SPEC_UPLOAD_PIPE_THREADS sets it",
 					              rejected, cores, static_cast<long long>(left), PipeThreadsMax);
 				} else {
 					count = static_cast<uint32_t>(std::clamp<int64_t>(left, 0, PipeThreadsMax));
 					std::snprintf(why, sizeof(why),
 					              "%s%u cores - %u of the %u workers' - 3 GPU, record, upload - %u state pass = %lld, at most %u; "
-					              "ARCH_SPEC_UPLOAD_PIPE_THREADS sets it",
+					              "KYTY_SPEC_UPLOAD_PIPE_THREADS sets it",
 					              rejected, cores, worker_cores, workers, pass, static_cast<long long>(left), PipeThreadsMax);
 				}
 			}
@@ -382,9 +382,9 @@ private:
 		return threads;
 	}
 
-	// ARCH_SPEC_UPLOAD_PIPE: one session (the worker, holding m_process: Help waits for the prefix meanwhile). One walker
+	// KYTY_SPEC_UPLOAD_PIPE: one session (the worker, holding m_process: Help waits for the prefix meanwhile). One walker
 	// (this thread) walks [m_done, head) in queue order, rereading head: it runs the protections there in order, keeps each
-	// call (a lift, a Read) for its turn (m_done reaching it), and posts each copy to the copy threads (Arch.UploadPipe),
+	// call (a lift, a Read) for its turn (m_done reaching it), and posts each copy to the copy threads (Kyty.UploadPipe),
 	// which run it in 256 KiB chunks as it comes, not in fork-joined runs; it runs chunks itself whenever it has nothing
 	// due. Every job is flagged done in its slot by whoever finishes it (a copy: its last chunk's thread); m_done is the
 	// prefix of those flags, moved by every finisher (AdvancePrefix). The session ends caught up: every walked job done,
@@ -438,7 +438,7 @@ private:
 		LiveCounters::Add(LiveCounters::UploadCallUs, call_ns / 1000u);
 	}
 
-	// ARCH_SPEC_UPLOAD_PIPE: the job at `pos`, the walker's step. True: done, posted, run, or kept for its turn; false: held
+	// KYTY_SPEC_UPLOAD_PIPE: the job at `pos`, the walker's step. True: done, posted, run, or kept for its turn; false: held
 	// (a staging overlap, or a kept call over its pages).
 	bool WalkOne(uint64_t pos, uint64_t& call_ns) {
 		if (SlotDone(pos)) { // (a protection merged into an earlier one's call: its flag moves the prefix)
@@ -495,7 +495,7 @@ private:
 		return true;
 	}
 
-	// ARCH_SPEC_UPLOAD_PIPE: the kept calls whose turn came (m_done at them), in order, on the walker. Returns their time, ns.
+	// KYTY_SPEC_UPLOAD_PIPE: the kept calls whose turn came (m_done at them), in order, on the walker. Returns their time, ns.
 	uint64_t RunDueCalls() {
 		uint64_t ns = 0;
 		while (!m_pipe_calls.empty()) {
@@ -512,14 +512,14 @@ private:
 		return ns;
 	}
 
-	// ARCH_SPEC_UPLOAD_PIPE: whether a kept call is over the 4 KiB pages [begin, end) (any other call: over every page).
+	// KYTY_SPEC_UPLOAD_PIPE: whether a kept call is over the 4 KiB pages [begin, end) (any other call: over every page).
 	[[nodiscard]] bool CallBlocks(uint64_t begin, uint64_t end) const {
 		for (const auto& call: m_pipe_calls)
 			if (call.barrier || (call.begin < end && begin < call.end)) return true;
 		return false;
 	}
 
-	// ARCH_SPEC_UPLOAD_PIPE: whether the staging bytes [begin, end) overlap a posted copy (or kept Read) not done. Done ones
+	// KYTY_SPEC_UPLOAD_PIPE: whether the staging bytes [begin, end) overlap a posted copy (or kept Read) not done. Done ones
 	// met are dropped. (The set's ranges are disjoint: one overlapping a new range is done before the new one goes in.)
 	bool StagingBusy(uint64_t begin, uint64_t end) {
 		auto it = m_pipe_staging.upper_bound(begin);
@@ -539,7 +539,7 @@ private:
 		return false;
 	}
 
-	// ARCH_SPEC_UPLOAD_PIPE: the walker can go no further now and has no chunk to run: the copy threads woken if they can
+	// KYTY_SPEC_UPLOAD_PIPE: the walker can go no further now and has no chunk to run: the copy threads woken if they can
 	// take some, then a wait for the prefix's front job when it is a posted copy, its flag then moving the prefix.
 	void PipeWait(uint64_t pos) {
 		(void)WakeCopiers(true);
@@ -554,7 +554,7 @@ private:
 		AdvancePrefix();
 	}
 
-	// ARCH_SPEC_UPLOAD_PIPE: m_done moved over the slots flagged done after it (any finisher, after its flag; monotonic).
+	// KYTY_SPEC_UPLOAD_PIPE: m_done moved over the slots flagged done after it (any finisher, after its flag; monotonic).
 	void AdvancePrefix() {
 		uint64_t at = m_done.load(std::memory_order_seq_cst);
 		for (;;) {
@@ -568,7 +568,7 @@ private:
 		}
 	}
 
-	// ARCH_SPEC_UPLOAD_PIPE: a slot's word, ((sequence + 1) << 2) | state (1 posted, a copy whose chunks are out; 2 done); a
+	// KYTY_SPEC_UPLOAD_PIPE: a slot's word, ((sequence + 1) << 2) | state (1 posted, a copy whose chunks are out; 2 done); a
 	// word of another sequence (an earlier use of the slot, or 0) is neither. Tagged, a late flag of a slot's earlier job
 	// never reads as the new job's. Written in a session only (the walker, and the copy threads for its copies), made by
 	// the first session before its copy threads start.
@@ -601,7 +601,7 @@ private:
 		m_slot_waiters.fetch_sub(1, std::memory_order_relaxed);
 	}
 
-	// ARCH_SPEC_UPLOAD_PIPE: the copy threads, the feed of copy chunks and each posted copy's chunks left (made once).
+	// KYTY_SPEC_UPLOAD_PIPE: the copy threads, the feed of copy chunks and each posted copy's chunks left (made once).
 	static constexpr uint64_t PipeChunk     = uint64_t {256} << 10u;
 	static constexpr uint64_t PipeWakeBytes = uint64_t {128} << 10u; // (less queued: no wake but the walker's force)
 	static constexpr uint64_t FeedCapacity  = uint64_t {1} << 12u;
@@ -619,7 +619,7 @@ private:
 		m_feed         = std::make_unique<FeedSlot[]>(FeedCapacity);
 		const uint32_t threads = PipeCopyThreads();
 		for (uint32_t i = 0; i < threads; ++i) std::thread([this] { PipeCopyRun(); }).detach(); // (never stopped)
-		std::printf("Upload pipe: on (ARCH_SPEC_UPLOAD_PIPE: one walker runs protections and calls in order, %u copy threads "
+		std::printf("Upload pipe: on (KYTY_SPEC_UPLOAD_PIPE: one walker runs protections and calls in order, %u copy threads "
 		            "take the copies as they come)\n",
 		            threads);
 		std::fflush(stdout);
@@ -694,8 +694,8 @@ private:
 	}
 	// A copy thread: the feed's chunks while there are any, a short spin (the spin gate open), then asleep until a wake.
 	void PipeCopyRun() {
-		LocalPlatform::SetThreadName("Arch.UploadPipe");
-		LocalPlatform::AvoidCpuList(std::getenv("ARCH_RENDER_CPUS"));
+		LocalPlatform::SetThreadName("Kyty.UploadPipe");
+		LocalPlatform::AvoidCpuList(std::getenv("KYTY_RENDER_CPUS"));
 		t_worker = true; // (a texture-offload fault is a miss, as on the worker: the render thread may wait for these)
 		for (;;) {
 			m_copy_busy.fetch_add(1, std::memory_order_seq_cst);
@@ -724,7 +724,7 @@ private:
 	}
 
 	// Jobs [done, head) in queue order (the caller holds m_process), m_done published as they finish; `helper`: stops at a
-	// call other than a write protection; `merge` (ARCH_SPEC_UPLOAD_PIPE): adjacent queued protections merged. Returns the
+	// call other than a write protection; `merge` (KYTY_SPEC_UPLOAD_PIPE): adjacent queued protections merged. Returns the
 	// jobs' new end.
 	uint64_t Process(uint64_t done, uint64_t head, bool helper, bool merge) {
 		const auto start = std::chrono::steady_clock::now();
@@ -732,10 +732,10 @@ private:
 			return static_cast<uint64_t>((std::chrono::steady_clock::now() - from).count()) / 1000u;
 		};
 		const auto     call  = [](const Job& job) { CallJob(job); };
-		// (ARCH_UPLOAD_LANES, read once a batch. Only the worker splits: a helping render thread would wait on the second
+		// (KYTY_UPLOAD_LANES, read once a batch. Only the worker splits: a helping render thread would wait on the second
 		// thread, the stall Help exists to avoid, and the second thread takes its creator's priority and CPUs.)
-		const uint32_t lanes = helper ? 1u : arch_local_upload_lanes.load(std::memory_order_relaxed);
-		m_progress           = !helper && ProgressOn(); // (ARCH_UPLOAD_PROGRESS: the worker's batches)
+		const uint32_t lanes = helper ? 1u : kyty_local_upload_lanes.load(std::memory_order_relaxed);
+		m_progress           = !helper && ProgressOn(); // (KYTY_UPLOAD_PROGRESS: the worker's batches)
 		m_merge              = merge;
 		while (done < head) {
 			if (const Job& job = m_jobs[done % Capacity]; job.call != nullptr && !job.protection) {
@@ -761,7 +761,7 @@ private:
 			const auto protecting = std::chrono::steady_clock::now();
 			Protections(done, end, lanes);
 			LiveCounters::Add(LiveCounters::UploadCallUs, since(protecting));
-			// (ARCH_UPLOAD_PROGRESS: the run's protections all done, published up to its first copy; the copies from there:
+			// (KYTY_UPLOAD_PROGRESS: the run's protections all done, published up to its first copy; the copies from there:
 			// a slot below a published value may be refilled by Add at once, so none is read again.)
 			uint64_t copies_from = done;
 			if (m_progress) {
@@ -779,14 +779,14 @@ private:
 
 	static void CallJob(const Job& job) { job.call(job.context, reinterpret_cast<uint64_t>(job.destination), job.size); }
 
-	// ARCH_UPLOAD_PROGRESS (live upload_progress; -1, the default: on under ARCH_SPECULATE=4; 1 on, 0 off): m_done
+	// KYTY_UPLOAD_PROGRESS (live upload_progress; -1, the default: on under KYTY_SPECULATE=4; 1 on, 0 off): m_done
 	// published as the batch goes, in its order (each call, a run's protections, each copy or the done prefix of a
 	// shared run's chunks), not only at its end: a DrainRange waits for its range's jobs, not for the rest of the batch
 	// they fell in (1.3-3.5 ms in a spike frame). Every job below a published value is done.
 	static bool ProgressOn() {
 		static auto& on    = LiveSwitch::Find("upload_progress", -1);
 		const auto   value = on.load(std::memory_order_relaxed);
-		return value >= 0 ? value != 0 : arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+		return value >= 0 ? value != 0 : kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 	}
 	// (Monotonic: a later value only; any thread inside Process, the shared run's helpers included.)
 	void Publish(uint64_t done) {
@@ -798,7 +798,7 @@ private:
 			}
 	}
 
-	// ARCH_UPLOAD_LANES: the jobs each lane needs at least for a run to be split: the second thread's wake-up (~3-4 us)
+	// KYTY_UPLOAD_LANES: the jobs each lane needs at least for a run to be split: the second thread's wake-up (~3-4 us)
 	// plus the waker's FUTEX_WAKE (~2-3 us) against ~3 us a protection; lane 1 runs late by the wake-up, so it needs more.
 	static constexpr size_t LaneMinJobs0 = 2;
 	static constexpr size_t LaneMinJobs1 = 4;
@@ -829,7 +829,7 @@ private:
 				if (const Job& next = m_jobs[i % Capacity]; next.call != nullptr) CallJob(next);
 			return;
 		}
-		// (ARCH_SPEC_UPLOAD_PIPE: a member merged into an earlier call is passed.)
+		// (KYTY_SPEC_UPLOAD_PIPE: a member merged into an earlier call is passed.)
 		m_merged_ahead.clear();
 		for (uint64_t i = first; i < last; ++i) {
 			if (m_jobs[i % Capacity].call == nullptr) continue;
@@ -838,7 +838,7 @@ private:
 		}
 	}
 
-	// ARCH_SPEC_UPLOAD_PIPE: the protection at `first` (a serial run's, or the pipe walker's: `walking`), with the queued
+	// KYTY_SPEC_UPLOAD_PIPE: the protection at `first` (a serial run's, or the pipe walker's: `walking`), with the queued
 	// protections after it in [first + 1, last) (at most MergeWindow jobs on, MergeMembers in all) that continue its range,
 	// run as one call. A member must have the same call, manager (context) and merged form (the same purpose and the same
 	// Honour path: the call reads each page's state when it runs), lie address-adjacent to the range so far, and no job
@@ -903,7 +903,7 @@ private:
 	void RunLanes(bool verify, uint64_t first, uint64_t last) {
 		if (!m_lane_thread.joinable()) {
 			m_lane_thread = std::thread([this] { LaneRun(); });
-			std::printf("Upload lanes: on (ARCH_UPLOAD_LANES=%u: a second upload thread runs the odd 4 MiB regions' write protections; "
+			std::printf("Upload lanes: on (KYTY_UPLOAD_LANES=%u: a second upload thread runs the odd 4 MiB regions' write protections; "
 			            "it sleeps between runs)\n",
 			            verify ? 3u : 2u);
 			std::fflush(stdout);
@@ -933,11 +933,11 @@ private:
 	// The second lane's thread: each posted run's lane-1 jobs in their order, then sleeps again (never spins: a spinning
 	// thread in the process makes every protection's TLB flush reach one more CPU, ~0.27 us each).
 	void LaneRun() {
-		LocalPlatform::SetThreadName("Arch.Upload2");
+		LocalPlatform::SetThreadName("Kyty.Upload2");
 		t_worker = true;
-		LocalPlatform::PinThreadToCpuList(std::getenv("ARCH_RECORDING_CPUS"));
+		LocalPlatform::PinThreadToCpuList(std::getenv("KYTY_RECORDING_CPUS"));
 #if defined(__linux__)
-		// (Made by the worker, it is born on its CPUs: off the one ARCH_LINUX_UPLOAD_CPU keeps for it, if any.)
+		// (Made by the worker, it is born on its CPUs: off the one KYTY_LINUX_UPLOAD_CPU keeps for it, if any.)
 		LocalPlatform::AvoidCpuList(nullptr);
 #endif
 		RaisePriority();
@@ -963,7 +963,7 @@ private:
 		}
 	}
 
-	// ARCH_UPLOAD_LANES=3, after both lanes are done: the order rules a split must keep, the violations counted. Each lane holds
+	// KYTY_UPLOAD_LANES=3, after both lanes are done: the order rules a split must keep, the violations counted. Each lane holds
 	// only its regions (one region never in both: its protections keep their queue order), in queue order; the second thread
 	// ran exactly lane 1's jobs, in that order.
 	[[nodiscard]] uint64_t CheckLanes(uint64_t first, uint64_t last) const {
@@ -1004,7 +1004,7 @@ private:
 			for (; first < last; ++first)
 				if (const Job& job = m_jobs[first % Capacity]; job.call == nullptr) {
 					CopyFrom(job.destination, job.source, job.guest, job.size);
-					if (m_progress) Publish(first + 1); // (ARCH_UPLOAD_PROGRESS)
+					if (m_progress) Publish(first + 1); // (KYTY_UPLOAD_PROGRESS)
 				}
 			return;
 		}
@@ -1018,7 +1018,7 @@ private:
 			offset += job.size;
 		}
 		m_run.push_back({offset, nullptr, nullptr, 0, last});
-		// (ARCH_UPLOAD_PROGRESS: a flag a chunk, the done prefix in chunks.)
+		// (KYTY_UPLOAD_PROGRESS: a flag a chunk, the done prefix in chunks.)
 		const uint64_t chunks = (bytes + Chunk - 1) / Chunk;
 		if (m_progress) {
 			if (m_chunk_flags_size < chunks) {
@@ -1030,7 +1030,7 @@ private:
 		}
 		m_run_chunks = chunks;
 		LiveCounters::Add(LiveCounters::UploadSharedRuns);
-		static auto* const pool = new ParallelPages::Pool(7, "Arch.UploadCopy"); // (never destroyed)
+		static auto* const pool = new ParallelPages::Pool(7, "Kyty.UploadCopy"); // (never destroyed)
 		pool->For(bytes, Chunk, [](void* at, uint64_t from, uint64_t to) {
 			auto&       self  = *static_cast<Worker*>(at);
 			const auto& run   = self.m_run;
@@ -1072,7 +1072,7 @@ private:
 		uint64_t       guest;
 		uint64_t       job; // (its queue index; the end entry: the run's end)
 	};
-	// ARCH_UPLOAD_PROGRESS: shared-run chunk `chunk` done (on the thread that copied it). The done prefix extended by
+	// KYTY_UPLOAD_PROGRESS: shared-run chunk `chunk` done (on the thread that copied it). The done prefix extended by
 	// whoever finds the next chunk flagged; its first unfinished copy published (the copies before it, and the run's
 	// protections, done).
 	void ChunkDone(uint64_t chunk) {
@@ -1090,8 +1090,8 @@ private:
 		                                 [](uint64_t at_byte, const RunCopy& copy) { return at_byte < copy.offset; });
 		Publish(std::prev(it)->job);
 	}
-	bool                                     m_progress = false; // (the batch's ARCH_UPLOAD_PROGRESS, under m_process)
-	// ARCH_SPEC_UPLOAD_PIPE (under m_process): whether the batch merges protections, and a serial run's members merged
+	bool                                     m_progress = false; // (the batch's KYTY_UPLOAD_PROGRESS, under m_process)
+	// KYTY_SPEC_UPLOAD_PIPE (under m_process): whether the batch merges protections, and a serial run's members merged
 	// into an earlier call, sorted. The walker's kept calls, how many of them are barriers, the staging bytes of posted
 	// copies and kept Reads (begin -> end, sequence), and whether the copy threads exist; the slots' words, each posted
 	// copy's chunks left and the feed (made once); the feed's post and take indexes, its queued bytes, its sleepers, the
@@ -1120,7 +1120,7 @@ private:
 	uint64_t                                 m_chunk_flags_size = 0, m_run_chunks = 0;
 	alignas(64) std::atomic<uint64_t>        m_chunk_prefix {0};
 	std::vector<RunCopy>               m_run; // (the worker's)
-	// ARCH_UPLOAD_LANES: the run's jobs per lane (written under m_process before a post, read by the second thread until it
+	// KYTY_UPLOAD_LANES: the run's jobs per lane (written under m_process before a post, read by the second thread until it
 	// finishes that post), the second thread, its post / finish generations, and whether the poster sleeps on the finish.
 	std::vector<uint64_t>              m_lane_jobs[2];
 	std::vector<uint64_t>              m_lane_ran; // (=3: the second thread's)
@@ -1140,7 +1140,7 @@ private:
 };
 
 [[nodiscard]] inline bool Enabled() {
-	return arch_local_async_upload_mode.load(std::memory_order_relaxed) != 0;
+	return kyty_local_async_upload_mode.load(std::memory_order_relaxed) != 0;
 }
 
 // Set by the render thread before its first push; waits stay armed after the switch goes off.
@@ -1164,11 +1164,11 @@ inline void Wait(uint64_t sequence) {
 }
 
 // Render thread: every recorded copy reaches staging memory before this returns; the jobs the worker is not at made
-// here where arch_local_upload_help says (above). `serve`: the guest commands queued for the GPU thread run meanwhile
-// (ARCH_SERVE_IN_WAITS); only from a drain that no command and no submit is inside.
+// here where kyty_local_upload_help says (above). `serve`: the guest commands queued for the GPU thread run meanwhile
+// (KYTY_SERVE_IN_WAITS); only from a drain that no command and no submit is inside.
 inline void Drain(bool serve = false) {
 	if (const auto sequence = SubmitSequence(); sequence != 0) {
-		const auto help = arch_local_upload_help.load(std::memory_order_relaxed);
+		const auto help = kyty_local_upload_help.load(std::memory_order_relaxed);
 		if (help == 1 || (help == 2 && !SpinGate::g_open.load(std::memory_order_relaxed)))
 			Get().Help(sequence);
 		else

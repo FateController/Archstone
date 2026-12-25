@@ -20,11 +20,11 @@
 #include <vk_mem_alloc.h>
 
 extern "C" {
-// ARCH_BUFFER_RECLAIM: 1: a retired buffer's memory is freed on a worker thread. Freeing a
+// KYTY_BUFFER_RECLAIM: 1: a retired buffer's memory is freed on a worker thread. Freeing a
 // dedicated allocation is a kernel call (~0.1 ms on Windows) the render thread paid for every
 // such buffer the cache retired while the game streams. VMA synchronizes internally, and a buffer
 // is destroyed only after the GPU is done with it.
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_buffer_reclaim_mode {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_buffer_reclaim_mode {1};
 }
 
 namespace Libs::Graphics {
@@ -33,7 +33,7 @@ namespace {
 
 bool UseStatsOn() {
 	static const bool on = [] {
-		const char* value = std::getenv("ARCH_STAGING_STATS");
+		const char* value = std::getenv("KYTY_STAGING_STATS");
 		return value != nullptr && value[0] == '1';
 	}();
 	return on;
@@ -182,16 +182,16 @@ constexpr size_t WATCHES_RESERVE_CHUNK   = 0x1000;
 	return true;
 }
 
-// ARCH_TEST_BUFFER_SPILL_MB: the least size of the next buffer made in system memory (0: none; Buffer::Buffer).
+// KYTY_TEST_BUFFER_SPILL_MB: the least size of the next buffer made in system memory (0: none; Buffer::Buffer).
 std::atomic<uint64_t> g_forced_spill_bytes {[] {
-	const char* value = std::getenv("ARCH_TEST_BUFFER_SPILL_MB");
+	const char* value = std::getenv("KYTY_TEST_BUFFER_SPILL_MB");
 	const auto  mib   = value != nullptr ? std::strtoull(value, nullptr, 10) : 0ull; // ("-1": ULLONG_MAX, off)
 	return mib < (uint64_t {1} << 44u) ? mib << 20u : uint64_t {0};
 }()};
 
-// ARCH_TEST_BUFFER_FAIL_MB: the least size of the next buffer whose first 5 tries fail (0: none; Buffer::Buffer).
+// KYTY_TEST_BUFFER_FAIL_MB: the least size of the next buffer whose first 5 tries fail (0: none; Buffer::Buffer).
 std::atomic<uint64_t> g_forced_failure_bytes {[] {
-	const char* value = std::getenv("ARCH_TEST_BUFFER_FAIL_MB");
+	const char* value = std::getenv("KYTY_TEST_BUFFER_FAIL_MB");
 	const auto  mib   = value != nullptr ? std::strtoull(value, nullptr, 10) : 0ull;
 	return mib < (uint64_t {1} << 44u) ? mib << 20u : uint64_t {0};
 }()};
@@ -214,13 +214,13 @@ Buffer::Buffer(GraphicContext& graphics, CommandScheduler& scheduler, MemoryUsag
                uint64_t cpu_address, vk::BufferUsageFlags flags, uint64_t size)
     : m_graphics(&graphics), m_scheduler(&scheduler), m_usage(usage), m_cpu_address(cpu_address),
       m_size(size) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	EXIT_IF(graphics.allocator == nullptr || size == 0);
 
 	vk::BufferCreateInfo buffer_info {};
 	buffer_info.size        = size;
 	buffer_info.usage       = flags;
-	// ARCH_READBACK_QUEUE: the transfer queue reads guest buffers and writes download buffers.
+	// KYTY_READBACK_QUEUE: the transfer queue reads guest buffers and writes download buffers.
 	const uint32_t families[] {graphics.queue_family, graphics.readback_family};
 	if (graphics.readback_family != static_cast<uint32_t>(-1)) {
 		buffer_info.sharingMode           = vk::SharingMode::eConcurrent;
@@ -246,7 +246,7 @@ Buffer::Buffer(GraphicContext& graphics, CommandScheduler& scheduler, MemoryUsag
 	                                     ? VkMemoryPropertyFlags {}
 	                                     : VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 
-	// ARCH_TEST_BUFFER_SPILL_MB=<n> (a test): the first game buffer (device-local, with device addresses and a guest
+	// KYTY_TEST_BUFFER_SPILL_MB=<n> (a test): the first game buffer (device-local, with device addresses and a guest
 	// address) of at least n MiB is made in the memory types without video memory, as one is when video memory is
 	// full, so that its move back can be watched (BufferCache::MoveSpilledBufferBack). (A GPU without such types: no
 	// change.)
@@ -265,7 +265,7 @@ Buffer::Buffer(GraphicContext& graphics, CommandScheduler& scheduler, MemoryUsag
 	if (usage == MemoryUsage::DeviceLocal && with_bda && cpu_address != 0 && !forced_spill)
 		allocation_info.pool = graphics.game_buffer_pool;
 
-	// ARCH_TEST_BUFFER_FAIL_MB=<n> (a test): the first game buffer of at least n MiB fails its first 5 tries, as when
+	// KYTY_TEST_BUFFER_FAIL_MB=<n> (a test): the first game buffer of at least n MiB fails its first 5 tries, as when
 	// memory runs short, so that the retry (GraphicContext::RetryAllocation) can be watched.
 	int forced_failures =
 	    usage == MemoryUsage::DeviceLocal && with_bda && cpu_address != 0 && TakeAtLeast(g_forced_failure_bytes, size) ? 5 : 0;
@@ -311,7 +311,7 @@ Buffer::Buffer(GraphicContext& graphics, CommandScheduler& scheduler, MemoryUsag
 	m_coherent = (properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0;
 	if (usage == MemoryUsage::DeviceLocal && (properties & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) == 0) {
 		m_in_system_memory = true;
-		graphics.ReportMemoryFallback(forced_spill ? "a GPU buffer is in system memory (ARCH_TEST_BUFFER_SPILL_MB)"
+		graphics.ReportMemoryFallback(forced_spill ? "a GPU buffer is in system memory (KYTY_TEST_BUFFER_SPILL_MB)"
 		                                           : "a GPU buffer is in system memory",
 		                              size);
 	}
@@ -355,7 +355,7 @@ Buffer::Buffer(GraphicContext& graphics, CommandScheduler& scheduler, uint64_t c
 Buffer::~Buffer() {
 	DeviceFault::NoteDestroyed(m_device_address);
 	if (m_buffer != nullptr) {
-		if (arch_local_buffer_reclaim_mode.load(std::memory_order_relaxed) != 0) {
+		if (kyty_local_buffer_reclaim_mode.load(std::memory_order_relaxed) != 0) {
 			Reclaimer().Push(m_graphics->allocator, m_buffer, m_allocation);
 		} else {
 			vmaDestroyBuffer(m_graphics->allocator, m_buffer, m_allocation);

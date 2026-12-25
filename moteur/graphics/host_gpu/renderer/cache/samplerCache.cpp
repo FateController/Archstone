@@ -33,7 +33,7 @@ SamplerCache::~SamplerCache() {
 
 bool UpscaleBiasApplies(bool pixel, uint32_t color_targets) {
 	static const uint32_t least = [] {
-		const char* value = std::getenv("ARCH_UPSCALE_LOD_BIAS_TARGETS");
+		const char* value = std::getenv("KYTY_UPSCALE_LOD_BIAS_TARGETS");
 		return value != nullptr && *value != 0 ? static_cast<uint32_t>(std::strtoul(value, nullptr, 10)) : 3u;
 	}();
 	return pixel && (color_targets == 0 || color_targets >= least);
@@ -43,13 +43,14 @@ vk::Sampler SamplerCache::GetSampler(const ShaderSamplerResource& r, bool materi
 	// (A material's sampler is one of its own only while the upscaler's bias is on: else it would be the same one.)
 	const auto biased = static_cast<uint32_t>(material) *
 	                    static_cast<uint32_t>(g_upscale_lod_bias.load(std::memory_order_relaxed) != 0.0f);
-	const auto aniso_f1 = material ? static_cast<uint32_t>(std::clamp(ReglagesVif::Aniso(), 0, 4)) : 0u; // [f1-direct] 0 le jeu, 1 a 4 : 2x a 16x
 	// [f1-direct] surfaces 3D : le jeu n'affine qu'elles (biais sous -0,4) ; textes et interface gardent tout leur detail
 	const float demande = static_cast<float>(static_cast<int16_t>((r.LodBias() ^ 0x2000u) - 0x2000u)) / 256.0f;
 	const bool  surface = demande < -0.4f && ReglagesVif::Direct();
-	const auto  rapport = surface ? ReglagesVif::g_rapport.load(std::memory_order_relaxed) : 0u;
-	const auto  finesse = surface ? ReglagesVif::g_nettete_tex.load(std::memory_order_relaxed) : 0;
-	const auto  qualite = surface ? ReglagesVif::g_qualite_tex.load(std::memory_order_relaxed) : 0;
+	const bool  monde    = material || surface;
+	const auto  aniso_f1 = monde ? static_cast<uint32_t>(std::clamp(ReglagesVif::Aniso(), 0, 4)) : 0u; // [f1-direct] 0 le jeu, 1 a 4 : 2x a 16x
+	const auto  rapport  = monde ? ReglagesVif::g_rapport.load(std::memory_order_relaxed) : 0u;
+	const auto  finesse  = monde ? ReglagesVif::g_nettete_tex.load(std::memory_order_relaxed) : 0;
+	const auto  qualite  = monde ? ReglagesVif::g_qualite_tex.load(std::memory_order_relaxed) : 0;
 	const SamplerKey key {r.fields[0], r.fields[1], r.fields[2], r.fields[3],
 	                      biased | (aniso_f1 << 8u) | static_cast<uint32_t>(qualite) << 12u | static_cast<uint32_t>(finesse) << 14u | rapport << 18u};
 	// Samplers live as long as the cache: a thread's recent lookups need neither the lock nor
@@ -179,8 +180,11 @@ vk::Sampler SamplerCache::GetSampler(const ShaderSamplerResource& r, bool materi
 	sampler_info.addressModeV = to_vk_address_mode(r.ClampY());
 	sampler_info.addressModeW = to_vk_address_mode(r.ClampZ());
 	sampler_info.mipLodBias =
-	    surface ? ReglagesVif::Finesse(demande, rapport, finesse) : demande;
-	if (qualite > 0 && min_lod < max_lod) min_lod = std::min(min_lod + static_cast<float>(qualite), max_lod); // Haute, Moyenne
+	    monde ? ReglagesVif::Finesse(demande, rapport, finesse) : demande;
+	if (qualite >= 3 && min_lod < max_lod) {
+		const float decalage = qualite == 3 ? 0.5f : qualite == 4 ? 1.0f : 1.5f;
+		min_lod = std::min(min_lod + decalage, max_lod); // 3 Go (+0.5), 2 Go (+1.0), 1 Go (+1.5)
+	}
 	// The upscaler's texture LOD bias (SetUpscaleLodBias; issue #224): textures read at the output's resolution, not the
 	// 3D's. Only the materials' samplers (`material`, UpscaleBiasApplies), anisotropic and mipmapped: the frame's other
 	// passes read their images and lighting at levels they pick themselves, which a sampler's bias moves too.

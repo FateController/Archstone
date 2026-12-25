@@ -1,20 +1,20 @@
 // SceneGuardAtLoad.cpp - gardes anti-plantage des scenes de Demon's Souls (Claude, 05/12).
 //
-// Logique reprise de ArchGPU (loader/demonsSoulsSceneGuard.cpp, GPL-2) et reecrite pour ArchShim : pose au
-// chargement du PRX, comme SpinBackoffAtLoad / GpuPagesAtLoad. Arch a constate en jeu (1-1, Latria, Nexus,
+// Logique reprise de KytyPS5 (loader/demonsSoulsSceneGuard.cpp, GPL-2) et reecrite pour KytyShim : pose au
+// chargement du PRX, comme SpinBackoffAtLoad / GpuPagesAtLoad. Kyty a constate en jeu (1-1, Latria, Nexus,
 // Shrine of Storms, "sauvegarder et quitter") des plantages de job workers sur des enfants NULS dans l'arbre de
 // scene, un objet d'evenement nul, un personnage nul dans la boucle du ChrInsMan et un job physique sans objet.
-// Ici, comme chez Arch :
+// Ici, comme chez Kyty :
 //   - 8 parcours de l'arbre (find / visit / collect) : un noeud nul = rien trouve / rien visite / compte du vecteur ;
 //   - les dispatchs d'evenements : un objet nul = rien a dispatcher ;
 //   - les boucles d'enfants (6 boucles de passage de bits, groupe, virtuelle, id, personnages) : un enfant nul
 //     (ou un index hors du compte, pour les personnages) passe au suivant ;
 //   - le pas d'un job physique sans objet sort par la sortie normale du pas (sans l'assert int 0x41).
-// Difference avec Arch : pas de vidage de fils (SCENE-NULL) ; des compteurs atomiques, imprimes toutes les 30 s
+// Difference avec Kyty : pas de vidage de fils (SCENE-NULL) ; des compteurs atomiques, imprimes toutes les 30 s
 // s'ils ont bouge ([scene-guard]). Aucun registre non volatil n'est touche ; les chemins "nul" ne font qu'un
 // `lock inc` sur un compteur adresse en RIP-relatif.
 //
-// Sites : trouves par motif dans .elf0 (memes motifs que Arch, offsets .elf0 = offsets eboot 01.007.000).
+// Sites : trouves par motif dans .elf0 (memes motifs que Kyty, offsets .elf0 = offsets eboot 01.007.000).
 // Tout ou rien par famille : un motif absent ou ambigu = famille non posee (journal), le reste continue.
 // Stubs + compteurs : 2 pages allouees librement ; site -> tremplin (bourrage int3 de .elf0) -> stub.
 //
@@ -97,7 +97,7 @@ std::vector<unsigned char*> FindAll(const Section& s, const Pattern& p, size_t l
     return out;
 }
 
-// ---- motifs (ArchGPU, demonsSoulsSceneGuard.cpp) ----
+// ---- motifs (KytyPS5, demonsSoulsSceneGuard.cpp) ----
 enum class Empty : uint8_t { Zero, Count8, Count32 };
 struct Traversal {
     const char* code[2];
@@ -154,6 +154,8 @@ struct Counters {
     volatile int64_t dispatches;
     volatile int64_t children;
     volatile int64_t jobs;
+    volatile int64_t displayMenu;
+    volatile int64_t gameMenuOpen;
 };
 Counters* g_counters = nullptr;
 
@@ -327,9 +329,32 @@ void Install() {
         std::fprintf(stderr, "[scene-guard] refuse : VirtualAlloc, code du jeu intact\n");
         return;
     }
+    // [skip-attract] (24/12, demande Fate) : quand ARCHSTONE_SKIP_INTRO=1 :
+    // 1) PlayMovie(0) (0x9c5ae0) retourne aussitot (filet de securite si idle attract).
+    // 2) AdvertiseMovie (0xbc7a60) : NOP sur `je 0xbc7a85` (74 1b -> 90 90) pour sauter directement a InitMenuData (0x1d) sans flash 1 image.
+    // 3) LoadGameStep::NetWorkCheck (0xbbe3a7) : `leaq 0x329e208(%rip), %rsi` (transparent) -> `0x329e20c` (noir, +4) pour eviter le flash 5 images entre Continuer et le brouillard.
+    unsigned char* playMovieSite = nullptr;
+    unsigned char* advSkipJe = nullptr;
+    unsigned char* contFadeLea = nullptr;
+    if (const char* si = std::getenv("ARCHSTONE_SKIP_INTRO"); si != nullptr && si[0] == '1') {
+        const Pattern kPlayMoviePat("55 48 89 e5 41 57 41 56 41 54 53 48 83 ec 20 4c 8b 35 ?? ?? ?? ?? 89 fb");
+        if (auto found = FindAll(s, kPlayMoviePat, 2); found.size() == 1) { playMovieSite = found[0]; }
+        const Pattern kAdvPat("48 83 3d e8 8f 6d 02 00 74 1b c7 43 0c 1d 00 00 00");
+        if (auto found = FindAll(s, kAdvPat, 2); found.size() == 1) { advSkipJe = found[0] + 8; }
+        const Pattern kContFadePat("48 8d 35 5a fe 6d 02");
+        if (auto found = FindAll(s, kContFadePat, 2); found.size() == 1) { contFadeLea = found[0] + 3; }
+    }
+    // [menu-natif-etat] (24/12, demande Fate 20h27) : lit le retour de UISceneManager::IsAnySceneOnStack (0x11ea6c0,
+    // appele a chaque image a .elf0+0x3fc8b) -> gameMenuOpen = 1 quand un menu du jeu est ouvert, 0 en gameplay.
+    // Permet a F1 d'etre 100 % plein ecran opaque au menu du jeu et transparent avec apercu en gameplay.
+    unsigned char* gameMenuSite = nullptr;
+    {
+        const Pattern kGameMenuPat("e8 30 aa da 00 4c 8b a3 e8 55 a1 00 4c 8d 6d a0");
+        if (auto found = FindAll(s, kGameMenuPat, 2); found.size() == 1) { gameMenuSite = found[0] + 5; }
+    }
     // Assez de tremplins pour tous les sites ? (compte avant toute ecriture : tout ou rien)
     {
-        size_t need = (traversals ? 8 : 0) + dispatches.size() + loops.size() + (jobLoad != nullptr ? 1 : 0), have = 0;
+        size_t need = (traversals ? 8 : 0) + dispatches.size() + loops.size() + (jobLoad != nullptr ? 1 : 0) + (playMovieSite != nullptr ? 1 : 0) + (gameMenuSite != nullptr ? 1 : 0) + 1, have = 0;
         for (size_t i = 0; i + 16 <= s.size && have < need; i++) {
             if (s.base[i] != 0xC3) { continue; }
             bool pad = true;
@@ -397,6 +422,16 @@ void Install() {
         e.lockInc(&g_counters->children);
         e.jmpAbs(l.increment);
     }
+    // [gpu-collision-guard] (24/12, crashs 01h46 & 02h09 a DSRemake.exe+0xa3e820 / .elf0+0xa2e820) :
+    // GpuCollision Narrowphase lit scene=[rax+rsi*8], rsi=[rax+0xe0], rcx=[rax+0xb0] ; si un scene_idx est vide/reinitialise
+    // pendant un chargement/mort, rsi==0 plante en 0xc0000005. On saute simplement cette entree vers inc rax (+0xe2e7d4).
+    const Pattern kNarrowPat("48 8b 04 f0 48 8b b0 e0 00 00 00 48 8b 88 b0 00 00 00 89 f8 44 8b 2c 86");
+    unsigned char* narrowSite = nullptr;
+    if (auto found = FindAll(s, kNarrowPat, 2); found.size() == 1) {
+        const unsigned char* inc = found[0] - 0x38;
+        if (inc >= s.base && inc[0] == 0x48 && inc[1] == 0xFF && inc[2] == 0xC0) { narrowSite = found[0]; }
+    }
+
     unsigned char* jobStub = nullptr;
     if (jobLoad != nullptr) {
         e.align16();
@@ -409,6 +444,47 @@ void Install() {
         e.here(jz);
         e.lockInc(&g_counters->jobs);
         e.jmpAbs(jobExit);
+    }
+    unsigned char* narrowStub = nullptr;
+    if (narrowSite != nullptr) {
+        e.align16();
+        narrowStub = e.p;
+        e.bytes({0x48, 0x8B, 0x04, 0xF0});                         // mov rax, [rax+rsi*8]
+        e.testReg(0);                                              // test rax, rax
+        unsigned char* jz1 = e.jccShort(0x74);
+        e.bytes({0x48, 0x8B, 0xB0, 0xE0, 0x00, 0x00, 0x00});       // mov rsi, [rax+0xe0]
+        e.testReg(6);                                              // test rsi, rsi
+        unsigned char* jz2 = e.jccShort(0x74);
+        e.bytes({0x48, 0x8B, 0x88, 0xB0, 0x00, 0x00, 0x00});       // mov rcx, [rax+0xb0]
+        e.testReg(1);                                              // test rcx, rcx
+        unsigned char* jz3 = e.jccShort(0x74);
+        e.jmpAbs(narrowSite + 18);                                 // retour a mov eax, edi
+        e.here(jz1); e.here(jz2); e.here(jz3);
+        e.lockInc(&g_counters->children);
+        e.bytes({0x48, 0x8B, 0x45, 0x88});                         // mov rax, [rbp-0x78]
+        e.jmpAbs(narrowSite - 0x38);                               // saut vers inc rax
+    }
+    unsigned char* playMovieStub = nullptr;
+    if (playMovieSite != nullptr) {
+        e.align16();
+        playMovieStub = e.p;
+        e.bytes({0x85, 0xFF});                                     // test edi, edi (movieId == 0 : Movie_AttractMovie ?)
+        unsigned char* jz = e.jccShort(0x74);                      // jz skip
+        e.raw(playMovieSite, 6);                                   // push rbp; mov rbp, rsp; push r15
+        e.jmpAbs(playMovieSite + 6);                               // suite normale pour toutes les autres videos
+        e.here(jz);
+        e.u8(0xC3);                                                // ret (g_current_movie reste -1 -> film fini)
+    }
+    unsigned char* gameMenuStub = nullptr;
+    if (gameMenuSite != nullptr) {
+        e.align16();
+        gameMenuStub = e.p;
+        e.bytes({0x88, 0x05});                                     // mov byte ptr [rip+disp32], al (0 ou 1)
+        const int64_t disp = reinterpret_cast<int64_t>(&g_counters->gameMenuOpen) - reinterpret_cast<int64_t>(e.p + 4);
+        const auto d32 = static_cast<int32_t>(disp);
+        e.raw(reinterpret_cast<const unsigned char*>(&d32), 4);
+        e.bytes({0x4C, 0x8B, 0xA3, 0xE8, 0x55, 0xA1, 0x00});       // mov r12, [rbx+0xa155e8]
+        e.jmpAbs(gameMenuSite + 7);
     }
     const size_t codeSize = static_cast<size_t>(e.p - mem);
     if (codeSize > 0x1000) {
@@ -435,12 +511,27 @@ void Install() {
     for (size_t i = 0; i < dispatches.size(); i++) { pose(dispatches[i], dispStubs[i], 5); }
     for (size_t i = 0; i < loops.size(); i++) { pose(loops[i].load, loopStubs[i], loops[i].moved); }
     if (jobLoad != nullptr) { pose(jobLoad, jobStub, 9); }
+    if (narrowSite != nullptr) { pose(narrowSite, narrowStub, 18); }
+    if (playMovieSite != nullptr) { pose(playMovieSite, playMovieStub, 6); }
+    if (gameMenuSite != nullptr) { pose(gameMenuSite, gameMenuStub, 7); }
+    auto patchInline = [](unsigned char* at, const unsigned char* bytes, size_t n) {
+        DWORD prot = 0;
+        if (::VirtualProtect(at, n, PAGE_EXECUTE_READWRITE, &prot) != 0) {
+            std::memcpy(at, bytes, n);
+            ::VirtualProtect(at, n, prot, &prot);
+            ::FlushInstructionCache(::GetCurrentProcess(), at, n);
+            return true;
+        }
+        return false;
+    };
+    const bool advOk  = advSkipJe != nullptr && patchInline(advSkipJe, reinterpret_cast<const unsigned char*>("\x90\x90"), 2);
+    const bool contOk = contFadeLea != nullptr && patchInline(contFadeLea, reinterpret_cast<const unsigned char*>("\x5e"), 1);
     if (failed != 0) {
         std::fprintf(stderr, "[scene-guard] ATTENTION : %u site(s) non poses (tremplin), %u poses\n", failed, posed);
     }
 
-    std::fprintf(stderr, "[scene-guard] pose : parcours=%d evenements=%zu boucles=%zu job-physique=%d, stubs %zu o a 0x%llx\n",
-                 traversals ? 8 : 0, dispatches.size(), loops.size(), jobLoad != nullptr ? 1 : 0, codeSize,
+    std::fprintf(stderr, "[scene-guard] pose : parcours=%d evenements=%zu boucles=%zu job-physique=%d gpu-collision=%d skip-attract=%d seamless=%d/%d game-menu=%d, stubs %zu o a 0x%llx\n",
+                 traversals ? 8 : 0, dispatches.size(), loops.size(), jobLoad != nullptr ? 1 : 0, narrowSite != nullptr ? 1 : 0, playMovieSite != nullptr ? 1 : 0, advOk ? 1 : 0, contOk ? 1 : 0, gameMenuSite != nullptr ? 1 : 0, codeSize,
                  static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(mem)));
     for (const auto& l: loops) {
         std::fprintf(stderr, "[scene-guard]   boucle .elf0+0x%llx (r%u, %u o deplaces)\n",
@@ -456,3 +547,10 @@ struct SceneGuardAtLoad {
 [[maybe_unused]] SceneGuardAtLoad g_sceneGuardAtLoad;
 
 } // namespace
+
+extern "C" int64_t ArchstoneDisplayMenuSeq() {
+    return g_counters != nullptr ? g_counters->displayMenu : 0;
+}
+extern "C" int64_t ArchstoneGameMenuOpen() {
+    return g_counters != nullptr ? g_counters->gameMenuOpen : 0;
+}

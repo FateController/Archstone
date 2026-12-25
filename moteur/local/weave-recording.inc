@@ -113,7 +113,7 @@ public:
         Walk(last ? calls : end, target, begin, end);
         if (last) Release();
     }
-    // ARCH_WEAVE_SECONDARIES. Its worker, before the buffer is handed on: calls [0, end) executed into `target` (a
+    // KYTY_WEAVE_SECONDARIES. Its worker, before the buffer is handed on: calls [0, end) executed into `target` (a
     // secondary), none destroyed and the replay's walk untouched, so a part's replay can still run them.
     [[nodiscard]] bool Record(VkCommandBuffer target, uint64_t end) {
         if (failed || end == 0 || end > calls || walked != 0) return false;
@@ -152,7 +152,7 @@ private:
     uint64_t calls = 0;
     bool failed = false;
     uint64_t taken = 0; // (the GPU thread's: the end of the parts taken)
-    // (ARCH_WEAVE_SECONDARIES: its worker's secondary of calls [0, secondary_end), and where it goes back.)
+    // (KYTY_WEAVE_SECONDARIES: its worker's secondary of calls [0, secondary_end), and where it goes back.)
     VkCommandBuffer secondary = VK_NULL_HANDLE;
     uint64_t secondary_end = 0;
     void (*back)(void*, VkCommandBuffer, uint64_t) = nullptr;
@@ -199,7 +199,7 @@ private:
 
 namespace {
 // Threads with a buffer open (BeginApart to EndApart). While there are none, ApartStream is one relaxed load, and a
-// thread with no stream of its own (the upload worker, or any thread while ARCH_VULKAN_RECORDING=0) never reads its
+// thread with no stream of its own (the upload worker, or any thread while KYTY_VULKAN_RECORDING=0) never reads its
 // thread-local. A worker always sees its own increment.
 std::atomic<uint32_t> g_apart_threads {0};
 // The calling thread's open buffer, which every call recorded apart tests (a plain pointer), and its owner, which also

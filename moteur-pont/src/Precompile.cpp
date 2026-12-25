@@ -1,5 +1,5 @@
 // [preparation] Les programmes graphiques fabriques d'avance PAR NOTRE MOTEUR (memes traductions, donc memes cles que le jeu). Partie de Fate du
-// 23/12 15h00 : la reserve faite par l'outil de ArchGPU-DSW etait lue mais ne servait pas. Aucun jeu lance.
+// 23/12 15h00 : la reserve faite par l'outil de KytyPS5-DSW etait lue mais ne servait pas. Aucun jeu lance.
 // ARCHSTONE_PREPARE = "merge" ou "liste.seeds|morceau|morceaux|fils|plan.bin|essai"   (essai = 1 : compte seulement)
 #include "prx/libSceAgcDriver/ArchstoneBridge/src/Runtime.hpp"
 #include "common/threads.h"
@@ -10,9 +10,9 @@
 #include <sstream>
 #include <string>
 #include <vector>
-#ifdef ARCH_STATIC_PRECOMPILE   // module de preparation (pont/sortie/prep) ; dans le jeu : rien
+#ifdef KYTY_STATIC_PRECOMPILE   // module de preparation (pont/sortie/prep) ; dans le jeu : rien
 namespace Libs::Graphics { bool CreateHeadlessGraphicContext(GraphicContext& graphic_ctx); }
-namespace ArchShim {
+namespace KytyShim {
 void StartRuntime();
 namespace Entry {
 [[noreturn]] void PreparerProgrammes(const char* demande) {
@@ -37,5 +37,5 @@ namespace Entry {
 }
 }
 #else
-namespace ArchShim::Entry { [[noreturn]] void PreparerProgrammes(const char*) { std::fprintf(stderr, "[preparation] pas dans ce module\n"); std::fflush(nullptr); std::_Exit(4); } }
+namespace KytyShim::Entry { [[noreturn]] void PreparerProgrammes(const char*) { std::fprintf(stderr, "[preparation] pas dans ce module\n"); std::fflush(nullptr); std::_Exit(4); } }
 #endif

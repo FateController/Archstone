@@ -119,7 +119,7 @@ bool EnumerateAddressProbe(const DescriptorSource::IndirectImage& probe, const I
                            uint64_t records_base, uint64_t heap_base, const SrtRuntime& runtime,
                            AddressProbeCandidates& result);
 // A dense indirect image's candidates (DescriptorSource::IndirectImage with a key bound and no loop bound:
-// ARCH_SPEC_PAIR_DENSE_INDIRECT's vertex and pixel programs) as resource materialization enumerates them
+// KYTY_SPEC_PAIR_DENSE_INDIRECT's vertex and pixel programs) as resource materialization enumerates them
 // (MaterializeDenseIndirectImage, the same function): the keys 0..key_bound-1 in order, each key's candidate, the
 // candidates' descriptors (unreadable entries fail it; invalid ones null; those of other classes than the dominant one
 // null), each once. For table mode, the heap's address evaluated by the renderer, over the guest memory `runtime` reads.
@@ -130,7 +130,7 @@ bool EnumerateDense(const DescriptorSource::IndirectImage& probe, const ImageRes
 // TablePlan::IndirectCapacity elements whatever its candidates' count, so one table program takes any count (the
 // draw's or dispatch's own null past them), and with the search a table program makes from its block. The snapshot's
 // images (when given) are padded with null descriptors alike. False, unchanged, where table mode takes none: other
-// than one table, fmask images, more candidates. `multiple_roots` (ARCH_SPEC_PAIR_DENSE_INDIRECT, the pipeline cache's
+// than one table, fmask images, more candidates. `multiple_roots` (KYTY_SPEC_PAIR_DENSE_INDIRECT, the pipeline cache's
 // switch): several tables, each root's group so (TableIndirectFormRoots); without it, refused as before.
 bool TableIndirectForm(ResourceSpecialization& specialization, std::vector<DescriptorValue>* snapshot_images,
                        bool multiple_roots = false);

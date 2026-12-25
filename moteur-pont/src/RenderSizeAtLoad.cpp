@@ -1,7 +1,7 @@
-// RenderSizeAtLoad.cpp - taille du rendu 3D de Demon's Souls, portage de ArchGPU (loader/demonsSoulsRenderSize.cpp,
+// RenderSizeAtLoad.cpp - taille du rendu 3D de Demon's Souls, portage de KytyPS5 (loader/demonsSoulsRenderSize.cpp,
 // GPL-2, commit 65433d2). Le mode Performance calcule la 3D en 2560x1440 puis la reconstruit en 3840x2160 ; seule la
 // taille de la 3D change ici, l'interface et la sortie restent en 4K.
-// Reglage : ARCH_RENDER_HEIGHT, ou render-height.txt dans APS5_LEVER_DIR (480 a 2160, 16:9). Absent, 0 ou taille d'origine : inerte.
+// Reglage : KYTY_RENDER_HEIGHT, ou render-height.txt dans APS5_LEVER_DIR (480 a 2160, 16:9). Absent, 0 ou taille d'origine : inerte.
 // Pose au chargement du PRX, avant tout code invite. Les trois endroits sont verifies avant la moindre ecriture.
 
 #include <windows.h>
@@ -87,7 +87,7 @@ unsigned char* UniqueData(const std::vector<Range>& all, const void* data, size_
 }
 
 uint32_t Requested() {
-    if (const char* v = std::getenv("ARCH_RENDER_HEIGHT"); v != nullptr && *v != 0) { return static_cast<uint32_t>(std::strtoul(v, nullptr, 10)); }
+    if (const char* v = std::getenv("KYTY_RENDER_HEIGHT"); v != nullptr && *v != 0) { return static_cast<uint32_t>(std::strtoul(v, nullptr, 10)); }
     const char* dir = std::getenv("APS5_LEVER_DIR");
     if (dir == nullptr) { return 0; }
     uint32_t height = 0;
@@ -297,7 +297,7 @@ bool PoserSortie(const std::vector<Range>& all, bool pro) {
 
 void ApplySize(const std::vector<Range>& all, uint32_t height, bool pro) {
     PoserSortie(all, pro);
-    const char* libre = std::getenv("ARCHSTONE_3D_LIBRE");   // [greffe2] sans la voie PS5 Pro, la 3D peut rester plus petite que la sortie (comme ArchGPU-DSW, 720 vers 1080)
+    const char* libre = std::getenv("ARCHSTONE_3D_LIBRE");   // [greffe2] sans la voie PS5 Pro, la 3D peut rester plus petite que la sortie (comme KytyPS5-DSW, 720 vers 1080)
     const bool  garde = libre != nullptr && libre[0] == '1';
     if ((!pro && !garde) || height > g_sortie) { height = height != 0 ? g_sortie : 0; }   // lancement TAA : la 3D est a la taille de la sortie
     if (pro) {

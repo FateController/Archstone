@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace ArchShim::SystemContent {
+namespace KytyShim::SystemContent {
 
 namespace {
 
@@ -322,7 +322,7 @@ public:
 
 private:
     static void Report(const std::filesystem::path& path, const char* problem) {
-        std::fprintf(stderr, "[arch] %s (%s) %s: the Arch core sees no param.sfo values (no TITLE_ID: no Vulkan pipeline cache, no per-title shortcuts)\n", ParamJsonGuestPath, path.c_str(), problem);
+        std::fprintf(stderr, "[kyty] %s (%s) %s: the Kyty core sees no param.sfo values (no TITLE_ID: no Vulkan pipeline cache, no per-title shortcuts)\n", ParamJsonGuestPath, path.c_str(), problem);
         std::fflush(stderr);
     }
 
@@ -398,7 +398,7 @@ namespace Loader {
 
 bool SystemContentParamSfoGetInt(const char* name, int32_t* value) {
     if (name == nullptr || value == nullptr) return false;
-    const auto* param = ArchShim::SystemContent::Params().Find(name);
+    const auto* param = KytyShim::SystemContent::Params().Find(name);
     if (param == nullptr || param->isText) return false;
     *value = param->number;
     return true;
@@ -406,7 +406,7 @@ bool SystemContentParamSfoGetInt(const char* name, int32_t* value) {
 
 bool SystemContentParamSfoGetString(const char* name, std::string* value) {
     if (name == nullptr || value == nullptr) return false;
-    const auto* param = ArchShim::SystemContent::Params().Find(name);
+    const auto* param = KytyShim::SystemContent::Params().Find(name);
     if (param == nullptr || !param->isText) return false;
     *value = param->text;
     return true;
@@ -414,7 +414,7 @@ bool SystemContentParamSfoGetString(const char* name, std::string* value) {
 
 bool SystemContentParamSfoGetString(const char* name, char* value, size_t value_size) {
     if (name == nullptr || value == nullptr) return false;
-    const auto* param = ArchShim::SystemContent::Params().Find(name);
+    const auto* param = KytyShim::SystemContent::Params().Find(name);
     if (param == nullptr || !param->isText || param->text.size() + 1 > value_size) return false;
     std::memcpy(value, param->text.c_str(), param->text.size() + 1);
     return true;

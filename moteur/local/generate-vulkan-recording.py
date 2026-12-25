@@ -141,7 +141,7 @@ def generate(registry, header):
             # A passive producer (a speculation thread's worker packets) records commands only: its host calls
             # (descriptor writes, view destruction) are made at once, as on a thread without a producer. A discarded
             # segment must not leave a set its thread's caches published unwritten.
-            stream_expr = 'RecordingStream()' if name.startswith('vkCmd') else '(arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 && t_passive ? nullptr : RecordingStream())'
+            stream_expr = 'RecordingStream()' if name.startswith('vkCmd') else '(kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 && t_passive ? nullptr : RecordingStream())'
             mutates_state = (name.startswith('vkCmdSet') or name.startswith('vkCmdBindPipeline') or
                              name.startswith('vkCmdBindShaders') or name.startswith('vkCmdExecute') or
                              name.startswith('vkCmdBeginRenderPass') or name.startswith('vkCmdNextSubpass'))

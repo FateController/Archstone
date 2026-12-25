@@ -14,14 +14,14 @@
 #include <cstring>
 #include <string>
 
-// ARCH_COMPUTE_CHAIN=0: no chains (10-14, the 8 GB laptop's GPU hangs at 2-2, a TDR in ~half of the 10-minute tours
+// KYTY_COMPUTE_CHAIN=0: no chains (10-14, the 8 GB laptop's GPU hangs at 2-2, a TDR in ~half of the 10-minute tours
 // with chains: none in 8 tours without them, at ~25% less fps there). Fencing only the culling, list-building or atomic
 // programs, a chain length cap of 8, or barriers for every V#, image and BDA read overlap did not stop them, nor did
 // fencing the programs that continue chains most (10-18, an RTX 3080 Laptop at the 1-1 arena: with fe938d3a2d22b5c2
 // fenced the hangs were rarer, and an RTX 5090 lost 12% of its frame rate).
 extern "C" {
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_compute_chain_mode {[] {
-	const char* value = std::getenv("ARCH_COMPUTE_CHAIN");
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_compute_chain_mode {[] {
+	const char* value = std::getenv("KYTY_COMPUTE_CHAIN");
 	return value != nullptr && value[0] == '0' ? 0u : 1u;
 }()};
 }
@@ -38,12 +38,12 @@ bool IsSupportedGame() {
 
 bool ComputeChains() {
 	static const bool reported = [] {
-		if (arch_local_compute_chain_mode.load(std::memory_order_relaxed) == 0)
-			std::printf("Compute chains: off (ARCH_COMPUTE_CHAIN=0)\n");
+		if (kyty_local_compute_chain_mode.load(std::memory_order_relaxed) == 0)
+			std::printf("Compute chains: off (KYTY_COMPUTE_CHAIN=0)\n");
 		return true;
 	}();
 	(void)reported;
-	return IsSupportedGame() && arch_local_compute_chain_mode.load(std::memory_order_relaxed) != 0;
+	return IsSupportedGame() && kyty_local_compute_chain_mode.load(std::memory_order_relaxed) != 0;
 }
 
 // The engine's cs_memset32 shader (coredata/enginesupport/shaders/_ps5/cs_memset32) as the builds seen have it:
@@ -80,9 +80,9 @@ bool TryLinearCopy(const LinearCopyDispatch& dispatch, BufferCache& cache, uint3
 	return true;
 }
 
-// (Diagnostic, ARCH_LINEAR_COPY_TRACE: why a dispatch of the copy shader took the shader path.)
+// (Diagnostic, KYTY_LINEAR_COPY_TRACE: why a dispatch of the copy shader took the shader path.)
 static void LinearCopyRefused(const char* reason, uint64_t dst = 0, uint64_t count = 0, uint64_t period = 0) {
-	static const bool           trace = std::getenv("ARCH_LINEAR_COPY_TRACE") != nullptr;
+	static const bool           trace = std::getenv("KYTY_LINEAR_COPY_TRACE") != nullptr;
 	static std::atomic<uint32_t> printed {0};
 	if (trace && printed.fetch_add(1) < 300)
 		std::printf("LINEAR-COPY-REFUSED %s dst 0x%llx count %llu period %llu\n", reason,
@@ -129,7 +129,7 @@ std::optional<LinearCopy> LinearCopyOf(const LinearCopyDispatch& dispatch, uint3
 	if (!LibKernel::Memory::IsUniqueGuestBackingRangeAcrossMappings(src, bytes) ||
 	    !LibKernel::Memory::IsUniqueGuestBackingRangeAcrossMappings(dst, bytes) ||
 	    !LibKernel::Memory::IsUniqueGuestBackingRangeAcrossMappings(parameters.Base48(), 16)) {
-		static const bool trace = std::getenv("ARCH_LINEAR_COPY_TRACE") != nullptr;
+		static const bool trace = std::getenv("KYTY_LINEAR_COPY_TRACE") != nullptr;
 		if (trace)
 			std::printf("LINEAR-COPY-MAPPINGS src 0x%llx end 0x%llx dst 0x%llx end 0x%llx bytes 0x%llx\n",
 			            static_cast<unsigned long long>(src), static_cast<unsigned long long>(LibKernel::Memory::MappingEnd(src)),

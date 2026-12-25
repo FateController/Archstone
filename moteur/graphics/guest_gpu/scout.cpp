@@ -30,11 +30,11 @@
 
 extern "C" {
 // 1 (on). A machine without spare CPUs gets the scout only while the spin gate is open (spin-gate.h). Steam Deck builds:
-// 0 until it has been measured on the Deck's four cores (ARCH_SCOUT=1 turns it on).
-#if defined(ARCH_STEAM_DECK)
-[[gnu::used]] volatile std::atomic_uint32_t arch_local_scout_mode {0};
+// 0 until it has been measured on the Deck's four cores (KYTY_SCOUT=1 turns it on).
+#if defined(KYTY_STEAM_DECK)
+[[gnu::used]] volatile std::atomic_uint32_t kyty_local_scout_mode {0};
 #else
-[[gnu::used]] volatile std::atomic_uint32_t arch_local_scout_mode {1};
+[[gnu::used]] volatile std::atomic_uint32_t kyty_local_scout_mode {1};
 #endif
 }
 
@@ -75,12 +75,17 @@ struct alignas(128) RenderOwn {
 struct alignas(128) AnyWriter {
 	std::atomic<uint64_t> write_clock {0}; // NoteHostWrite's, from any thread
 };
+// [Archstone vitesse] Evite le spin-yield infini (SwitchToThread) de Kyty.Scout (60-64% CPU dans profil1).
+struct alignas(128) ScoutStall {
+	std::atomic<bool> waiting {false};
+};
 RenderPosition g_render_position;
 RenderFeed     g_render_feed;
 ScoutWritten   g_scout_written;
 ReadMostly     g_read_mostly;
 RenderOwn      g_render_own;
 AnyWriter      g_any_writer;
+ScoutStall     g_scout_stall;
 
 // Submissions fed and not yet walked.
 struct FeedEntry {
@@ -109,7 +114,7 @@ constexpr auto& g_render_sequence = g_render_own.render_sequence;
 constexpr auto& g_render_count    = g_render_own.render_count;
 constexpr auto& g_render_packet   = g_render_own.render_packet;
 
-// Words the command processor wrote (direct-mapped by address, across frames). At ARCH_SCOUT=2 also the value each
+// Words the command processor wrote (direct-mapped by address, across frames). At KYTY_SCOUT=2 also the value each
 // held after its write (the GPU thread's only: CheckWait).
 constexpr size_t                                LabelEntries = 16384;
 std::array<std::atomic<uint64_t>, LabelEntries> g_labels {};
@@ -289,27 +294,33 @@ bool Passed(uint64_t sequence, uint32_t ordinal) {
 	return (render >> 24u) > sequence || ((render >> 24u) == sequence && (render & 0xffffffu) > ordinal);
 }
 
-// While parallel translation is on (ARCH_SPECULATE=4) the speculation threads translate the table
+// While parallel translation is on (KYTY_SPECULATE=4) the speculation threads translate the table
 // draws, and the GPU thread takes few tickets: at the 1-1 stand ~50 of the ~900 the scout made a
 // frame (mode 0: ~1450 of ~1680), for a CPU it held among the render threads'. The scout then
-// stands down as with the spin gate shut. Live scout_spec_stand_down (ARCH_SCOUT_SPEC_STAND_DOWN; 1
+// stands down as with the spin gate shut. Live scout_spec_stand_down (KYTY_SCOUT_SPEC_STAND_DOWN; 1
 // the default, 0: it walks in mode 4 too).
 bool StandDown() {
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) != 4) return false;
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 4) return false;
 	static auto& on = LiveSwitch::Find("scout_spec_stand_down", [] {
-		const char* env = std::getenv("ARCH_SCOUT_SPEC_STAND_DOWN");
+		const char* env = std::getenv("KYTY_SCOUT_SPEC_STAND_DOWN");
 		return env != nullptr && *env != 0 ? std::strtoll(env, nullptr, 10) : 1;
 	}());
 	return on.load(std::memory_order_relaxed) != 0;
 }
 
-// A wait for the render thread: pause, then yield. False while the spin gate is shut (spin-gate.h: fewer than three of
-// the process's CPUs idle): the scout stands down instead of holding a core the game's threads want.
-bool Pause(uint32_t& spin) {
+// A wait for the render thread: short pause, then futex wait on g_render instead of burning a core in SwitchToThread.
+bool WaitRender(uint32_t& spin, uint64_t seen_render) {
 	if (!SpinGate::Open(false) || StandDown()) return false;
-	if (++spin < 64) _mm_pause();
-	else std::this_thread::yield();
-	return true;
+	if (++spin < 64) {
+		_mm_pause();
+		return true;
+	}
+	g_scout_stall.waiting.store(true, std::memory_order_seq_cst);
+	if (!g_stop.load(std::memory_order_seq_cst) && g_render.load(std::memory_order_seq_cst) == seen_render)
+		g_render.wait(seen_render, std::memory_order_acquire);
+	g_scout_stall.waiting.store(false, std::memory_order_relaxed);
+	spin = 0;
+	return !g_stop.load(std::memory_order_relaxed) && SpinGate::Open(false) && !StandDown();
 }
 
 enum class Loss { None, Refused, Short, TooBig };
@@ -559,7 +570,7 @@ bool Walk(State& state, const FeedEntry& entry) {
 			continue;
 		}
 		if ((header >> 30u) != 3u) return abandon();
-		const auto length = ARCH_PM4_LEN(header);
+		const auto length = KYTY_PM4_LEN(header);
 		if (length > level.size - level.offset) return abandon();
 		const auto opcode = (header >> 8u) & 0xffu;
 		level.offset += length;
@@ -569,9 +580,11 @@ bool Walk(State& state, const FeedEntry& entry) {
 		// didn't).
 		const auto stop_here = [&] {
 			LiveCounters::Add(LiveCounters::ScoutWaitsStopped);
-			for (uint32_t spin = 0; !Passed(sequence, draws);)
-				if (g_stop.load(std::memory_order_relaxed) || !Pause(spin)) return false;
-			return true;
+			for (uint32_t spin = 0;;) {
+				const auto seen = g_render.load(std::memory_order_acquire);
+				if ((seen >> 24u) > sequence || ((seen >> 24u) == sequence && (seen & 0xffffffu) > draws)) return true;
+				if (g_stop.load(std::memory_order_relaxed) || !WaitRender(spin, seen)) return false;
+			}
 		};
 		if (opcode == Pm4::IT_SET_SH_REG) {
 			if (length < 3) continue;
@@ -695,12 +708,13 @@ bool Walk(State& state, const FeedEntry& entry) {
 			// At most Lead draws ahead; none for a draw the render thread reached.
 			bool stalled = false;
 			for (uint32_t spin = 0;;) {
+				const auto seen = g_render.load(std::memory_order_acquire);
 				const auto lead = LeadOf(state, sequence, ordinal);
 				if (lead < 0) break;
 				if (lead <= Lead && g_ring_tail.load(std::memory_order_relaxed) - g_ring_head.load(std::memory_order_acquire) < RingSlots)
 					break;
 				stalled = true;
-				if (g_stop.load(std::memory_order_relaxed) || !Pause(spin)) return leave();
+				if (g_stop.load(std::memory_order_relaxed) || !WaitRender(spin, seen)) return leave();
 			}
 			if (stalled) LiveCounters::Add(LiveCounters::ScoutLeadStalls);
 			if (LeadOf(state, sequence, ordinal) < 0) {
@@ -741,9 +755,9 @@ bool Walk(State& state, const FeedEntry& entry) {
 }
 
 void Main() {
-	ARCH_PROFILER_THREAD("Thread_Scout");
+	KYTY_PROFILER_THREAD("Thread_Scout");
 	// (Named like the other threads of the emulator: per-thread CPU lists showed it as an unnamed ~85-93% thread.)
-	LocalPlatform::SetThreadName("Arch.Scout");
+	LocalPlatform::SetThreadName("Kyty.Scout");
 	auto     state = std::make_unique<State>();
 	uint64_t last  = 0; // the last submission fed (a gap: Feed dropped one on a full ring)
 	for (uint32_t spin = 0;;) {
@@ -752,7 +766,11 @@ void Main() {
 		if (g_stop.load(std::memory_order_acquire)) return;
 		const auto head = g_feed_head.load(std::memory_order_relaxed);
 		if (head == g_feed_tail.load(std::memory_order_acquire)) {
-			if (++spin < 2048 && Pause(spin)) continue;
+			if (spin < 64 && SpinGate::Open(false) && !StandDown()) {
+				++spin;
+				_mm_pause();
+				continue;
+			}
 			g_wake.wait(wake, std::memory_order_acquire);
 			spin = 0;
 			continue;
@@ -786,20 +804,41 @@ uint64_t WriteClock() noexcept {
 	return g_write_clock.load(std::memory_order_acquire);
 }
 
+#if defined(ARCHSTONE_PGO_GEN)
+extern "C" int __llvm_profile_write_file(void);
+#endif
+
 void Start(GpuResourceManager& resources) {
 	if (Mode() == 0 || Running()) return;
 	g_resources = &resources;
 	g_stop.store(false);
 	g_running.store(true);
 	g_thread = new std::thread(Main);
-	std::printf("Scout: on (ARCH_SCOUT=%u)\n", Mode());
+	std::printf("Scout: on (KYTY_SCOUT=%u)\n", Mode());
+#if defined(ARCHSTONE_PGO_GEN)
+	static bool pgo_flusher = [] {
+		std::thread([] {
+			for (;;) {
+				std::this_thread::sleep_for(std::chrono::seconds(15));
+				__llvm_profile_write_file();
+			}
+		}).detach();
+		return true;
+	}();
+	(void)pgo_flusher;
+#endif
 }
 
 void Stop() {
+#if defined(ARCHSTONE_PGO_GEN)
+	__llvm_profile_write_file();
+#endif
 	if (!Running()) return;
 	g_stop.store(true, std::memory_order_seq_cst);
 	g_wake.fetch_add(1, std::memory_order_seq_cst);
 	g_wake.notify_all();
+	g_render.fetch_add(1, std::memory_order_seq_cst);
+	g_render.notify_all();
 	if (g_thread != nullptr && g_thread->joinable()) g_thread->join();
 	delete g_thread;
 	g_thread = nullptr;
@@ -826,18 +865,21 @@ void BeginSubmission(uint64_t sequence) {
 	g_render_sequence = sequence;
 	g_render_count    = 0;
 	g_render_packet   = nullptr;
-	g_render.store(sequence << 24u, std::memory_order_release);
+	g_render.store(sequence << 24u, std::memory_order_seq_cst);
+	if (g_scout_stall.waiting.load(std::memory_order_seq_cst)) g_render.notify_one();
 	FreeRetired();
 }
 
 void NoteDraw(const uint32_t* packet) {
 	g_render_packet = packet;
-	g_render.store(g_render_sequence << 24u | ++g_render_count, std::memory_order_release);
+	g_render.store(g_render_sequence << 24u | ++g_render_count, std::memory_order_seq_cst);
+	if (g_scout_stall.waiting.load(std::memory_order_seq_cst)) g_render.notify_one();
 }
 
 void SkipDraws(uint32_t count) {
 	g_render_count += count;
-	g_render.store(g_render_sequence << 24u | g_render_count, std::memory_order_release);
+	g_render.store(g_render_sequence << 24u | g_render_count, std::memory_order_seq_cst);
+	if (g_scout_stall.waiting.load(std::memory_order_seq_cst)) g_render.notify_one();
 }
 
 void NoteWrite(const void* address, uint32_t size, const void* values) {

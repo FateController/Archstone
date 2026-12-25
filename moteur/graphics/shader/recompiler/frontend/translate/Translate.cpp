@@ -38,24 +38,24 @@ uint32_t TranslatorDeviceFeatures() {
 }
 
 uint32_t TranslatorFeatureSet() {
-	// (ARCH_LANE_LOCAL_COOP=0/1: the cooperative halves off or on, ARCH_TABLE_SLOTS_AT_USE=0/1 the table slots' loads
-	// at the entry or where they are read, ARCH_NATIVE_FLOAT_MIN_MAX=0/1 the float min/max emulated or native, whatever
-	// the store was made with and the GPU allows; ARCH_EXEC_SELECTS=0/1 the EXEC selects kept or dropped;
-	// ARCH_UNFUSED_MAD=0/1 the multiply-adds fused or unfused.)
+	// (KYTY_LANE_LOCAL_COOP=0/1: the cooperative halves off or on, KYTY_TABLE_SLOTS_AT_USE=0/1 the table slots' loads
+	// at the entry or where they are read, KYTY_NATIVE_FLOAT_MIN_MAX=0/1 the float min/max emulated or native, whatever
+	// the store was made with and the GPU allows; KYTY_EXEC_SELECTS=0/1 the EXEC selects kept or dropped;
+	// KYTY_UNFUSED_MAD=0/1 the multiply-adds fused or unfused.)
 	const auto forced = [](const char* name) {
 		const char* value = std::getenv(name);
 		return value == nullptr ? -1 : std::string_view(value) != "0" ? 1 : 0;
 	};
-	static const int cooperative  = forced("ARCH_LANE_LOCAL_COOP");
-	static const int slots_at_use = forced("ARCH_TABLE_SLOTS_AT_USE");
-	static const int min_max      = forced("ARCH_NATIVE_FLOAT_MIN_MAX");
-	static const int exec_selects = forced("ARCH_EXEC_SELECTS");
-	static const int group_walks  = forced("ARCH_BDA_GROUP_WALKS");
-	static const int quad_reads   = forced("ARCH_PIXEL_QUAD_READS");
-	static const int unfused_mad  = forced("ARCH_UNFUSED_MAD");
-	static const int lane_wide    = forced("ARCH_LANE_LOCAL_WIDE");
-	static const int amd_bary     = forced("ARCH_AMD_BARYCENTRICS");
-	static const int interlock    = forced("ARCH_PIXEL_INTERLOCK");
+	static const int cooperative  = forced("KYTY_LANE_LOCAL_COOP");
+	static const int slots_at_use = forced("KYTY_TABLE_SLOTS_AT_USE");
+	static const int min_max      = forced("KYTY_NATIVE_FLOAT_MIN_MAX");
+	static const int exec_selects = forced("KYTY_EXEC_SELECTS");
+	static const int group_walks  = forced("KYTY_BDA_GROUP_WALKS");
+	static const int quad_reads   = forced("KYTY_PIXEL_QUAD_READS");
+	static const int unfused_mad  = forced("KYTY_UNFUSED_MAD");
+	static const int lane_wide    = forced("KYTY_LANE_LOCAL_WIDE");
+	static const int amd_bary     = forced("KYTY_AMD_BARYCENTRICS");
+	static const int interlock    = forced("KYTY_PIXEL_INTERLOCK");
 	const auto       stored       = g_translator_features.load(std::memory_order_relaxed);
 	const auto       device       = g_device_features.load(std::memory_order_relaxed);
 	auto             features     = (stored & device) | g_device_required.load(std::memory_order_relaxed);
@@ -1016,15 +1016,15 @@ IR::Program TranslateProgram(const Decoder::Program& decoded, const CFG::Graph& 
 	result.stage               = options.stage;
 	result.wave_size           = options.wave_size;
 	if (options.stage == ShaderType::Compute && options.wave_size == 64u) {
-		// (ARCH_LANE_LOCAL=0: every wave64 program two lanes per invocation, as before; ARCH_LANE_LOCAL_LOG: why not.)
+		// (KYTY_LANE_LOCAL=0: every wave64 program two lanes per invocation, as before; KYTY_LANE_LOCAL_LOG: why not.)
 		static const bool enabled = [] {
-			const char* value = std::getenv("ARCH_LANE_LOCAL");
+			const char* value = std::getenv("KYTY_LANE_LOCAL");
 			return value == nullptr || std::string_view(value) != "0";
 		}();
-		static const bool log = std::getenv("ARCH_LANE_LOCAL_LOG") != nullptr;
+		static const bool log = std::getenv("KYTY_LANE_LOCAL_LOG") != nullptr;
 		// Cooperative halves: a group of exactly one wave on 32-wide subgroups, its halves the workgroup's two subgroups,
 		// may exchange lanes through workgroup memory (LaneLocal.cpp). Where the static pipeline store was made with them
-		// (SetTranslatorFeatures; ARCH_LANE_LOCAL_COOP=0/1 decides otherwise).
+		// (SetTranslatorFeatures; KYTY_LANE_LOCAL_COOP=0/1 decides otherwise).
 		const bool cooperative_enabled = (TranslatorFeatureSet() & TranslatorFeatureCooperativeHalves) != 0;
 		const auto* group = options.compute;
 		const bool  one_wave =

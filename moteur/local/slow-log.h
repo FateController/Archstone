@@ -1,9 +1,9 @@
 #pragma once
 // Local diagnostic: one stdout line for every call of an instrumented renderer operation that
-// takes longer than ARCH_SLOW_LOG_MS (default off). The hitches of the walk route (hundreds of
+// takes longer than KYTY_SLOW_LOG_MS (default off). The hitches of the walk route (hundreds of
 // milliseconds in one texture lookup, page-watcher update or tile setup) are single calls; the
 // line names the resource so the case can be reproduced.
-// ARCH_HITCH_LOG_MS (default 100; 0: off) covers only what runs once per frame or on a miss (frames,
+// KYTY_HITCH_LOG_MS (default 100; 0: off) covers only what runs once per frame or on a miss (frames,
 // shader translations, pipeline creations, image uploads, unmaps), cheap enough for every session: what
 // a stutter was.
 
@@ -17,7 +17,7 @@ namespace SlowLog {
 
 inline double Threshold() {
 	static const double ms = [] {
-		const char* text = std::getenv("ARCH_SLOW_LOG_MS");
+		const char* text = std::getenv("KYTY_SLOW_LOG_MS");
 		return text != nullptr ? std::atof(text) : 0.0;
 	}();
 	return ms;
@@ -25,8 +25,8 @@ inline double Threshold() {
 
 inline double HitchThreshold() {
 	static const double ms = [] {
-		const char* text = std::getenv("ARCH_HITCH_LOG_MS");
-#if defined(ARCH_STATIC_PRECOMPILE)
+		const char* text = std::getenv("KYTY_HITCH_LOG_MS");
+#if defined(KYTY_STATIC_PRECOMPILE)
 		constexpr double fallback = 0.0; // (the precompile program: compiles that long are its work, not stutters)
 #else
 		constexpr double fallback = 100.0;

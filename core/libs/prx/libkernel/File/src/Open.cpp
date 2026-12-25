@@ -406,7 +406,7 @@ struct ClosedDescriptorRegistration {
 
 const ClosedDescriptorRegistration g_closedDescriptorRegistration;
 
-// [super-res] portage de ArchGPU loader/gameArgs.cpp (Kind::PerfConfig, GPL-2, InoriRus) : avec le chemin PS5 Pro
+// [super-res] portage de KytyPS5 loader/gameArgs.cpp (Kind::PerfConfig, GPL-2, InoriRus) : avec le chemin PS5 Pro
 // pose (APS5_SUPER_RES_LOAD=1, SuperResolutionAtLoad.cpp dans libSceAgcDriver), une ouverture en lecture de
 // RenderConfig_PS5_Perf.txt recoit une copie ou la ligne r_Wants4K demande le mode d'affichage 5 (WantsTrinity) au
 // lieu de 3 (WantsHigh) : le mode Performance devient le chemin PS5 Pro (rendu 2688x1512 + PSSR). Le fichier du jeu
@@ -482,6 +482,20 @@ std::vector<std::pair<std::string, std::string>> GameOptions() {
         }
     }
     if (!blur) out.emplace_back("r_motionBlurEnable", "false");
+    if (const char* si = std::getenv("ARCHSTONE_SKIP_INTRO"); si != nullptr && si[0] == '1') {
+        out.emplace_back("cp11_debug_skipSplashScreens", "true");
+        out.emplace_back("cp11_debug_skipAutoSaveInfoDialog", "true");
+        out.emplace_back("cp11_networking_skipNetworkCheckStep", "true");
+    }
+    // [vram-pool] (24/12) Qualite textures (0=Max PS5, 1=Haute 8 Go, 2=Moyenne 6 Go, 3=Basse 4 Go) :
+    // complete KYTY_TEXTURE_REDUCE/PREFIX en plafonnant le pool natif texturePoolSizeMiBs au lancement.
+    if (const char* tq = std::getenv("ARCH_TEX_QUALITY"); tq != nullptr && tq[0] >= '1' && tq[0] <= '3') {
+        static constexpr const char* kPool[3] = {"4096", "2048", "1024"};
+        static constexpr const char* kLow[3]  = {"3328", "1664", "768"};
+        const int idx = (tq[0] - '0') - 1;
+        out.emplace_back("texturePoolSizeMiBs", kPool[idx]);
+        out.emplace_back("texturePoolLowMemoryLimitMiBs", kLow[idx]);
+    }
     return out;
 }
 

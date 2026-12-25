@@ -26,7 +26,7 @@ constexpr std::string_view ShippedTitle(std::string_view title) {
 }
 bool IsSupportedGame();
 // Chains of dispatches with no barrier between them until the guest's own wait or cache action (these titles only).
-// ARCH_COMPUTE_CHAIN=0 (live arch_local_compute_chain_mode): barriers around every dispatch, as for other games.
+// KYTY_COMPUTE_CHAIN=0 (live kyty_local_compute_chain_mode): barriers around every dispatch, as for other games.
 bool ComputeChains();
 // The registers of a dispatch the linear copy shader reads: its user data, workgroup and thread-group inputs.
 struct LinearCopyDispatch {

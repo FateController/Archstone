@@ -1,12 +1,12 @@
 #pragma once
-// ARCH_READBACK_QUEUE: guest readback copies of GPU data that is already written run on a
+// KYTY_READBACK_QUEUE: guest readback copies of GPU data that is already written run on a
 // transfer-only queue (the copy engine). A copy waits on the graphics timeline only for the
 // last GPU write of the bytes it reads, instead of queueing behind everything submitted to the
 // single graphics queue (a guest reading data written frames ago otherwise waits for the whole
 // in-flight frame). Buffers are then shared by both queue families (VK_SHARING_MODE_CONCURRENT).
 //
 // This queue is not ordered with the graphics command stream, only with the graphics timeline.
-// With deferred submits (ARCH_DEFERRED_SUBMIT) the recording worker records the copy and submits
+// With deferred submits (KYTY_DEFERRED_SUBMIT) the recording worker records the copy and submits
 // it, after the graphics submissions queued before it: a copy never waits on a tick the driver has
 // not been given yet. Windows drivers stall presents, and every submission behind their device lock,
 // on such a wait-before-signal, and the worker's own submission of that tick is one of them.
@@ -19,7 +19,7 @@
 #include "live-counters.h"
 #include "live-trace.h"
 #include "graphics/host_gpu/graphicContext.h"
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 #include "vulkan-recording.h"
 #endif
 
@@ -100,7 +100,7 @@ public:
 		                              &barrier, 0, nullptr, 0, nullptr);
 		Check(dispatch.vkEndCommandBuffer(command), "end readback commands");
 	}
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	static void ReplaySubmit(std::span<const LocalVulkanRecording::Segment> segments,
 	                         const vk::detail::DispatchLoaderDynamic&      dispatch) {
 		Submit(*static_cast<const SubmitPacket*>(segments[0].data), dispatch);
@@ -122,15 +122,15 @@ public:
 
 	// The copies of final bytes recorded and submitted by the GPU thread (Copy): on a Steam Deck's GPU with RADV, where
 	// the guest waited less (1.48 -> 1.09 ms at 1-1); on an RTX 5090 they cost the render thread 0.4 ms a frame for no
-	// frame rate (the worker keeps up there). ARCH_READBACK_DIRECT=0/1 decides otherwise.
+	// frame rate (the worker keeps up there). KYTY_READBACK_DIRECT=0/1 decides otherwise.
 	static bool DirectCopies(const Libs::Graphics::GraphicContext& graphics) {
-		const char* value = std::getenv("ARCH_READBACK_DIRECT");
+		const char* value = std::getenv("KYTY_READBACK_DIRECT");
 		return value != nullptr && *value != '\0' ? *value != '0' : graphics.steam_deck_radv;
 	}
 
 	explicit Queue(Libs::Graphics::GraphicContext& graphics)
 	    :
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	      d(LocalVulkanRecording::DirectDispatch()),
 #else
 	      d(VULKAN_HPP_DEFAULT_DISPATCHER),
@@ -180,7 +180,7 @@ public:
 		m_waits[index] = {timeline, wait_value};
 		LiveTrace::Event(LiveTrace::RbEnqueue, value, wait_value);
 		const SubmitPacket packet {m_queue, command, timeline, wait_value, m_semaphore, value, &m_handed, m_queue_mutex};
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 		const bool direct = wait_done && m_direct_copies && m_handed.load(std::memory_order_acquire) == value - 1;
 		if (direct) m_worker_records = false;
 		// With deferred submits the worker records the command buffer too: the driver calls leave the GPU thread
@@ -198,7 +198,7 @@ public:
 		if (std::exchange(m_worker_records, false)) LocalVulkanRecording::Drain();
 #endif
 		Record(d, command, regions, destination);
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 		const LocalVulkanRecording::Segment segments[] {{&packet, sizeof(packet)}};
 		if (!direct && LocalVulkanRecording::EnqueueDeferred(ReplaySubmit, segments, true)) return value;
 #endif

@@ -1,4 +1,4 @@
-// arch_shader_precompile --make-hints and --apply-hints: specialization hints (shader-hints.h).
+// kyty_shader_precompile --make-hints and --apply-hints: specialization hints (shader-hints.h).
 #include "shader-hints.h"
 
 #include "common/file.h"
@@ -35,7 +35,7 @@ using LocalShaderWarmup::Record;
 using LocalShaderWarmup::Writer;
 using Libs::Graphics::ShaderType;
 
-constexpr std::string_view Identity = "ArchShaderHints1:";
+constexpr std::string_view Identity = "KytyShaderHints1:";
 // A hint file's body, uncompressed (a recorded seed file's records without code: ~13 MiB for 15000 pipelines).
 constexpr size_t MaxBodyBytes = Cache::MaxBytes;
 
@@ -140,7 +140,7 @@ bool Renumber(std::vector<uint32_t>& pipeline, const std::vector<uint32_t>& numb
 bool ReadPrograms(const fs::path& seeds, Lists& records, std::unordered_map<Code, uint32_t, CodeHash>& programs) {
 	Lists pipelines;
 	if (!Cache::ReadSeeds(seeds, records, pipelines)) {
-		std::fprintf(stderr, "%s: not a seed file (arch_shader_precompile --make-seeds)\n", Utf8(seeds).c_str());
+		std::fprintf(stderr, "%s: not a seed file (kyty_shader_precompile --make-seeds)\n", Utf8(seeds).c_str());
 		return false;
 	}
 	for (uint32_t i = 0; i < records.size(); i++) {

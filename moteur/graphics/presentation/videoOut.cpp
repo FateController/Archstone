@@ -207,7 +207,7 @@ public:
 		EXIT_NOT_IMPLEMENTED(!Common::Thread::IsMainThread());
 	}
 	~FlipQueue();
-	ARCH_CLASS_NO_COPY(FlipQueue);
+	KYTY_CLASS_NO_COPY(FlipQueue);
 
 	bool Reserve(VideoOutConfig& cfg, int index, int64_t flip_arg, FlipRequestSource source,
 	             uint64_t& request_id);
@@ -238,7 +238,7 @@ private:
 		uint64_t                    done_qpc; // the performance counter at Complete
 	};
 
-	// VrrFlips or ARCH_FLIP_TIMES=1: every 30 s, how long done frames waited for their flip and how evenly they flipped
+	// VrrFlips or KYTY_FLIP_TIMES=1: every 30 s, how long done frames waited for their flip and how evenly they flipped
 	// (the vblank thread's own: only it flips).
 	struct FlipTimes {
 		uint64_t           since = 0, last = 0, flips = 0, between = 0, wait_ticks = 0, wait_max = 0;
@@ -271,7 +271,7 @@ public:
 		m_present_thread = std::jthread([this](std::stop_token token) { PresentThread(token); });
 	}
 	~Impl();
-	ARCH_CLASS_NO_COPY(Impl);
+	KYTY_CLASS_NO_COPY(Impl);
 
 	int             Open(int bus_type);
 	bool            Close(int handle);
@@ -501,7 +501,7 @@ static int DeleteVideoOutEvent(int handle, EventQueue::KernelEqueue eq, VideoOut
 	return result == LibKernel::KERNEL_ERROR_ENOENT ? OK : result;
 }
 
-// ARCH_FLIP_RATE=1 or 2: at least 2 or 3 vblanks between flips (30 or 20 fps at 60 Hz), a steady
+// KYTY_FLIP_RATE=1 or 2: at least 2 or 3 vblanks between flips (30 or 20 fps at 60 Hz), a steady
 // frame rate: the launcher's Experimental "Lock to 30 fps", recordings with frame generation. The
 // vblanks keep their rate, and so does the game's clock in play. Unlike the game's own
 // sceVideoOutSetFlipRate (flips only on every 2nd vblank), a late frame waits for the next vblank,
@@ -509,7 +509,7 @@ static int DeleteVideoOutEvent(int handle, EventQueue::KernelEqueue eq, VideoOut
 // half speed): only frames of the game's 3D view are capped (Presenter::FlipRateApplies).
 static int FlipRateFloor() {
 	static const int floor = [] {
-		const char* value = std::getenv("ARCH_FLIP_RATE");
+		const char* value = std::getenv("KYTY_FLIP_RATE");
 		return std::clamp(value != nullptr ? std::atoi(value) : 0, 0, 2);
 	}();
 	return floor;
@@ -524,13 +524,13 @@ static int SceneFreeFloor() {
 	return floor;
 }
 
-// Frame generation above 60 Hz: the game's frames too keep 60 (ARCH_FRAMEGEN_BASE=<Hz>: another rate, 0: none). DLSS-G
+// Frame generation above 60 Hz: the game's frames too keep 60 (KYTY_FRAMEGEN_BASE=<Hz>: another rate, 0: none). DLSS-G
 // paces the frames it generates from the intervals between the game's own; on the 120 Hz vblanks a game between 60 and
 // 120 fps flipped after one vblank or two by turns (8.3 or 16.7 ms, 3-25 ms with late vblanks; at 60 Hz 16.7 +- 0.3 ms),
 // and its frames stuttered (issue #29).
 static int FrameGenFloor() {
 	static const int floor = [] {
-		const char* value = std::getenv("ARCH_FRAMEGEN_BASE");
+		const char* value = std::getenv("KYTY_FRAMEGEN_BASE");
 		const int   base  = value != nullptr ? std::max(0, std::atoi(value)) : 60;
 		if (base == 0) return 0;
 		return std::max(0, static_cast<int>(std::lround(static_cast<double>(Config::GetVblankFrequency()) / base)) - 1);
@@ -538,7 +538,7 @@ static int FrameGenFloor() {
 	return floor;
 }
 
-// ARCH_VRR=1 (a display with a variable refresh rate: G-SYNC, FreeSync; issue #221): a frame flips when it is done (the
+// KYTY_VRR=1 (a display with a variable refresh rate: G-SYNC, FreeSync; issue #221): a frame flips when it is done (the
 // vblank thread looks for one every ~1 ms), at most once a vblank period (the game's flip rate and the floors above count
 // in periods as well), as a PS5 does on such a display; the vblanks keep their clock. On the 60 Hz vblanks a game at 45
 // fps flipped after one vblank or two by turns (16.7 or 33.3 ms on screen) while it moved its world by its own frame
@@ -547,10 +547,10 @@ static int FrameGenFloor() {
 // at the cap the same 16.67 ms.) A display of a fixed rate shows each frame at its next refresh, as before.
 static bool VrrFlips() {
 	static const bool on = [] {
-		const char* value = std::getenv("ARCH_VRR");
+		const char* value = std::getenv("KYTY_VRR");
 		const bool  set   = value != nullptr && std::atoi(value) != 0;
 		if (set) {
-			std::printf("VRR flips: on (ARCH_VRR=1): each frame flips when it is done, at most %u a second\n",
+			std::printf("VRR flips: on (KYTY_VRR=1): each frame flips when it is done, at most %u a second\n",
 			            Config::GetVblankFrequency());
 			std::fflush(stdout);
 		}
@@ -1131,13 +1131,13 @@ void FlipQueue::Cancel(VideoOutConfig& cfg) {
 	cfg.flip_status.gcQueueNum     = 0;
 }
 
-// ARCH_LOW_LATENCY=1 (off by default): a frame's flip is prepared only once the frames before it that wait for a vblank
+// KYTY_LOW_LATENCY=1 (off by default): a frame's flip is prepared only once the frames before it that wait for a vblank
 // were shown. A game faster than the display otherwise keeps about two frames queued (~30 ms from its flip to the
 // present at 60 Hz); held to one, input shows a frame sooner, but a frame late for its vblank is no longer covered by
 // a queued one. (At most 50 ms: a paused or closing port does not hold the GPU thread.)
 static bool LowLatency() {
 	static const bool on = [] {
-		const char* value = std::getenv("ARCH_LOW_LATENCY");
+		const char* value = std::getenv("KYTY_LOW_LATENCY");
 		return value != nullptr && std::atoi(value) != 0;
 	}();
 	return on;
@@ -1362,7 +1362,7 @@ uint64_t FlipQueue::ReadyDue() {
 
 static bool FlipTimesWanted() {
 	static const bool on = [] {
-		const char* value = std::getenv("ARCH_FLIP_TIMES");
+		const char* value = std::getenv("KYTY_FLIP_TIMES");
 		return VrrFlips() || (value != nullptr && std::atoi(value) != 0);
 	}();
 	return on;
@@ -1410,7 +1410,7 @@ void FlipQueue::NoteFlip(uint64_t now, uint64_t done, bool between_vblanks) {
 }
 
 bool FlipQueue::Flip(uint32_t micros, bool between_vblanks) {
-	ARCH_PROFILER_BLOCK("FlipQueue::Flip");
+	KYTY_PROFILER_BLOCK("FlipQueue::Flip");
 
 	m_mutex.Lock();
 	if (m_requests.empty()) {
@@ -1509,7 +1509,7 @@ void FlipQueue::GetFlipStatus(VideoOutConfig& cfg, VideoOutFlipStatus& out) {
 	out = cfg.flip_status;
 }
 
-ARCH_SYSV_ABI int VideoOutOpen(int user_id, int bus_type, int index, const void* param) {
+KYTY_SYSV_ABI int VideoOutOpen(int user_id, int bus_type, int index, const void* param) {
 	PRINT_NAME();
 
 	EXIT_NOT_IMPLEMENTED(user_id != 255 && user_id != 0);
@@ -1530,13 +1530,13 @@ ARCH_SYSV_ABI int VideoOutOpen(int user_id, int bus_type, int index, const void*
 	return handle;
 }
 
-ARCH_SYSV_ABI int VideoOutClose(int handle) {
+KYTY_SYSV_ABI int VideoOutClose(int handle) {
 	PRINT_NAME();
 
 	return DriverState().Close(handle) ? OK : VIDEO_OUT_ERROR_INVALID_HANDLE;
 }
 
-ARCH_SYSV_ABI void VideoOutSetBufferAttribute2(VideoOutBufferAttribute2* attribute,
+KYTY_SYSV_ABI void VideoOutSetBufferAttribute2(VideoOutBufferAttribute2* attribute,
                                                uint64_t pixel_format, uint32_t tiling_mode,
                                                uint32_t width, uint32_t height, uint64_t option,
                                                uint32_t dcc_control,
@@ -1568,7 +1568,7 @@ ARCH_SYSV_ABI void VideoOutSetBufferAttribute2(VideoOutBufferAttribute2* attribu
 	attribute->dcc_control                 = dcc_control;
 }
 
-ARCH_SYSV_ABI int VideoOutSetFlipRate(int handle, int rate) {
+KYTY_SYSV_ABI int VideoOutSetFlipRate(int handle, int rate) {
 	PRINT_NAME();
 
 	LOGF("\trate = %d\n", rate);
@@ -1588,45 +1588,45 @@ ARCH_SYSV_ABI int VideoOutSetFlipRate(int handle, int rate) {
 	return OK;
 }
 
-ARCH_SYSV_ABI int VideoOutDeleteFlipEvent(EventQueue::KernelEqueue eq, int handle) {
+KYTY_SYSV_ABI int VideoOutDeleteFlipEvent(EventQueue::KernelEqueue eq, int handle) {
 	PRINT_NAME();
 	return DeleteVideoOutEvent(handle, eq, VideoOutEventKind::Flip);
 }
 
-ARCH_SYSV_ABI int VideoOutAddFlipEvent(EventQueue::KernelEqueue eq, int handle, void* udata) {
+KYTY_SYSV_ABI int VideoOutAddFlipEvent(EventQueue::KernelEqueue eq, int handle, void* udata) {
 	PRINT_NAME();
 	return RegisterVideoOutEvent(handle, eq, VideoOutEventKind::Flip, udata);
 }
 
-ARCH_SYSV_ABI int VideoOutDeleteVblankEvent(EventQueue::KernelEqueue eq, int handle) {
+KYTY_SYSV_ABI int VideoOutDeleteVblankEvent(EventQueue::KernelEqueue eq, int handle) {
 	PRINT_NAME();
 	return DeleteVideoOutEvent(handle, eq, VideoOutEventKind::Vblank);
 }
 
-ARCH_SYSV_ABI int VideoOutDeletePreVblankStartEvent(EventQueue::KernelEqueue eq, int handle) {
+KYTY_SYSV_ABI int VideoOutDeletePreVblankStartEvent(EventQueue::KernelEqueue eq, int handle) {
 	PRINT_NAME();
 	return DeleteVideoOutEvent(handle, eq, VideoOutEventKind::PreVblankStart);
 }
 
-ARCH_SYSV_ABI int VideoOutAddVblankEvent(LibKernel::EventQueue::KernelEqueue eq, int handle,
+KYTY_SYSV_ABI int VideoOutAddVblankEvent(LibKernel::EventQueue::KernelEqueue eq, int handle,
                                          void* udata) {
 	PRINT_NAME();
 	return RegisterVideoOutEvent(handle, eq, VideoOutEventKind::Vblank, udata);
 }
 
-ARCH_SYSV_ABI int VideoOutAddPreVblankStartEvent(LibKernel::EventQueue::KernelEqueue eq, int handle,
+KYTY_SYSV_ABI int VideoOutAddPreVblankStartEvent(LibKernel::EventQueue::KernelEqueue eq, int handle,
                                                  void* udata) {
 	PRINT_NAME();
 	return RegisterVideoOutEvent(handle, eq, VideoOutEventKind::PreVblankStart, udata);
 }
 
-ARCH_SYSV_ABI int VideoOutAddOutputModeEvent(LibKernel::EventQueue::KernelEqueue eq, int handle,
+KYTY_SYSV_ABI int VideoOutAddOutputModeEvent(LibKernel::EventQueue::KernelEqueue eq, int handle,
                                              void* udata) {
 	PRINT_NAME();
 	return RegisterVideoOutEvent(handle, eq, VideoOutEventKind::OutputMode, udata);
 }
 
-ARCH_SYSV_ABI int VideoOutRegisterBuffers2(int handle, int set_index, int buffer_index_start,
+KYTY_SYSV_ABI int VideoOutRegisterBuffers2(int handle, int set_index, int buffer_index_start,
                                            const VideoOutBuffers* buffers, int buffer_num,
                                            const VideoOutBufferAttribute2* attribute, int category,
                                            void* option) {
@@ -1724,7 +1724,7 @@ ARCH_SYSV_ABI int VideoOutRegisterBuffers2(int handle, int set_index, int buffer
 	return OK;
 }
 
-ARCH_SYSV_ABI int VideoOutSubmitChangeBufferAttribute2(int handle, int set_index,
+KYTY_SYSV_ABI int VideoOutSubmitChangeBufferAttribute2(int handle, int set_index,
                                                        const VideoOutBufferAttribute2* attribute,
                                                        void*                           option) {
 	PRINT_NAME();
@@ -1766,7 +1766,7 @@ ARCH_SYSV_ABI int VideoOutSubmitChangeBufferAttribute2(int handle, int set_index
 	return OK;
 }
 
-ARCH_SYSV_ABI int VideoOutUnregisterBuffers(int handle, int set_index) {
+KYTY_SYSV_ABI int VideoOutUnregisterBuffers(int handle, int set_index) {
 	PRINT_NAME();
 
 	auto* ctx = DriverState().Get(handle);
@@ -1794,7 +1794,7 @@ ARCH_SYSV_ABI int VideoOutUnregisterBuffers(int handle, int set_index) {
 	return OK;
 }
 
-ARCH_SYSV_ABI int VideoOutSubmitFlip(int handle, int index, int flip_mode, int64_t flip_arg) {
+KYTY_SYSV_ABI int VideoOutSubmitFlip(int handle, int index, int flip_mode, int64_t flip_arg) {
 	PRINT_NAME();
 
 	uint64_t  request_id = 0;
@@ -1854,9 +1854,9 @@ void VideoOutDriver::InterruptFlipWait() {
 	m_impl->GetFlipQueue().InterruptWait();
 }
 
-ARCH_SYSV_ABI int VideoOutGetFlipStatus(int handle, VideoOutFlipStatus* status) {
+KYTY_SYSV_ABI int VideoOutGetFlipStatus(int handle, VideoOutFlipStatus* status) {
 	PRINT_NAME();
-	ARCH_TIME_CENSUS(FlipStatus, 0);
+	KYTY_TIME_CENSUS(FlipStatus, 0);
 
 	if (status == nullptr) {
 		return VIDEO_OUT_ERROR_INVALID_ADDRESS;
@@ -1884,7 +1884,7 @@ ARCH_SYSV_ABI int VideoOutGetFlipStatus(int handle, VideoOutFlipStatus* status) 
 	return OK;
 }
 
-ARCH_SYSV_ABI int VideoOutIsFlipPending(int handle) {
+KYTY_SYSV_ABI int VideoOutIsFlipPending(int handle) {
 	PRINT_NAME();
 
 	auto* ctx = DriverState().Get(handle);
@@ -1900,9 +1900,9 @@ ARCH_SYSV_ABI int VideoOutIsFlipPending(int handle) {
 	return status.flipPendingNum;
 }
 
-ARCH_SYSV_ABI int VideoOutGetVblankStatus(int handle, VideoOutVblankStatus* status) {
+KYTY_SYSV_ABI int VideoOutGetVblankStatus(int handle, VideoOutVblankStatus* status) {
 	PRINT_NAME();
-	ARCH_TIME_CENSUS(VblankStatus, 0);
+	KYTY_TIME_CENSUS(VblankStatus, 0);
 
 	if (status == nullptr) {
 		return VIDEO_OUT_ERROR_INVALID_ADDRESS;
@@ -1925,7 +1925,7 @@ ARCH_SYSV_ABI int VideoOutGetVblankStatus(int handle, VideoOutVblankStatus* stat
 	return OK;
 }
 
-ARCH_SYSV_ABI int VideoOutGetEventId(const EventQueue::KernelEvent* ev) {
+KYTY_SYSV_ABI int VideoOutGetEventId(const EventQueue::KernelEvent* ev) {
 	PRINT_NAME();
 
 	if (ev == nullptr) {
@@ -1945,7 +1945,7 @@ ARCH_SYSV_ABI int VideoOutGetEventId(const EventQueue::KernelEvent* ev) {
 	}
 }
 
-ARCH_SYSV_ABI int VideoOutGetEventData(const EventQueue::KernelEvent* ev, int64_t* data) {
+KYTY_SYSV_ABI int VideoOutGetEventData(const EventQueue::KernelEvent* ev, int64_t* data) {
 	PRINT_NAME();
 
 	if (ev == nullptr || data == nullptr) {
@@ -1967,7 +1967,7 @@ ARCH_SYSV_ABI int VideoOutGetEventData(const EventQueue::KernelEvent* ev, int64_
 	return OK;
 }
 
-ARCH_SYSV_ABI int VideoOutGetEventCount(const EventQueue::KernelEvent* ev) {
+KYTY_SYSV_ABI int VideoOutGetEventCount(const EventQueue::KernelEvent* ev) {
 	PRINT_NAME();
 
 	if (ev == nullptr) {
@@ -1981,9 +1981,9 @@ ARCH_SYSV_ABI int VideoOutGetEventCount(const EventQueue::KernelEvent* ev) {
 	return static_cast<int>((static_cast<uint64_t>(ev->data) >> 12u) & 0xfu);
 }
 
-ARCH_SYSV_ABI int VideoOutWaitVblank(int handle) {
+KYTY_SYSV_ABI int VideoOutWaitVblank(int handle) {
 	PRINT_NAME();
-	ARCH_TIME_CENSUS(WaitVblank, 0);
+	KYTY_TIME_CENSUS(WaitVblank, 0);
 
 	auto* ctx = DriverState().Get(handle);
 	if (ctx == nullptr) {
@@ -1999,7 +1999,7 @@ ARCH_SYSV_ABI int VideoOutWaitVblank(int handle) {
 	return OK;
 }
 
-ARCH_SYSV_ABI int VideoOutGetOutputStatus(int handle, VideoOutOutputStatus* status) {
+KYTY_SYSV_ABI int VideoOutGetOutputStatus(int handle, VideoOutOutputStatus* status) {
 	PRINT_NAME();
 
 	if (status == nullptr) {
@@ -2057,7 +2057,7 @@ static int ValidateOutputConfig(int handle, uint64_t mode, const VideoOutOutputO
 	return OK;
 }
 
-ARCH_SYSV_ABI int VideoOutInitializeOutputOptions(VideoOutOutputOptions* options) {
+KYTY_SYSV_ABI int VideoOutInitializeOutputOptions(VideoOutOutputOptions* options) {
 	PRINT_NAME();
 
 	if (options == nullptr) {
@@ -2069,7 +2069,7 @@ ARCH_SYSV_ABI int VideoOutInitializeOutputOptions(VideoOutOutputOptions* options
 	return OK;
 }
 
-ARCH_SYSV_ABI int VideoOutIsOutputSupported(int handle, uint64_t mode,
+KYTY_SYSV_ABI int VideoOutIsOutputSupported(int handle, uint64_t mode,
                                             const VideoOutOutputOptions* options,
                                             void* reserved_ptr, uint64_t reserved) {
 	PRINT_NAME();
@@ -2088,7 +2088,7 @@ ARCH_SYSV_ABI int VideoOutIsOutputSupported(int handle, uint64_t mode,
 	return VIDEO_OUT_TRUE;
 }
 
-ARCH_SYSV_ABI int VideoOutConfigureOutput(int handle, uint64_t mode,
+KYTY_SYSV_ABI int VideoOutConfigureOutput(int handle, uint64_t mode,
                                           const VideoOutOutputOptions* options, void* reserved_ptr,
                                           uint64_t reserved) {
 	PRINT_NAME();
@@ -2117,7 +2117,7 @@ ARCH_SYSV_ABI int VideoOutConfigureOutput(int handle, uint64_t mode,
 	return OK;
 }
 
-ARCH_SYSV_ABI int VideoOutSetWindowModeMargins(int handle, int top, int bottom) {
+KYTY_SYSV_ABI int VideoOutSetWindowModeMargins(int handle, int top, int bottom) {
 	PRINT_NAME();
 
 	[[maybe_unused]] auto* ctx = DriverState().Get(handle);
@@ -2132,7 +2132,7 @@ ARCH_SYSV_ABI int VideoOutSetWindowModeMargins(int handle, int top, int bottom) 
 	return OK;
 }
 
-ARCH_SYSV_ABI int VideoOutLatencyControlWaitBeforeInput(int handle) {
+KYTY_SYSV_ABI int VideoOutLatencyControlWaitBeforeInput(int handle) {
 	PRINT_NAME();
 
 	[[maybe_unused]] auto* ctx = DriverState().Get(handle);
@@ -2143,7 +2143,7 @@ ARCH_SYSV_ABI int VideoOutLatencyControlWaitBeforeInput(int handle) {
 	return OK;
 }
 
-ARCH_SYSV_ABI int VideoOutLatencyMeasureSetStartPoint(int handle, uint32_t point) {
+KYTY_SYSV_ABI int VideoOutLatencyMeasureSetStartPoint(int handle, uint32_t point) {
 	PRINT_NAME();
 
 	[[maybe_unused]] auto* ctx = DriverState().Get(handle);
@@ -2156,7 +2156,7 @@ ARCH_SYSV_ABI int VideoOutLatencyMeasureSetStartPoint(int handle, uint32_t point
 	return OK;
 }
 
-ARCH_SYSV_ABI int VideoOutColorSettingsSetGamma(VideoOutColorSettings* settings, float gamma) {
+KYTY_SYSV_ABI int VideoOutColorSettingsSetGamma(VideoOutColorSettings* settings, float gamma) {
 	PRINT_NAME();
 
 	if (settings == nullptr) {
@@ -2171,7 +2171,7 @@ ARCH_SYSV_ABI int VideoOutColorSettingsSetGamma(VideoOutColorSettings* settings,
 	return OK;
 }
 
-ARCH_SYSV_ABI int VideoOutAdjustColor(int handle, const VideoOutColorSettings* settings) {
+KYTY_SYSV_ABI int VideoOutAdjustColor(int handle, const VideoOutColorSettings* settings) {
 	PRINT_NAME();
 
 	if (settings == nullptr) {

@@ -4,14 +4,14 @@
 // its files') duplicates the file, which the disk holds anyway: on a 16 GB PC those pages could go
 // and be read back from the file when touched.
 //
-// ARCH_FILE_OFFLOAD=probe (diagnostics): a MiB piece of an APR read's whole pages, unchanged since
-// for 10 s (ARCH_FILE_OFFLOAD_AGE), is taken as the texture offload takes a texture
+// KYTY_FILE_OFFLOAD=probe (diagnostics): a MiB piece of an APR read's whole pages, unchanged since
+// for 10 s (KYTY_FILE_OFFLOAD_AGE), is taken as the texture offload takes a texture
 // (texture-offload.h: the page manager's hold on the guest view, no access in the backing view) and
 // its bytes compared with the file's (the offload worker, through a spare view of the backing
 // store); the equal ones stay taken, and each later touch gives one back and is counted, with how
 // long after and which file: what dropping them would cost.
 //
-// ARCH_FILE_OFFLOAD=1 (off by default): the equal pieces are dropped (a hole punched in the
+// KYTY_FILE_OFFLOAD=1 (off by default): the equal pieces are dropped (a hole punched in the
 // backing store's memfd); a touch reads them back from the file on the touching thread (a pread
 // into the spare view: any thread can, none waits for the render thread), then gives them back.
 // Files whose pieces are mostly touched within 10 s of being taken (streams read into the same
@@ -43,9 +43,9 @@
 // Where it runs: Linux (the punched hole frees a piece's pages in every view; Windows has no such
 // call for a section's pages).
 #if defined(__linux__)
-#define ARCH_FILE_OFFLOAD_SUPPORTED 1
+#define KYTY_FILE_OFFLOAD_SUPPORTED 1
 #else
-#define ARCH_FILE_OFFLOAD_SUPPORTED 0
+#define KYTY_FILE_OFFLOAD_SUPPORTED 0
 #endif
 
 namespace FileOffload {
@@ -63,15 +63,15 @@ inline uint64_t MaxMapCount() {
 	return count;
 }
 
-// ARCH_FILE_OFFLOAD=1|probe (off by default; anything else is off, as ARCH_TEXTURE_OFFLOAD). Each
+// KYTY_FILE_OFFLOAD=1|probe (off by default; anything else is off, as KYTY_TEXTURE_OFFLOAD). Each
 // taken range splits the mappings of both views around it: in Demon's Souls the process's mappings
 // went from 16-20 thousand to 48-52 thousand, close to the old default limit of 65530 (Debian,
 // older Ubuntu), past which a mapping or protection change fails and the emulator ends; Arch,
 // Fedora 39+ and SteamOS allow far more. Below 262144 it warns.
 inline Mode GetMode() {
-#if ARCH_FILE_OFFLOAD_SUPPORTED
+#if KYTY_FILE_OFFLOAD_SUPPORTED
 	static const Mode mode = [] {
-		const char* value  = std::getenv("ARCH_FILE_OFFLOAD");
+		const char* value  = std::getenv("KYTY_FILE_OFFLOAD");
 		const Mode  chosen = value == nullptr                   ? Mode::Off
 		                     : std::strcmp(value, "probe") == 0 ? Mode::Probe
 		                     : value[0] == '1'                  ? Mode::Offload
@@ -95,7 +95,7 @@ inline bool Enabled() {
 
 // The pieces: at most a MiB, a MiB-aligned guest span's whole pages of one read; smaller ones than
 // 64 KiB are not taken (each take costs the render thread a hold and protection changes, and splits
-// mappings; a scan takes at most ARCH_FILE_OFFLOAD_SCAN_RANGES). Demon's Souls reads many small
+// mappings; a scan takes at most KYTY_FILE_OFFLOAD_SCAN_RANGES). Demon's Souls reads many small
 // files: 256 KiB left about a third of the file data in RAM.
 constexpr uint64_t PieceSize    = uint64_t {1} << 20u;
 constexpr uint64_t MinPieceSize = uint64_t {64} << 10u;
@@ -210,7 +210,7 @@ inline void QuickTouch(uint32_t file) {
 // compare and read back opens its file, none stays open (Demon's Souls opens some 28 thousand
 // files; a process may have 1024 open). Its path is copied to the stack: a fault handler calls it.
 inline int Open(uint32_t file) {
-#if ARCH_FILE_OFFLOAD_SUPPORTED
+#if KYTY_FILE_OFFLOAD_SUPPORTED
 	char path[4096];
 	{
 		auto&           registry = Get();

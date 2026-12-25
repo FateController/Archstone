@@ -6,7 +6,7 @@ file(GLOB common_src CONFIGURE_DEPENDS
 
 file(GLOB_RECURSE common_headers CONFIGURE_DEPENDS "*.h")
 
-if(ARCH_CLANG_CL)
+if(KYTY_CLANG_CL)
 	set_source_files_properties(${common_src} PROPERTIES COMPILE_FLAGS "-Wno-pragma-pack")
 endif()
 
@@ -17,9 +17,9 @@ if(LINUX)
 endif()
 
 target_include_directories(common
-	PUBLIC ${ARCH_SOURCE_DIR}
+	PUBLIC ${KYTY_SOURCE_DIR}
 	PRIVATE
-		${ARCH_THIRD_PARTY_DIR}/cpuinfo/include
+		${KYTY_THIRD_PARTY_DIR}/cpuinfo/include
 )
 
 target_link_libraries(common
@@ -28,7 +28,7 @@ target_link_libraries(common
 		Tracy::TracyClient
 	PRIVATE
 		cpuinfo
-		arch_git_version
+		kyty_git_version
 		spdlog::spdlog
 		ZArchive::zarchive
 )

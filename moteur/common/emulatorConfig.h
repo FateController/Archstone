@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_EMULATOR_CONFIG_H_
-#define ARCH_COMMON_EMULATOR_CONFIG_H_
+#ifndef KYTY_COMMON_EMULATOR_CONFIG_H_
+#define KYTY_COMMON_EMULATOR_CONFIG_H_
 
 #include "common/common.h"
 
@@ -45,7 +45,7 @@ constexpr bool IsConfiguredUserIdValid(int32_t user_id) {
 struct ConfigOptions {
 	uint32_t               screen_width                = 1280;
 	uint32_t               screen_height               = 720;
-	std::string            user_name                   = "Arch";
+	std::string            user_name                   = "Kyty";
 	int32_t                user_id                     = DEFAULT_USER_ID;
 	PresentMode            present_mode                = PresentMode::Fifo;
 	int32_t                gpu_index                   = -1;
@@ -70,14 +70,14 @@ struct ConfigOptions {
 	std::filesystem::path  command_buffer_dump_folder  = "_Buffers";
 	bool                   graphics_debug_dump_enabled = false;
 	OutputDirection        printf_direction            = OutputDirection::Silent;
-	std::filesystem::path  printf_output_file          = "_arch.txt";
+	std::filesystem::path  printf_output_file          = "_kyty.txt";
 	ProfilerDirection      profiler_direction          = ProfilerDirection::None;
 	bool                   spirv_debug_printf_enabled  = false;
 	bool                   gpu_assisted_validation_enabled = false;
 	bool                   renderdoc_enabled           = false;
 	bool                   readback_linear_images      = false;
 	bool                   playgo_hack_enabled         = false;
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 	bool red_zone_protection_enabled = false;
 #endif
 	Keymap keymap;
@@ -127,7 +127,7 @@ bool GpuAssistedValidationEnabled();
 bool RenderDocEnabled();
 bool ReadbackLinearImagesEnabled();
 bool PlayGoHackEnabled();
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 bool RedZoneProtectionEnabled();
 #endif
 
@@ -135,4 +135,4 @@ const Keymap& GetKeymap();
 
 } // namespace Config
 
-#endif /* ARCH_COMMON_EMULATOR_CONFIG_H_ */
+#endif /* KYTY_COMMON_EMULATOR_CONFIG_H_ */

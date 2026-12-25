@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_ASSERT_H_
-#define ARCH_COMMON_ASSERT_H_
+#ifndef KYTY_COMMON_ASSERT_H_
+#define KYTY_COMMON_ASSERT_H_
 
 #include "common/common.h"
 #include "common/logging/log.h"
@@ -55,14 +55,14 @@ public:
 
 #define EXIT_HALT() (Common::DbgExit(321), 1)
 
-#ifndef ARCH_FINAL
+#ifndef KYTY_FINAL
 #define EXIT_IF(x)                                                                                 \
 	((void)((x) && Common::DbgExitIfHandler(#x, __FILE__, __LINE__) != 0 && (EXIT_HALT(), 1) != 0))
 #else
 #define EXIT_IF(x)                                                                                 \
 	do {                                                                                           \
-		constexpr bool arch_exit_if_disabled = false && (x);                                       \
-		(void)arch_exit_if_disabled;                                                               \
+		constexpr bool kyty_exit_if_disabled = false && (x);                                       \
+		(void)kyty_exit_if_disabled;                                                               \
 	} while (0)
 #endif
 
@@ -82,6 +82,6 @@ public:
 #define EXIT_NOT_IMPLEMENTED(x)                                                                    \
 	((void)((x) && Common::DbgNotImplementedHandler(#x, __FILE__, __LINE__) != 0 &&                \
 	        (EXIT_HALT(), 1) != 0))
-#define ARCH_NOT_IMPLEMENTED EXIT_NOT_IMPLEMENTED(true)
+#define KYTY_NOT_IMPLEMENTED EXIT_NOT_IMPLEMENTED(true)
 
-#endif /* ARCH_COMMON_ASSERT_H_ */
+#endif /* KYTY_COMMON_ASSERT_H_ */

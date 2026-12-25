@@ -8,7 +8,7 @@
 #include <vector>
 
 inline bool NativePreparationScratchEnabled() {
-    return arch_local_preparation_scratch_mode.load(std::memory_order_relaxed) != 0;
+    return kyty_local_preparation_scratch_mode.load(std::memory_order_relaxed) != 0;
 }
 
 // Reuse storage, never values. Every caller resets logical state before use. A

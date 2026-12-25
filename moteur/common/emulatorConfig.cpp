@@ -116,12 +116,12 @@ bool GraphicsDebugDumpEnabled() {
 	return g_config->graphics_debug_dump_enabled;
 }
 
-// ARCH_VULKAN_SYNCVAL=1 (diagnostic): the validation layer with only its synchronization checks, errors logged, not
+// KYTY_VULKAN_SYNCVAL=1 (diagnostic): the validation layer with only its synchronization checks, errors logged, not
 // fatal (a missing barrier between commands of one queue: hazards on the buffers and images the layer sees, not on
 // device-address accesses).
 bool SyncValidationEnabled() {
 	static const bool enabled = [] {
-		const char* value = std::getenv("ARCH_VULKAN_SYNCVAL");
+		const char* value = std::getenv("KYTY_VULKAN_SYNCVAL");
 		return value != nullptr && value[0] == '1';
 	}();
 	return enabled;
@@ -164,7 +164,7 @@ bool PlayGoHackEnabled() {
 	return g_config->playgo_hack_enabled;
 }
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 bool RedZoneProtectionEnabled() {
 	return g_config->red_zone_protection_enabled;
 }

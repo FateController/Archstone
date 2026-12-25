@@ -104,9 +104,9 @@ std::vector<uint32_t> TableLiveUserData(const Program& program) {
 	return result;
 }
 
-// ARCH_TABLE_DEAD_USER_DATA: a table mode layout whose shader data do not fit the push constants from `start` laid out
+// KYTY_TABLE_DEAD_USER_DATA: a table mode layout whose shader data do not fit the push constants from `start` laid out
 // with TableLiveUserData's registers alone (the offsets after them follow: memory_offset_dword, and the push data start
-// for the new size). Fits or exits as the plain rule does, with the counts. (ARCH_SPEC_PAIR_PUSH_FIT's reduced form takes
+// for the new size). Fits or exits as the plain rule does, with the counts. (KYTY_SPEC_PAIR_PUSH_FIT's reduced form takes
 // the same layout, fitting or not, its line named by `what`.)
 void RetryTableUserData(const Program& program, BindingLayout& next, uint32_t start,
                         const char* what = "dead user data left out") {
@@ -118,7 +118,7 @@ void RetryTableUserData(const Program& program, BindingLayout& next, uint32_t st
 	if (!next.UsesPushData()) {
 		EXIT("shader binding layout failed: %s (reduced %u -> %u, cursor %u, needs %u of %u)%s",
 		     TablePushOverflowText, plain, reduced, start, next.ShaderDataDwords(), PushData::DwordCount,
-		     next.lod_stats_in_block ? TableDensePushText : ""); // (ARCH_SPEC_PAIR_DENSE_INDIRECT's count)
+		     next.lod_stats_in_block ? TableDensePushText : ""); // (KYTY_SPEC_PAIR_DENSE_INDIRECT's count)
 		std::abort();
 	}
 	const char* stage = program.stage == ShaderType::Vertex  ? "VS"
@@ -368,7 +368,7 @@ void EnterTableMode(Program& program, bool dense_indirect) {
 		if (image.indirect_root != ImageResource::NoIndirectImage) {
 			if (image.indirect_root == index) {
 				const auto& probe = program.descriptor_sources.at(image.source).indirect_image;
-				// ARCH_SPEC_PAIR_DENSE_INDIRECT (`dense_indirect`): a vertex or pixel program's dense table (its T#s at
+				// KYTY_SPEC_PAIR_DENSE_INDIRECT (`dense_indirect`): a vertex or pixel program's dense table (its T#s at
 				// heap + table_offset + key * 32, the key below key_bound: ResourceTracking's TryMakeDenseIndirectImage),
 				// without a loop bound, of at most IndirectMaxKeys keys: the renderer enumerates it as resource
 				// materialization does (EnumerateDense), every key 0..key_bound-1 in the mapping. Without the option, or
@@ -388,7 +388,7 @@ void EnterTableMode(Program& program, bool dense_indirect) {
 				    image.resource_class == ImageResourceClass::Storage ||
 				    image.indirect_search_iterations != ImageResource::RuntimeIndirectSearch ||
 				    image.indirect_resources.size() != TablePlan::IndirectCapacity) {
-					// (ARCH_SPEC_PAIR_DENSE_INDIRECT: with the option, a vertex or pixel root refused says which condition, the
+					// (KYTY_SPEC_PAIR_DENSE_INDIRECT: with the option, a vertex or pixel root refused says which condition, the
 					// pipeline cache counting each (spec_pair_dense_root_*). Without it, the base's text as before.)
 					const bool image_form = image.mip_mode != ImageMipMode::None || image.written || image.atomic ||
 					                        image.resource_class == ImageResourceClass::Storage;
@@ -426,7 +426,7 @@ void EnterTableMode(Program& program, bool dense_indirect) {
 				           return entry.root == image.indirect_root;
 			           })) {
 				// (Its root's entry, any of them: one root, the last as before; several dense roots, each group's. The base's
-				// text without the option: ARCH_SPEC_PAIR_DENSE_INDIRECT's count reads the other.)
+				// text without the option: KYTY_SPEC_PAIR_DENSE_INDIRECT's count reads the other.)
 				refuse(dense_indirect && (program.stage == ShaderType::Vertex || program.stage == ShaderType::Pixel)
 				           ? "an indirect image or one of dynamic mip levels: indirect image candidate without its root"
 				           : "an indirect image or one of dynamic mip levels");
@@ -509,7 +509,7 @@ void EnterTableMode(Program& program, bool dense_indirect) {
 		const auto& read = plan.slots[slot];
 		for (const auto* operand: {&read.low, &read.high, &read.offset, &read.records}) mark(plan.cpu, *operand);
 	}
-	// ARCH_SPEC_PAIR_DENSE_INDIRECT: a line for each program taken with a dense root (the table module made for it).
+	// KYTY_SPEC_PAIR_DENSE_INDIRECT: a line for each program taken with a dense root (the table module made for it).
 	if (dense_indirect && program.stage != ShaderType::Compute)
 		for (const auto& entry: plan.indirect) {
 			static std::atomic<uint32_t> reports {0};
@@ -544,7 +544,7 @@ void AllocateBindings(Program& program, uint32_t push_data_start_dword, bool ena
 	if (enable_lod_stats && program.stage == ShaderType::Pixel && !program.info.images.empty()) {
 		next.lod_stats_count = static_cast<uint32_t>(program.info.images.size());
 		AddBinding(next, DescriptorBindingKind::LodStats);
-		// ARCH_SPEC_PAIR_DENSE_INDIRECT: a table pixel program with an indirect plan (only a dense root takes one in a
+		// KYTY_SPEC_PAIR_DENSE_INDIRECT: a table pixel program with an indirect plan (only a dense root takes one in a
 		// pixel program, EnterTableMode's option) keeps its LOD statistics words in its block after the mappings
 		// (TablePlan::lod_stats_words): 16 elements a root would not fit the push constants (two roots and ~10 images:
 		// 40 words of 32). The same words, one an image, the emitter reading them from the block (EmitLodStats).
@@ -613,7 +613,7 @@ void AllocateBindings(Program& program, uint32_t push_data_start_dword, bool ena
 		AddBinding(next, DescriptorBindingKind::FlattenedSrt);
 	}
 
-	// ARCH_SPEC_PAIR_PUSH_FIT: the reduced form asked (table mode only), whether the plain layout fits or not (a reduced
+	// KYTY_SPEC_PAIR_PUSH_FIT: the reduced form asked (table mode only), whether the plain layout fits or not (a reduced
 	// layout that fits is left alone by the rule below; one that does not exits there as here).
 	if (program.table_mode && table_reduce_user_data && next.ShaderDataDwords() != 0)
 		RetryTableUserData(program, next, push_data_start_dword, "pair push fit: user data reduced");
@@ -622,7 +622,7 @@ void AllocateBindings(Program& program, uint32_t push_data_start_dword, bool ena
 		RetryTableUserData(program, next, push_data_start_dword);
 	if (next.ShaderDataDwords() != 0 && !next.UsesPushData()) {
 		if (program.table_mode) {
-			// (ARCH_SPEC_PAIR_DENSE_INDIRECT: a program with LOD words in its block names it, for the count.)
+			// (KYTY_SPEC_PAIR_DENSE_INDIRECT: a program with LOD words in its block names it, for the count.)
 			static const std::string dense_text = std::string(TablePushOverflowText) + TableDensePushText;
 			BindingFail(next.lod_stats_in_block ? dense_text.c_str() : TablePushOverflowText);
 		}

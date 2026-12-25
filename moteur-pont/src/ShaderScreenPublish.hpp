@@ -1,5 +1,5 @@
-#ifndef CORE_LIBS_PRX_LIBSCEAGCDRIVER_ARCHSHIM_SRC_SHADERSCREENPUBLISH_HPP
-#define CORE_LIBS_PRX_LIBSCEAGCDRIVER_ARCHSHIM_SRC_SHADERSCREENPUBLISH_HPP
+#ifndef CORE_LIBS_PRX_LIBSCEAGCDRIVER_KYTYSHIM_SRC_SHADERSCREENPUBLISH_HPP
+#define CORE_LIBS_PRX_LIBSCEAGCDRIVER_KYTYSHIM_SRC_SHADERSCREENPUBLISH_HPP
 
 #include <atomic>
 #include <cstdint>
@@ -26,7 +26,7 @@
 //
 // Levier 0 (defaut, inerte) : aucun mapping n'est cree, aucune ecriture, aucun journal.
 
-namespace ArchShim::ShaderScreen {
+namespace KytyShim::ShaderScreen {
 
 // Doit rester IDENTIQUE a VideoOut::ShaderScreen::SharedBlock (meme ordre, memes tailles).
 struct SharedBlock {

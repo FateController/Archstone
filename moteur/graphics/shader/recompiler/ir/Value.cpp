@@ -296,7 +296,7 @@ void Inst::ClearArgs() {
 	phi_blocks.clear();
 }
 
-// ARCH_PLAN_HEAP (Value.h): LocalPlatform::PlanHeap's heap, or null, asked once.
+// KYTY_PLAN_HEAP (Value.h): LocalPlatform::PlanHeap's heap, or null, asked once.
 static void* PlanHeapHandle() {
 	static void* const heap = ::LocalPlatform::PlanHeap();
 	return heap;
@@ -307,7 +307,7 @@ void* PlanStorageAllocate(size_t bytes) {
 	if (heap == nullptr) return nullptr;
 	void* const block = ::LocalPlatform::PlanHeapAllocate(heap, bytes);
 	if (block == nullptr)
-		EXIT("the plan heap (ARCH_PLAN_HEAP) could not allocate %llu bytes\n", static_cast<unsigned long long>(bytes));
+		EXIT("the plan heap (KYTY_PLAN_HEAP) could not allocate %llu bytes\n", static_cast<unsigned long long>(bytes));
 	return block;
 }
 

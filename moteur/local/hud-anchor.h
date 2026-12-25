@@ -1,6 +1,6 @@
 #ifndef EMULATOR_SRC_LOCAL_HUD_ANCHOR_H_
 #define EMULATOR_SRC_LOCAL_HUD_ANCHOR_H_
-// ARCH_RENDER_ASPECT (Demon's Souls, src/loader/demonsSoulsRenderSize.h) widens the game's 3D, and the presenter widens
+// KYTY_RENDER_ASPECT (Demon's Souls, src/loader/demonsSoulsRenderSize.h) widens the game's 3D, and the presenter widens
 // its whole 16:9 output to that aspect, the HUD with it. Here the HUD keeps its proportions. The game draws it into its
 // 3840x2160 interface canvas with three vertex shaders, in batches: one draw holds the text of the health bars and the
 // souls, another the item names and the boss's name. In a frame showing the 3D, each vertex of such a draw is placed in
@@ -48,7 +48,7 @@ namespace Libs::Graphics::HudAnchor {
 constexpr std::array<uint64_t, 2> ClipShaders {0x7e880a66bf1b69c6ULL, 0xb2f062027869d4eeULL};
 constexpr uint64_t                PixelShader = 0xbd39a2eba2d20d8bULL;
 // The interface canvas: 3840x2160, the HD output's 1920x1080 (its own layout, the same areas in clip coordinates and
-// the same shaders; the pixel shader's scale constants then 1/1920, 1/1080), or ARCH_OUTPUT_HEIGHT's output where the
+// the same shaders; the pixel shader's scale constants then 1/1920, 1/1080), or KYTY_OUTPUT_HEIGHT's output where the
 // game lays its 4K layout out at that size (DemonsSoulsHdOutput::InterfaceAtOutput: 2560x1440 for 1440).
 inline uint32_t CanvasWidth() {
 	namespace Hd = ::Loader::DemonsSoulsHdOutput;
@@ -114,13 +114,13 @@ inline uint32_t WideWidth() {
 	return ::Loader::DemonsSoulsRenderSize::WideOutputWidth();
 }
 
-// ARCH_PRESENT_ASPECT=fit with a wider aspect (ARCH_RENDER_ASPECT): the game's menus at 16:9 in the middle of the
+// KYTY_PRESENT_ASPECT=fit with a wider aspect (KYTY_RENDER_ASPECT): the game's menus at 16:9 in the middle of the
 // picture (StretchScope), which the presenter shows between black bars (FrameGen::TakeMenu), not widened across it
 // like the rest of the interface: the wide output's 16:9 part there, or where the 3D is squeezed into the game's own
 // 16:9 output (its TAA) the middle part the presenter widens back to 16:9, the menu squeezed into it as much.
 inline bool MenuBars() {
 	static const bool fit = [] {
-		const char* value = std::getenv("ARCH_PRESENT_ASPECT");
+		const char* value = std::getenv("KYTY_PRESENT_ASPECT");
 		return value != nullptr && std::string_view(value) == "fit";
 	}();
 	return fit && ::Loader::DemonsSoulsRenderSize::WideAspect() > 0.0;
@@ -262,8 +262,8 @@ inline bool IsReticle(const HW::VertexShaderInfo& vs, uint32_t first) {
 inline float OutputScale();
 inline bool  OutputTarget(const HW::Context& ctx);
 
-// ARCH_FRAMEGEN_BACKEND=fsr: an interface draw names the canvas (its render target) whose alpha marks the HUD for FSR
-// (FrameGen::NoteUiCanvas). With the interface scaled to ARCH_OUTPUT_HEIGHT's output the canvas is the output's size
+// KYTY_FRAMEGEN_BACKEND=fsr: an interface draw names the canvas (its render target) whose alpha marks the HUD for FSR
+// (FrameGen::NoteUiCanvas). With the interface scaled to KYTY_OUTPUT_HEIGHT's output the canvas is the output's size
 // (OutputTarget): at 1440 FSR found none and generated the HUD too, which flickered (issue #170). With the wide output
 // the HUD's canvas is as wide as it (WideWidth; issue #250, the same ghosting at 32:9).
 inline void NoteCanvas(const HW::Context& ctx, const HW::VertexShaderInfo& vs) {
@@ -413,7 +413,7 @@ inline uint32_t Classify(const HW::Context& ctx, const HW::VertexShaderInfo& vs,
 	if (state.icon_frame == frame && clip && hash == ClipShaders[1] && count == 4 && areas == Outside && IsReticle(vs, first))
 		return Marker;
 	if (state.icon_frame == frame) {
-		static const bool log = std::getenv("ARCH_HUD_LOG") != nullptr;
+		static const bool log = std::getenv("KYTY_HUD_LOG") != nullptr;
 		static uint64_t logged_frame = 0;
 		if (log && straddles && logged_frame != frame) {
 			logged_frame = frame;
@@ -528,7 +528,7 @@ public:
 		m_ctx->SetGenericScissor(m_left, m_top, m_right, m_bottom, m_window_offset);
 		Changed();
 	}
-	ARCH_CLASS_NO_COPY(ClipScope);
+	KYTY_CLASS_NO_COPY(ClipScope);
 
 private:
 	static void Changed() {
@@ -605,7 +605,7 @@ public:
 		if (m_scissor) m_ctx->SetGenericScissor(m_left, m_top, m_right, m_bottom, m_window_offset);
 		Changed();
 	}
-	ARCH_CLASS_NO_COPY(Scope);
+	KYTY_CLASS_NO_COPY(Scope);
 
 private:
 	static void Changed() {
@@ -684,7 +684,7 @@ public:
 		                          viewport.viewport_scissor_window_offset_enable);
 		Changed();
 	}
-	ARCH_CLASS_NO_COPY(StretchScope);
+	KYTY_CLASS_NO_COPY(StretchScope);
 
 private:
 	static void Changed() {
@@ -697,13 +697,13 @@ private:
 	HW::ScreenViewport m_screen; // (as it was)
 };
 
-// ARCH_OUTPUT_HEIGHT above 1080 with ARCH_OUTPUT_LAYOUT=hd (DemonsSoulsHdOutput::InterfaceScaled; by default the game
+// KYTY_OUTPUT_HEIGHT above 1080 with KYTY_OUTPUT_LAYOUT=hd (DemonsSoulsHdOutput::InterfaceScaled; by default the game
 // lays out its 4K layout at the output's size, nothing scaled here): the game lays its interface out in the HD
 // layout's 1920x1080 and turns the layout's pixels into clip coordinates by the canvas's own size (2560x1440 for 1440),
 // the viewport the whole canvas: the HUD, the menus, the movies and the loading screens showed at their HD pixels, in
 // the canvas's top left corner. Their draws into a target of the output's size get the viewport scaled by output /
 // 1080 about the canvas's corner, so a layout pixel lands where the output's is (ScaleScope; a masked icon's mask with
-// it; the scissors are the whole canvas). ARCH_OUTPUT_TRACE=1 lists the draws into such targets, a line for each vertex
+// it; the scissors are the whole canvas). KYTY_OUTPUT_TRACE=1 lists the draws into such targets, a line for each vertex
 // and pixel shader pair.
 inline float OutputScale() {
 	namespace Hd = ::Loader::DemonsSoulsHdOutput;
@@ -717,11 +717,11 @@ inline bool OutputTarget(const HW::Context& ctx) {
 	       target.attrib2.height + 1u == Hd::UpscaledHeight();
 }
 
-// The HD layout's other draws at 1920x1080 (01.007.000, ARCH_OUTPUT_TRACE): the movies (the intro, the title's backdrop)
+// The HD layout's other draws at 1920x1080 (01.007.000, KYTY_OUTPUT_TRACE): the movies (the intro, the title's backdrop)
 // and the loading screens.
 constexpr std::array<uint64_t, 2> HdLayoutShaders {0x05ca0d08ae41fd2eULL, 0xa64d43c72c1c5c87ULL};
 // Draws of the HD layout whose vertex shader also draws over the whole canvas (full-screen passes, not scaled): told by
-// the pixel shader too (01.007.000, ARCH_OUTPUT_TRACE, issue #187). The menus' glow behind the selected slot (it was
+// the pixel shader too (01.007.000, KYTY_OUTPUT_TRACE, issue #187). The menus' glow behind the selected slot (it was
 // drawn at the slot's layout pixels: a green box above and left of it at 1440) and the glow of their title band (its
 // scissor in layout pixels).
 constexpr std::array<std::pair<uint64_t, uint64_t>, 2> HdLayoutPairs {
@@ -744,7 +744,7 @@ inline bool Scaled(const HW::Context& ctx, const HW::VertexShaderInfo& vs, const
 	                    std::find(HdLayoutPairs.begin(), HdLayoutPairs.end(), std::make_pair(hash, PixelShaderHash(ps))) !=
 	                        HdLayoutPairs.end();
 	static const bool trace = [] {
-		const char* value = std::getenv("ARCH_OUTPUT_TRACE");
+		const char* value = std::getenv("KYTY_OUTPUT_TRACE");
 		return value != nullptr && *value != 0 && *value != '0';
 	}();
 	if (trace) {
@@ -818,7 +818,7 @@ public:
 		                          viewport.viewport_scissor_window_offset_enable);
 		Changed();
 	}
-	ARCH_CLASS_NO_COPY(ScaleScope);
+	KYTY_CLASS_NO_COPY(ScaleScope);
 
 private:
 	static void Changed() {

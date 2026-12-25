@@ -1,6 +1,6 @@
 #pragma once
 
-// Shader modules kept as SPIR-V instead of driver objects (ARCH_MODULE_STORE, default on where VK_KHR_maintenance5 is
+// Shader modules kept as SPIR-V instead of driver objects (KYTY_MODULE_STORE, default on where VK_KHR_maintenance5 is
 // enabled): a pipeline then gets its shaders' SPIR-V inline (CreatePipelineHandle) and the driver keeps none of it
 // once the pipeline is made. NVIDIA kept a copy of every module's SPIR-V while the module lived: ~1.8 GB of heap with
 // the 1.07 warmup's ~16k modules, and more with every area played. The pipeline keys (the static store's) are the

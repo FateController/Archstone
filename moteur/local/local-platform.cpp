@@ -72,7 +72,7 @@ namespace LocalPlatform {
 // "1,2,3" or "0,8-15" (a range "a-b" takes a to b, both ends; "15-8" as "8-15") -> bit mask of CPUs 0..63; 0 for an
 // empty or invalid list. A range with an end below 0 is skipped; "8-" or "8-x" takes the 8 and stops there. A list with
 // no '-' reads as it did before ranges. (Ranges were read as two CPUs before, "0,8-15" as {0, 8}: a Linux tester's
-// ARCH_RENDER_CPUS, 16 Nov.)
+// KYTY_RENDER_CPUS, 16 Nov.)
 uint64_t CpuListMask(const char* list) {
 	uint64_t mask = 0;
 	if (list == nullptr) return 0;
@@ -144,20 +144,20 @@ void CoreCounts(uint32_t& performance_cores, uint32_t& performance_logical, uint
 	logical = static_cast<uint32_t>(std::popcount(allowed));
 }
 
-// The CPU ARCH_RENDER_CORE names and, in `core`, the CPUs of its core the process may run on; -1: none (unset, 0, off,
+// The CPU KYTY_RENDER_CORE names and, in `core`, the CPUs of its core the process may run on; -1: none (unset, 0, off,
 // a CPU the process may not run on, or a core that would leave the process no other CPU). An unset value takes the
-// Steam Deck build's 2, else `fallback`, unless ARCH_RENDER_CPUS is set (the render thread was placed by hand). "auto":
+// Steam Deck build's 2, else `fallback`, unless KYTY_RENDER_CPUS is set (the render thread was placed by hand). "auto":
 // the lowest-numbered core of the performance class other than CPU 0's, which takes most interrupts on Windows (the
 // render threads measured best on the P-cores without it): CPUs 2 and 3 of an 8-core CPU with SMT, a P-core of a
 // hybrid Intel part. A numbered CPU without a known core is kept alone. `by_fallback`: `fallback` made the choice.
 static int RenderCoreChoice(const char* fallback, uint64_t& core, uint64_t& allowed, bool& by_fallback) {
-	const char* value = std::getenv("ARCH_RENDER_CORE");
+	const char* value = std::getenv("KYTY_RENDER_CORE");
 	by_fallback       = false;
-#if defined(ARCH_STEAM_DECK)
+#if defined(KYTY_STEAM_DECK)
 	if (value == nullptr || *value == '\0') value = "2";
 #endif
 	if (value == nullptr || *value == '\0') {
-		const char* placed = std::getenv("ARCH_RENDER_CPUS");
+		const char* placed = std::getenv("KYTY_RENDER_CPUS");
 		if (placed == nullptr || *placed == '\0') value = fallback, by_fallback = fallback != nullptr;
 	}
 	if (value == nullptr || *value == '\0' || std::strcmp(value, "off") == 0) return -1;
@@ -245,7 +245,7 @@ void AsyncStdout() {
 	(void)SetStdHandle(STD_OUTPUT_HANDLE, reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stdout))));
 	g_stdout_done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
 	std::thread([read_end, file] {
-		SetThreadName("Arch.Stdout");
+		SetThreadName("Kyty.Stdout");
 		std::vector<char> buffer(256u << 10u);
 		for (DWORD read = 0; ReadFile(read_end, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr) != 0 && read != 0;)
 			for (DWORD written = 0, at = 0; at < read; at += written)
@@ -394,7 +394,7 @@ std::string SpareCpu(const char* /*avoid*/) {
 }
 
 uint32_t PerformanceLogicalCpus() {
-	if (const char* simulate = std::getenv("ARCH_SIMULATE_PCORES"); simulate != nullptr && *simulate != '\0')
+	if (const char* simulate = std::getenv("KYTY_SIMULATE_PCORES"); simulate != nullptr && *simulate != '\0')
 		return static_cast<uint32_t>(std::strtoul(simulate, nullptr, 10));
 	DWORD_PTR process = 0, system = 0;
 	if (GetProcessAffinityMask(GetCurrentProcess(), &process, &system) == 0) process = ~DWORD_PTR(0);
@@ -869,11 +869,11 @@ std::deque<IdleKeptFile> g_idle_read, g_idle_ahead; // reads done and files open
 uint64_t                 g_kept_stamp = 0;          // (g_kept_files_mutex)
 
 // After how long unread a file read by the game closes: 10 s (an audio stream being played reads a piece every second
-// or so and stays open), ARCH_FILE_IDLE_CLOSE=<seconds> (0: never, as before). A file opened ahead and not read by the
+// or so and stays open), KYTY_FILE_IDLE_CLOSE=<seconds> (0: never, as before). A file opened ahead and not read by the
 // game closes after 2 minutes (no cache view: only its handle).
 uint64_t IdleCloseMs() {
 	static const uint64_t ms = [] {
-		const char* value = std::getenv("ARCH_FILE_IDLE_CLOSE");
+		const char* value = std::getenv("KYTY_FILE_IDLE_CLOSE");
 		return value != nullptr && *value != '\0' ? std::strtoull(value, nullptr, 10) * 1000 : uint64_t {10000};
 	}();
 	return ms;
@@ -908,7 +908,7 @@ verrous::condition_variable g_prefetch_ready;
 std::vector<std::wstring> g_prefetch_queue;
 
 void PrefetchThread() {
-	SetThreadName("Arch.FilePrefetch");
+	SetThreadName("Kyty.FilePrefetch");
 	SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
 	std::vector<uint8_t> piece(1u << 20u);
 	for (;;) {
@@ -927,8 +927,8 @@ void PrefetchThread() {
 		const auto begin = std::chrono::steady_clock::now();
 		while (ReadFile(file, piece.data(), static_cast<DWORD>(piece.size()), &got, nullptr) != 0 && got != 0) total += got;
 		CloseHandle(file);
-		// ARCH_APR_LOG (libAmpr.cpp's): each file read through.
-		static const bool log_reads = std::getenv("ARCH_APR_LOG") != nullptr;
+		// KYTY_APR_LOG (libAmpr.cpp's): each file read through.
+		static const bool log_reads = std::getenv("KYTY_APR_LOG") != nullptr;
 		if (log_reads)
 			std::printf("APRPREFETCH %llu bytes %.1f ms %ls\n", static_cast<unsigned long long>(total),
 			            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count(), path.c_str());
@@ -955,8 +955,8 @@ struct FileFollow {
 };
 FileFollow g_follow;
 // The opens wait (metadata, the antivirus), each thread one at a time: the 1-1 fog took 28.5-30.7 s with 4 threads and
-// windows of 256, 24.3 s with 8 and 512, 17.6-20.6 s with 16 and 1024, 18.8 s with 32 and 2048. (ARCH_FILE_FOLLOW_WINDOW,
-// ARCH_FILE_FOLLOW_THREADS: other counts.)
+// windows of 256, 24.3 s with 8 and 512, 17.6-20.6 s with 16 and 1024, 18.8 s with 32 and 2048. (KYTY_FILE_FOLLOW_WINDOW,
+// KYTY_FILE_FOLLOW_THREADS: other counts.)
 uint32_t g_follow_window = 1024, g_follow_threads = 16;
 // A file closed unread for a while is opened ahead again only this long after (a world visited again): the game reads in
 // an order of its own, and windows of files it read a moment before opened again those just closed (25-60 thousand
@@ -969,7 +969,7 @@ constexpr uint64_t FollowAgainMs = 5 * 60 * 1000;
 std::atomic<size_t> g_kept_open_max {48 * 1024};
 
 void FollowOpenThread() {
-	SetThreadName("Arch.FileOpen");
+	SetThreadName("Kyty.FileOpen");
 	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 	for (;;) {
 		std::string path;
@@ -1005,7 +1005,7 @@ void FollowOpenThread() {
 }
 
 void KeptFileCloser() {
-	SetThreadName("Arch.FileClose");
+	SetThreadName("Kyty.FileClose");
 	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 	std::vector<HANDLE>      handles;
 	std::vector<std::string> paths;
@@ -1191,13 +1191,13 @@ uint32_t ReadOpenFileAt(uint64_t file, uint64_t offset, void* buffer, uint32_t s
 void FollowKeptFiles(const std::string& recording, const std::string& root) {
 	static std::once_flag once;
 	std::call_once(once, [&] {
-		if (const char* value = std::getenv("ARCH_FILE_FOLLOW"); value != nullptr && std::string_view(value) == "0") return;
-		if (const char* value = std::getenv("ARCH_FILE_FOLLOW_WINDOW"); value != nullptr && *value != '\0')
+		if (const char* value = std::getenv("KYTY_FILE_FOLLOW"); value != nullptr && std::string_view(value) == "0") return;
+		if (const char* value = std::getenv("KYTY_FILE_FOLLOW_WINDOW"); value != nullptr && *value != '\0')
 			g_follow_window = std::clamp(static_cast<uint32_t>(std::strtoul(value, nullptr, 10)), 1u, 65536u);
-		if (const char* value = std::getenv("ARCH_FILE_FOLLOW_THREADS"); value != nullptr && *value != '\0')
+		if (const char* value = std::getenv("KYTY_FILE_FOLLOW_THREADS"); value != nullptr && *value != '\0')
 			g_follow_threads = std::clamp(static_cast<uint32_t>(std::strtoul(value, nullptr, 10)), 1u, 64u);
-		// ARCH_FILE_OPEN_MAX=<n>: the files kept open before the openers stop (g_kept_open_max).
-		if (const char* value = std::getenv("ARCH_FILE_OPEN_MAX"); value != nullptr && *value != '\0')
+		// KYTY_FILE_OPEN_MAX=<n>: the files kept open before the openers stop (g_kept_open_max).
+		if (const char* value = std::getenv("KYTY_FILE_OPEN_MAX"); value != nullptr && *value != '\0')
 			g_kept_open_max.store(std::max<size_t>(std::strtoull(value, nullptr, 10), 256), std::memory_order_relaxed);
 		std::lock_guard lock(g_follow.mutex);
 		g_follow.root = root;
@@ -1250,7 +1250,7 @@ void PrefetchKeptFile(const std::string& path) {
 }
 
 // (A TH32CS_SNAPTHREAD snapshot is system-wide and walking it maps and unmaps a snapshot view a step: ~4,000 host view
-// maps a call in an ETW memory trace, two calls a LiveControl::Measure window (Arch.Record's CPU time), so every
+// maps a call in an ETW memory trace, two calls a LiveControl::Measure window (Kyty.Record's CPU time), so every
 // quarter-second measure window put ~8,000 view map / unmaps on the address space. The named threads' handles are found
 // once and kept; the threads are looked for again (new ones of the name added) while none is found and whenever one of
 // them has exited since the last call. An exited thread's CPU time, final, is read once into the name's sum and its
@@ -1444,7 +1444,7 @@ static void TellCoreReserve(uint64_t core) {
 // The render thread runs on both CPUs of its core (the form that was measured). The process's default CPU set becomes
 // every other CPU of the process, and every thread without a CPU set or mask of its own takes it: the game's, the
 // driver's, the recording and upload workers, those made later too, so no thread has to watch for them as Linux's
-// does. A thread whose own mask names the core keeps it (ARCH_RECORDING_CPUS, if set, must leave the core out).
+// does. A thread whose own mask names the core keeps it (KYTY_RECORDING_CPUS, if set, must leave the core out).
 int KeepRenderCoreAlone(const char* fallback) {
 	uint64_t  core = 0, allowed = 0;
 	bool      by_fallback = false;
@@ -1534,7 +1534,7 @@ bool MonitorDevice(HWND window, HMONITOR& monitor, MONITORINFOEXW& info) {
 }
 
 void CountDisplayVblanks(KmtOpenFn open, KmtWaitFn wait, KmtCloseFn close) {
-	SetThreadName("Arch.DisplayVblank");
+	SetThreadName("Kyty.DisplayVblank");
 	MakeCriticalThread();
 	HMONITOR  monitor = nullptr;
 	KmtHandle adapter = 0;
@@ -1683,7 +1683,7 @@ static std::string DescribeWindow(HWND window) {
 }
 
 void ReturnFocus(void* window) {
-	const char* value = std::getenv("ARCH_RETURN_FOCUS");
+	const char* value = std::getenv("KYTY_RETURN_FOCUS");
 	if (value == nullptr || *value == '\0') return;
 	const auto own     = static_cast<HWND>(window);
 	const auto started = reinterpret_cast<HWND>(static_cast<uintptr_t>(std::strtoull(value, nullptr, 10)));
@@ -1692,7 +1692,7 @@ void ReturnFocus(void* window) {
 	// lost it): the largest visible window of the process that started the launcher (Steam) or of one Steam started.
 	if (target == nullptr || target == own || IsWindow(target) == FALSE || IsWindowVisible(target) == FALSE) {
 		std::printf("Focus: the window in front as the game started (%s) is gone or hidden\n", value);
-		const char* pid = std::getenv("ARCH_RETURN_FOCUS_PID");
+		const char* pid = std::getenv("KYTY_RETURN_FOCUS_PID");
 		target          = pid != nullptr ? LargestWindowOf(static_cast<DWORD>(std::strtoul(pid, nullptr, 10))) : nullptr;
 	}
 	if (target == nullptr || target == own) {
@@ -1890,9 +1890,9 @@ bool WriteHeapHistogram(const char* path) {
 	if (blocks == nullptr) return false;
 	std::vector<std::pair<uint64_t, uint64_t>> by_size(static_cast<size_t>(count) * Small); // heap, size -> blocks, bytes
 	size_t recorded = 0, dropped = 0;
-	// ARCH_HEAP_SAMPLE=<size>: the bytes of some busy blocks of that size (the first 32, then every 32768th) in
+	// KYTY_HEAP_SAMPLE=<size>: the bytes of some busy blocks of that size (the first 32, then every 32768th) in
 	// <path>.samples.txt, to tell what they are.
-	const char*       sample_value = std::getenv("ARCH_HEAP_SAMPLE");
+	const char*       sample_value = std::getenv("KYTY_HEAP_SAMPLE");
 	const uint64_t    sample_size  = sample_value != nullptr ? std::strtoull(sample_value, nullptr, 10) : 0;
 	constexpr size_t  SampleCount = 128, SampleBytes = 256;
 	struct Sample {
@@ -2402,7 +2402,7 @@ MemoryUse ProcessMemory() {
 }
 
 uint64_t PhysicalMemory() {
-	if (const char* simulate = std::getenv("ARCH_SIMULATE_RAM_MB"); simulate != nullptr && *simulate != '\0')
+	if (const char* simulate = std::getenv("KYTY_SIMULATE_RAM_MB"); simulate != nullptr && *simulate != '\0')
 		return std::strtoull(simulate, nullptr, 10) << 20u;
 	MEMORYSTATUSEX status {};
 	status.dwLength = sizeof(status);
@@ -2512,7 +2512,7 @@ static uint32_t TrimHeap() {
 
 void SetThreadName(const char* name) {
 	// (Linux takes 15 characters at most and refuses a longer name whole: the thread kept the name
-	// of the thread that started it. The speculation workers showed up as Arch.Gpu or as one of the
+	// of the thread that started it. The speculation workers showed up as Kyty.Gpu or as one of the
 	// game's job threads (BPE_JobWorkerTh).)
 	char text[16] {};
 	std::strncpy(text, name, sizeof(text) - 1);
@@ -2549,7 +2549,7 @@ std::string EfficiencyCpu(const char* /*avoid*/) {
 }
 
 uint32_t PerformanceLogicalCpus() {
-	if (const char* simulate = std::getenv("ARCH_SIMULATE_PCORES"); simulate != nullptr && *simulate != '\0')
+	if (const char* simulate = std::getenv("KYTY_SIMULATE_PCORES"); simulate != nullptr && *simulate != '\0')
 		return static_cast<uint32_t>(std::strtoul(simulate, nullptr, 10));
 	return 0;
 }
@@ -2709,9 +2709,9 @@ double NamedThreadsCpuSeconds(const char* name) {
 bool FlushProcessWriteBuffers() {
 #if defined(__linux__)
 	// membarrier's expedited private command: what FlushProcessWriteBuffers does on Windows, so RenderMutex's owner
-	// takes its fast path here too (ARCH_LINUX_FAST_LOCKS=0: false, the mutex always).
+	// takes its fast path here too (KYTY_LINUX_FAST_LOCKS=0: false, the mutex always).
 	static const bool enabled = [] {
-		const char* value = std::getenv("ARCH_LINUX_FAST_LOCKS");
+		const char* value = std::getenv("KYTY_LINUX_FAST_LOCKS");
 		return (value == nullptr || value[0] != '0') &&
 		       syscall(SYS_membarrier, MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED, 0, 0) == 0;
 	}();
@@ -2785,7 +2785,7 @@ static std::vector<Core> MachineCores(uint64_t& allowed) {
 }
 
 #if defined(__linux__)
-// KeepThreadAloneOnCpu's CPUs (bit n: CPU n) and the thread each is kept for: Arch.CoreKeeper keeps every other thread
+// KeepThreadAloneOnCpu's CPUs (bit n: CPU n) and the thread each is kept for: Kyty.CoreKeeper keeps every other thread
 // off them, and AvoidCpuList and SpareCpu avoid them as they avoid the render core. g_kept_by_default: those an unset
 // value chose, which ReleaseRenderCore lets go. g_kept_mutex also holds AvoidCpuList and ReleaseRenderCore apart.
 static std::atomic<uint64_t> g_kept_cpus {0};
@@ -2810,7 +2810,7 @@ void AvoidCpuList(const char* avoid_cpus) {
 #endif
 	cpu_set_t  set;
 	const auto core = g_render_core.load(std::memory_order_relaxed);
-	// With the render thread's core kept for it, that core is what other threads avoid, not the list (ARCH_RENDER_CPUS,
+	// With the render thread's core kept for it, that core is what other threads avoid, not the list (KYTY_RENDER_CPUS,
 	// e.g. "1-7": what the render thread may run on, which left a helper born on its CPU only CPU 0).
 	uint64_t avoid = core != 0 ? core : CpuListMask(avoid_cpus);
 #if defined(__linux__)
@@ -2821,7 +2821,7 @@ void AvoidCpuList(const char* avoid_cpus) {
 		for (int cpu = 0; cpu < 64; ++cpu)
 			if ((avoid >> cpu) & 1u) CPU_CLR(cpu, &set);
 		// (A thread the render thread made inherits its CPUs, its one CPU or all of
-		// ARCH_RENDER_CPUS: the process's other CPUs instead. Without this a speculation worker the
+		// KYTY_RENDER_CPUS: the process's other CPUs instead. Without this a speculation worker the
 		// GPU thread started stayed on the render threads' CPUs, and mode 4 ran at one of two
 		// levels for as long as its workers lived.)
 		if (CPU_COUNT(&set) == 0 && sched_getaffinity(getpid(), sizeof(set), &set) == 0)
@@ -2864,7 +2864,7 @@ std::string SpareCpu(const char* avoid) {
 	cpu_set_t set;
 	CPU_ZERO(&set);
 	if (sched_getaffinity(getpid(), sizeof(set), &set) != 0) return {};
-	// (With ARCH_RENDER_CORE the render thread's core is avoided too, and KeepThreadAloneOnCpu's CPUs: Arch.CoreKeeper
+	// (With KYTY_RENDER_CORE the render thread's core is avoided too, and KeepThreadAloneOnCpu's CPUs: Kyty.CoreKeeper
 	// moves every other thread off them every 250 ms, a pin there included; a CPU off them it never touches.)
 	const uint64_t kept       = g_kept_cpus.load(std::memory_order_acquire);
 	const uint64_t avoid_mask = CpuListMask(avoid) | g_render_core.load(std::memory_order_relaxed) | kept;
@@ -2952,7 +2952,7 @@ uint64_t CoresOf(uint64_t mask) {
 }
 
 #if defined(__linux__)
-// Arch.CoreKeeper (KeepRenderCoreAlone): told to stop by ReleaseRenderCore, which wakes it from its sleep, and says
+// Kyty.CoreKeeper (KeepRenderCoreAlone): told to stop by ReleaseRenderCore, which wakes it from its sleep, and says
 // when it has. Made once and never freed (the keeper sleeps on it until the process exits).
 struct CoreKeeperStop {
 	verrous::mutex              mutex;
@@ -2979,7 +2979,7 @@ int KeepRenderCoreAlone(const char* fallback) {
 	g_render_core_fallback_allowed = by_fallback ? allowed : 0;
 	const auto render              = static_cast<pid_t>(ThreadId());
 	std::thread([render, core, allowed] {
-		SetThreadName("Arch.CoreKeeper");
+		SetThreadName("Kyty.CoreKeeper");
 		(void)setpriority(PRIO_PROCESS, static_cast<id_t>(ThreadId()), 10);
 		cpu_set_t others;
 		MaskToSet(allowed & ~core, &others);
@@ -3146,10 +3146,10 @@ static int GpuInterruptCpu() {
 }
 
 // The render thread's CPUs as KeepThreadAloneOnCpu avoids them: its core where KeepRenderCoreAlone keeps one, else the
-// cores of ARCH_RENDER_CPUS (the thread placed by hand); 0: neither.
+// cores of KYTY_RENDER_CPUS (the thread placed by hand); 0: neither.
 static uint64_t RenderCpusToAvoid() {
 	if (const uint64_t core = g_render_core.load(std::memory_order_relaxed); core != 0) return core;
-	return CoresOf(CpuListMask(std::getenv("ARCH_RENDER_CPUS")));
+	return CoresOf(CpuListMask(std::getenv("KYTY_RENDER_CPUS")));
 }
 
 // KeepThreadAloneOnCpu's "auto" (the header): -1 where no core qualifies.
@@ -3224,7 +3224,7 @@ int KeepThreadAloneOnCpu(const char* name, bool auto_by_default) {
 		std::fflush(stdout);
 		return -1;
 	}
-	std::printf("%s=%s%s: thread %u kept alone on CPU %ld (Arch.CoreKeeper, while it runs, keeps the process's other "
+	std::printf("%s=%s%s: thread %u kept alone on CPU %ld (Kyty.CoreKeeper, while it runs, keeps the process's other "
 	            "threads off it)\n",
 	            name, value, how, tid, cpu);
 	std::fflush(stdout);
@@ -3241,7 +3241,7 @@ void MakeCriticalThread() {
 #if defined(__linux__)
 	// nice -10 where the nice limit allows it (RLIMIT_NICE), else unchanged.
 	static const bool enabled = [] {
-		const char* value = std::getenv("ARCH_LINUX_FAST_LOCKS");
+		const char* value = std::getenv("KYTY_LINUX_FAST_LOCKS");
 		return value == nullptr || value[0] != '0';
 	}();
 	if (enabled) (void)setpriority(PRIO_PROCESS, static_cast<id_t>(ThreadId()), -10);
@@ -3283,7 +3283,7 @@ bool WaitDisplayVblank(uint64_t& /*seen*/, uint32_t /*timeout_us*/) {
 // Handles are the file descriptor + 1 (0: none).
 uint64_t OpenScratchFile() {
 	const char* directory = std::getenv("TMPDIR");
-	std::string path      = std::string(directory != nullptr && *directory != '\0' ? directory : "/tmp") + "/arch-XXXXXX";
+	std::string path      = std::string(directory != nullptr && *directory != '\0' ? directory : "/tmp") + "/kyty-XXXXXX";
 	const int   fd        = mkstemp(path.data());
 	if (fd < 0) return 0;
 	(void)unlink(path.c_str());
@@ -3407,7 +3407,7 @@ MemoryUse ProcessMemory() {
 }
 
 uint64_t PhysicalMemory() {
-	if (const char* simulate = std::getenv("ARCH_SIMULATE_RAM_MB"); simulate != nullptr && *simulate != '\0')
+	if (const char* simulate = std::getenv("KYTY_SIMULATE_RAM_MB"); simulate != nullptr && *simulate != '\0')
 		return std::strtoull(simulate, nullptr, 10) << 20u;
 	const long pages = sysconf(_SC_PHYS_PAGES);
 	const long size  = sysconf(_SC_PAGESIZE);
@@ -3495,10 +3495,10 @@ uint64_t EmulatorMemory() {
 }
 
 void StartHeapTrimmer() {
-	const char* value = std::getenv("ARCH_HEAP_TRIM");
+	const char* value = std::getenv("KYTY_HEAP_TRIM");
 	if (value == nullptr || value[0] != '1') return;
 	std::thread([] {
-		SetThreadName("Arch.HeapTrim");
+		SetThreadName("Kyty.HeapTrim");
 		// The private memory after the last trim, or less since: the next trim waits for 64 MiB of
 		// growth over it (a steady heap is left alone). Private memory: Linux resident minus
 		// shared, Windows the commit charge; the working set shows the RAM.

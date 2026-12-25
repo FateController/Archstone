@@ -1281,7 +1281,7 @@ bool TileGetRenderTargetMipLayout(uint32_t width, uint32_t height, uint32_t pitc
 void TileGetTextureSize(Prospero::BufferFormat format, uint32_t width, uint32_t height,
                         uint32_t levels, Prospero::TileMode tile, TileSizeAlign* total_size,
                         TileSizeOffset* level_sizes, TilePaddedSize* padded_size) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 
 	EXIT_IF(levels == 0 || levels > 16);
 

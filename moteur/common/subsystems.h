@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_SUBSYSTEMS_H_
-#define ARCH_COMMON_SUBSYSTEMS_H_
+#ifndef KYTY_COMMON_SUBSYSTEMS_H_
+#define KYTY_COMMON_SUBSYSTEMS_H_
 
 #include "common/common.h"
 
@@ -29,7 +29,7 @@ public:
 
 	static void EmergencyShutdownActive();
 
-	ARCH_CLASS_NO_COPY(Subsystems);
+	KYTY_CLASS_NO_COPY(Subsystems);
 
 private:
 	template <typename Lifecycle>
@@ -59,4 +59,4 @@ private:
 
 } // namespace Common
 
-#endif /* ARCH_COMMON_SUBSYSTEMS_H_ */
+#endif /* KYTY_COMMON_SUBSYSTEMS_H_ */

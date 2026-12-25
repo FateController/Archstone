@@ -1,5 +1,5 @@
 // The weave on the GPU thread: CommandProcessor members at queue 0's top-level draw packets (weave.h). Included by
-// graphicsRun.cpp under ARCH_LOCAL_VULKAN_RECORDING, after weave-reader.inc and before ProcessPm4.
+// graphicsRun.cpp under KYTY_LOCAL_VULKAN_RECORDING, after weave-reader.inc and before ProcessPm4.
 //
 // ProcessPm4's loop calls WeaveAt at each such packet while the weave runs on queue 0's processor
 // (ProcessPm4Loop<true>, before the loop's own Scout::NoteDraw). With no parcel open, it passes the parcels it is past,
@@ -41,7 +41,7 @@ struct WeaveOrder {
 };
 WeaveOrder g_weave_order;
 
-// ARCH_WEAVE_DRAW_INDIRECT (live weave_draw_indirect; 1 with the weave): 1, in the weave's loop the GPU thread offers a
+// KYTY_WEAVE_DRAW_INDIRECT (live weave_draw_indirect; 1 with the weave): 1, in the weave's loop the GPU thread offers a
 // DRAW_INDIRECT the normal path would draw from GPU-written arguments (TryGpuIndirectDraw's route) to the table path,
 // which draws it by vkCmdDrawIndirect of its one 16-byte record (WeaveIndirectDraw, TableDraw); 2, the same with the
 // record's buffer and offset checked against a fresh lookup at every such draw (a difference counted, that draw the
@@ -297,23 +297,23 @@ bool CommandProcessor::WeaveStart() {
 	WeaveLogBlocksLine();
 	WeaveTurnNotesLine(RenderExecutor::WeaveTurnNotes());
 	WeavePageChainsLine(RenderExecutor::WeavePageChains());
-	std::printf("Weave: ARCH_WEAVE_TOUCH_ONCE=%lld; =1 marks each buffer of a parcel used once\n",
+	std::printf("Weave: KYTY_WEAVE_TOUCH_ONCE=%lld; =1 marks each buffer of a parcel used once\n",
 	            static_cast<long long>(LiveSwitch::FindBase("weave_touch_once").load(std::memory_order_relaxed)));
-	std::printf("Weave: ARCH_WEAVE_REGION_EPOCHS=%lld; =1 reads each tracker region's CPU epoch once a strand test\n",
+	std::printf("Weave: KYTY_WEAVE_REGION_EPOCHS=%lld; =1 reads each tracker region's CPU epoch once a strand test\n",
 	            static_cast<long long>(LiveSwitch::FindBase("weave_region_epochs").load(std::memory_order_relaxed)));
-	WeaveSwitchLine("ARCH_WEAVE_TURN_CUTS", "weave_turn_cuts",
+	WeaveSwitchLine("KYTY_WEAVE_TURN_CUTS", "weave_turn_cuts",
 	                "bits: 1 slabs reclaimed less often, 2 a worker's list of CPU-index draws, 4 firsts marked, "
 	                "8 a part's counts tallied");
-	WeaveSwitchLine("ARCH_WEAVE_TURN_LISTS", "weave_turn_lists",
-	                "=2 a marked part's layouts walk the worker's events (with ARCH_WEAVE_TURN_CUTS bit 4), =4 the events "
+	WeaveSwitchLine("KYTY_WEAVE_TURN_LISTS", "weave_turn_lists",
+	                "=2 a marked part's layouts walk the worker's events (with KYTY_WEAVE_TURN_CUTS bit 4), =4 the events "
 	                "compared with the marks and today's loop run");
-	WeaveSwitchLine("ARCH_WEAVE_CONTRACT", "weave_contract",
+	WeaveSwitchLine("KYTY_WEAVE_CONTRACT", "weave_contract",
 	                "=1 a strand's layouts placed at the turn only where its draws bring a new image range (no target or "
 	                "transit needs), =2 those marks verified against today's placements, =3 the verify with planted moves");
-	WeaveSwitchLine("ARCH_WEAVE_DRAW_INDIRECT", "weave_draw_indirect",
+	WeaveSwitchLine("KYTY_WEAVE_DRAW_INDIRECT", "weave_draw_indirect",
 	                "=1 the GPU thread's DRAW_INDIRECT of GPU-written arguments a table draw, =2 its record's buffer "
 	                "checked");
-	WeaveSwitchLine("ARCH_WEAVE_LEAN_MAKE", "weave_lean_make",
+	WeaveSwitchLine("KYTY_WEAVE_LEAN_MAKE", "weave_lean_make",
 	                "=bits a worker's make leaner: 1 the parcel end's lists deduplicated by hash before the sort, 4 "
 	                "the draw-state key from the observer's changes, 8 with 4 both keys compared");
 	return true;
@@ -337,7 +337,7 @@ uint32_t CommandProcessor::WeaveIndirectDraw(std::span<const uint32_t> packet) {
 	    resources.GetTextureCache().IsRegionGpuModified(args, bytes))
 		return LiveCounters::Add(LiveCounters::WeaveIndirectCpu), 0u;
 	CheckBuffer();
-	// ARCH_RENDER_ASPECT: the HUD as DrawIndexAuto places this draw (a vertex count of 1, as TryGpuIndirectDraw gives
+	// KYTY_RENDER_ASPECT: the HUD as DrawIndexAuto places this draw (a vertex count of 1, as TryGpuIndirectDraw gives
 	// it); a draw over several of its areas goes the normal way.
 	HudAnchor::NoteMenuDraw(m_sh_ctx.GetVs(), m_sh_ctx.GetPs());
 	const auto hud = HudAnchor::Split(HudAnchor::Classify(m_ctx, m_sh_ctx.GetVs(), m_ucfg.GetIndexOffset(), 1, primitive));
@@ -372,10 +372,10 @@ void CommandProcessor::WeaveSubmission(uint64_t sequence) {
 		return;
 	}
 	g_weave_order.sequence = sequence;
-	// One parallel path at a time: while ARCH_SPECULATE is 4 the weave stays paused (the GPU thread paused it at the
+	// One parallel path at a time: while KYTY_SPECULATE is 4 the weave stays paused (the GPU thread paused it at the
 	// live change, before any other packet or guest command: WeaveModeChanged; here a no-op then), and it resumes at
 	// the first submission back in mode 0.
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) != 0) {
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0) {
 		if (g_weave_order.started && Weave::Active()) WeavePause();
 		g_weave_order.turns = nullptr;
 		return;
@@ -391,13 +391,13 @@ void CommandProcessor::WeaveSubmission(uint64_t sequence) {
 			Weave::Resume();
 			WeaveOutOfStep();
 		}
-		// (ARCH_WEAVE_TURN_CUTS bit 1: the draw packets reclaim only now and then; each submission reclaims.)
+		// (KYTY_WEAVE_TURN_CUTS bit 1: the draw packets reclaim only now and then; each submission reclaims.)
 		if ((Weave::TurnCuts() & 1u) != 0) g_weave->executor->WeaveReclaim();
 	}
 	g_weave_order.turns = this;
 }
 
-// ThreadRun, at the top of its loop, right after a live change set ARCH_SPECULATE to 4 (no queue-0 submission is
+// ThreadRun, at the top of its loop, right after a live change set KYTY_SPECULATE to 4 (no queue-0 submission is
 // started then: the change waits until none is). Mode 4's threads, started by the change, only read until the GPU
 // thread runs; the weave pauses here first, so the GPU thread runs no packet or guest command while a worker may be
 // inside a draw.
@@ -443,7 +443,7 @@ bool CommandProcessor::WeaveAt(Pm4Execution& execution) {
 	// predicated packets are skipped one by one; not with the native path off. A capture can begin while the game
 	// runs.)
 	if (GraphicsRunDebugDumpEnabled() || FrameCapture::Active() || XprCapture::Enabled() ||
-	    ShouldSkipPredicatedPackets() || arch_local_native_xpr_mode.load(std::memory_order_relaxed) == 0) {
+	    ShouldSkipPredicatedPackets() || kyty_local_native_xpr_mode.load(std::memory_order_relaxed) == 0) {
 		LiveCounters::Add(LiveCounters::WeaveParcelsRefusedCapture);
 		Weave::PassParcel(parcel);
 		return false;
@@ -494,7 +494,7 @@ int64_t CommandProcessor::WeaveFind(const Pm4Execution::BufferCursor& cursor) {
 	auto&       order  = g_weave_order;
 	const auto* base   = cursor.Position();
 	const auto* packet = base + cursor.offset_dw;
-	g_weave->executor->WeaveReclaim((Weave::TurnCuts() & 1u) != 0); // (ARCH_WEAVE_TURN_CUTS bit 1: sparing)
+	g_weave->executor->WeaveReclaim((Weave::TurnCuts() & 1u) != 0); // (KYTY_WEAVE_TURN_CUTS bit 1: sparing)
 	(void)WeaveCopiesPass(base, cursor.offset_dw, false);
 	const auto published = Weave::Published();
 	for (; order.cursor < published; ++order.cursor) {
@@ -569,7 +569,7 @@ void CommandProcessor::WeaveSkip(Pm4Execution& execution, const Weave::Parcel& p
 	WeaveLogApply(parcel, begin == 0 ? 0u : log.draws[begin - 1].blocks_end, log.draws[end - 1].blocks_end);
 	uint32_t packets = 0, draws = 0;
 	if ((Weave::TurnCuts() & 8u) != 0) {
-		// (ARCH_WEAVE_TURN_CUTS bit 8: the counts by opcode tallied, the log's run-length counts between the part's
+		// (KYTY_WEAVE_TURN_CUTS bit 8: the counts by opcode tallied, the log's run-length counts between the part's
 		// draws and each made draw's one, and added once an opcode; the packets and draws by the log's sums.)
 		thread_local std::array<uint32_t, 256> tally {};
 		thread_local std::vector<uint8_t>      used;
@@ -640,10 +640,10 @@ void CommandProcessor::WeavePassDraw(Pm4Execution& execution) {
 	const uint32_t header = packet[0];
 	const uint32_t opcode = (header >> 8u) & 0xffu;
 	const uint32_t length =
-	    std::min(ARCH_PM4_LEN(header), static_cast<uint32_t>(cursor.commands.size()) - cursor.offset_dw);
+	    std::min(KYTY_PM4_LEN(header), static_cast<uint32_t>(cursor.commands.size()) - cursor.offset_dw);
 	if (Scout::Running()) Scout::NoteDraw(packet);
 	m_sh_ctx.SetStartInstanceUserSgpr(WeaveStartInstanceSgpr(opcode, packet));
-	if (arch_local_native_xpr_mode.load(std::memory_order_relaxed) != 0)
+	if (kyty_local_native_xpr_mode.load(std::memory_order_relaxed) != 0)
 		DrawStateObserver::ObservePacket(opcode, packet, length, false);
 	DrawStateObserver::Invalidate();
 	LiveCounters::AddPm4(opcode);

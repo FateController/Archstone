@@ -111,7 +111,7 @@ static_assert(sizeof(KernelMemoryPoolBlockStats) == 16,
 void                   RegisterCallbacks(callback_func_t alloc_func, callback_func_t free_func);
 void                   SetFlexibleMemorySize(uint64_t size);
 bool                   TryWriteBacking(uint64_t vaddr, const void* data, uint64_t size);
-// S299 (ARCH_SELF_SERVE): GPU results into GPU-owned pages from a game thread holding a tracker region's lock, never
+// S299 (KYTY_SELF_SERVE): GPU results into GPU-owned pages from a game thread holding a tracker region's lock, never
 // waiting: `count` parts of [vaddr, vaddr + size) (offset from vaddr, size; within the range, ascending), their bytes at
 // the same offsets of `data`. One guest mapping (joined pieces as one, as TryWriteBacking's), no physical byte of it
 // mapped twice, no texture or file offload on. False at once with nothing written when the backing's map lock or data
@@ -133,7 +133,7 @@ bool                   TryReadBacking(uint64_t vaddr, void* data, uint64_t size)
 // handling. Used by uploads; guest destinations keep TryReadBacking's lock path.
 bool                   TryReadBackingToHost(uint64_t vaddr, void* data, uint64_t size);
 #if !defined(_WIN32)
-// (Linux, ARCH_WEAVE_WORKER_READS: on with the weave unless 0, weave-reader.inc.) TryReadBackingToHost's read without
+// (Linux, KYTY_WEAVE_WORKER_READS: on with the weave unless 0, weave-reader.inc.) TryReadBackingToHost's read without
 // a reader slot, from the calling thread's cached translation only; false when it can't serve the read.
 bool                   TryReadBackingCached(uint64_t vaddr, void* data, uint64_t size);
 // The switch as a weave worker read it at its make's start (CommandProcessor::WeaveWalk); false on any other thread.
@@ -149,7 +149,7 @@ inline bool TryReadBackingWorker(uint64_t vaddr, void* data, uint64_t size) {
 const uint8_t*         TryGetBackingPointer(uint64_t vaddr, uint64_t size);
 // The end of the backing mapping `vaddr` is in (0: none): a range up to it has one backing pointer.
 uint64_t               BackingMappingEnd(uint64_t vaddr);
-// Windows: the pages of a guest range taken out of the working set later, by Arch.Trim's thread (as parked ranges: no map
+// Windows: the pages of a guest range taken out of the working set later, by Kyty.Trim's thread (as parked ranges: no map
 // or unmap runs in their page-table pages meanwhile). A page touched again faults back in.
 void                   TrimGuestRange(uint64_t vaddr, uint64_t size);
 // Linux, the texture offload: the pages of [address, address + size) of the backing view freed, in
@@ -186,7 +186,7 @@ bool                   SyncGpuCleanBacking(uint64_t vaddr, uint64_t size);
 // A read of the range faults (a page the GPU wrote, its bytes read back when the GPU thread reads them): a thread
 // that is not the GPU thread must not read it.
 bool                   ReadFaults(uint64_t vaddr, uint64_t size);
-// The shader whose resources the GPU thread evaluates (ARCH_SYNC_LOG names it on a drain).
+// The shader whose resources the GPU thread evaluates (KYTY_SYNC_LOG names it on a drain).
 extern thread_local uint64_t g_srt_shader_hash;
 bool                   IsUniqueGuestBackingRange(uint64_t vaddr, uint64_t size);
 // The same over consecutive mappings (each mapping's part unique, none of it unmapped): for a caller that reads and
@@ -209,7 +209,7 @@ bool                   TryReadPrtBacking(uint64_t vaddr, void* data, uint64_t si
 // The guest's own placement `vaddr` lies in (the range one hint-less mapping or reservation got, or a fixed one outside
 // any: memory.cpp GuestPlacements), mapped or not; false when none. Takes a leaf lock of its own only (any thread).
 bool                   GuestPlacement(uint64_t vaddr, uint64_t* base, uint64_t* size);
-// Whether placements are kept this boot (ARCH_LEAP_GUEST_EDGE non-zero at start-up); else GuestPlacement knows none.
+// Whether placements are kept this boot (KYTY_LEAP_GUEST_EDGE non-zero at start-up); else GuestPlacement knows none.
 bool                   GuestPlacementsKept();
 // Whether guest mappings cover all of [vaddr, vaddr + size), and the parts they cover (as
 // (address, size), in order): what can be read of a range that reaches into unmapped memory.
@@ -263,62 +263,62 @@ void CoolHotReads();
 // Windows: the texture offload is about to give part of the backing view no access or discard it (texture-offload.h); the
 // pages read back there leave GuestAddressSpace::NoteRead's set, their locks with them.
 void DropHotReadsBacking(uint64_t backing, uint64_t size);
-// Windows: whether a no-access protection is a guard page (ARCH_READ_GUARD, arch_local_read_guard); the texture
+// Windows: whether a no-access protection is a guard page (KYTY_READ_GUARD, kyty_local_read_guard); the texture
 // offload's backing view takes the same (texture-offload.h Protect). False elsewhere.
 [[nodiscard]] bool ReadGuardsOn();
 
-int ARCH_SYSV_ABI KernelMapNamedFlexibleMemory(void** addr_in_out, size_t len, int prot, int flags,
+int KYTY_SYSV_ABI KernelMapNamedFlexibleMemory(void** addr_in_out, size_t len, int prot, int flags,
                                                const char* name);
-int ARCH_SYSV_ABI KernelMapFlexibleMemory(void** addr_in_out, size_t len, int prot, int flags);
-int ARCH_SYSV_ABI KernelSetVirtualRangeName(const void* addr, uint64_t len, const char* name);
-int ARCH_SYSV_ABI KernelClearVirtualRangeName(const void* addr, uint64_t len);
-int ARCH_SYSV_ABI KernelMunmap(uint64_t vaddr, size_t len);
-size_t ARCH_SYSV_ABI KernelGetDirectMemorySize();
-int ARCH_SYSV_ABI    KernelAvailableDirectMemorySize(int64_t search_start, int64_t search_end,
+int KYTY_SYSV_ABI KernelMapFlexibleMemory(void** addr_in_out, size_t len, int prot, int flags);
+int KYTY_SYSV_ABI KernelSetVirtualRangeName(const void* addr, uint64_t len, const char* name);
+int KYTY_SYSV_ABI KernelClearVirtualRangeName(const void* addr, uint64_t len);
+int KYTY_SYSV_ABI KernelMunmap(uint64_t vaddr, size_t len);
+size_t KYTY_SYSV_ABI KernelGetDirectMemorySize();
+int KYTY_SYSV_ABI    KernelAvailableDirectMemorySize(int64_t search_start, int64_t search_end,
                                                      size_t alignment, int64_t* phys_addr_out,
                                                      size_t* size_out);
-int ARCH_SYSV_ABI    KernelGetPageTableStats(int* cpu_total, int* cpu_available, int* gpu_total,
+int KYTY_SYSV_ABI    KernelGetPageTableStats(int* cpu_total, int* cpu_available, int* gpu_total,
                                              int* gpu_available);
-int ARCH_SYSV_ABI KernelAllocateDirectMemory(int64_t search_start, int64_t search_end, size_t len,
+int KYTY_SYSV_ABI KernelAllocateDirectMemory(int64_t search_start, int64_t search_end, size_t len,
                                              size_t alignment, int memory_type,
                                              int64_t* phys_addr_out);
-int ARCH_SYSV_ABI KernelAllocateMainDirectMemory(size_t len, size_t alignment, int memory_type,
+int KYTY_SYSV_ABI KernelAllocateMainDirectMemory(size_t len, size_t alignment, int memory_type,
                                                  int64_t* phys_addr_out);
-int ARCH_SYSV_ABI KernelCheckedReleaseDirectMemory(int64_t start, size_t len);
-int ARCH_SYSV_ABI KernelReleaseDirectMemory(int64_t start, size_t len);
-int ARCH_SYSV_ABI KernelMapDirectMemory(void** addr, size_t len, int prot, int flags,
+int KYTY_SYSV_ABI KernelCheckedReleaseDirectMemory(int64_t start, size_t len);
+int KYTY_SYSV_ABI KernelReleaseDirectMemory(int64_t start, size_t len);
+int KYTY_SYSV_ABI KernelMapDirectMemory(void** addr, size_t len, int prot, int flags,
                                         int64_t direct_memory_start, size_t alignment);
-int ARCH_SYSV_ABI KernelMapDirectMemory2(void** addr, size_t len, int type, int prot, int flags,
+int KYTY_SYSV_ABI KernelMapDirectMemory2(void** addr, size_t len, int type, int prot, int flags,
                                          int64_t direct_memory_start, size_t alignment);
-int ARCH_SYSV_ABI KernelMapNamedDirectMemory(void** addr, size_t len, int prot, int flags,
+int KYTY_SYSV_ABI KernelMapNamedDirectMemory(void** addr, size_t len, int prot, int flags,
                                              int64_t direct_memory_start, size_t alignment,
                                              const char* name);
-int ARCH_SYSV_ABI KernelSetPrtAperture(int index, void* addr, size_t len);
-int ARCH_SYSV_ABI KernelGetPrtAperture(int index, void** addr, size_t* len);
-int ARCH_SYSV_ABI KernelIsAddressSanitizerEnabled();
-int ARCH_SYSV_ABI KernelQueryMemoryProtection(void* addr, void** start, void** end, int* prot);
-int ARCH_SYSV_ABI KernelDirectMemoryQuery(int64_t offset, int flags, void* info, size_t info_size);
-int ARCH_SYSV_ABI KernelVirtualQuery(const void* addr, int flags, VirtualQueryInfo* info,
+int KYTY_SYSV_ABI KernelSetPrtAperture(int index, void* addr, size_t len);
+int KYTY_SYSV_ABI KernelGetPrtAperture(int index, void** addr, size_t* len);
+int KYTY_SYSV_ABI KernelIsAddressSanitizerEnabled();
+int KYTY_SYSV_ABI KernelQueryMemoryProtection(void* addr, void** start, void** end, int* prot);
+int KYTY_SYSV_ABI KernelDirectMemoryQuery(int64_t offset, int flags, void* info, size_t info_size);
+int KYTY_SYSV_ABI KernelVirtualQuery(const void* addr, int flags, VirtualQueryInfo* info,
                                      uint64_t info_size);
-int ARCH_SYSV_ABI KernelIsStack(void* addr, void** start, void** end);
-int ARCH_SYSV_ABI KernelReserveVirtualRange(void** addr, size_t len, int flags, size_t alignment);
-int ARCH_SYSV_ABI KernelAvailableFlexibleMemorySize(size_t* size);
-int ARCH_SYSV_ABI KernelConfiguredFlexibleMemorySize(size_t* size);
-int ARCH_SYSV_ABI KernelMprotect(const void* addr, size_t len, int prot);
-int ARCH_SYSV_ABI KernelMtypeprotect(const void* addr, size_t len, int type, int prot);
-int ARCH_SYSV_ABI KernelBatchMap(KernelBatchMapEntry* entries, int num_entries,
+int KYTY_SYSV_ABI KernelIsStack(void* addr, void** start, void** end);
+int KYTY_SYSV_ABI KernelReserveVirtualRange(void** addr, size_t len, int flags, size_t alignment);
+int KYTY_SYSV_ABI KernelAvailableFlexibleMemorySize(size_t* size);
+int KYTY_SYSV_ABI KernelConfiguredFlexibleMemorySize(size_t* size);
+int KYTY_SYSV_ABI KernelMprotect(const void* addr, size_t len, int prot);
+int KYTY_SYSV_ABI KernelMtypeprotect(const void* addr, size_t len, int type, int prot);
+int KYTY_SYSV_ABI KernelBatchMap(KernelBatchMapEntry* entries, int num_entries,
                                  int* num_entries_out);
-int ARCH_SYSV_ABI KernelBatchMap2(KernelBatchMapEntry* entries, int num_entries,
+int KYTY_SYSV_ABI KernelBatchMap2(KernelBatchMapEntry* entries, int num_entries,
                                   int* num_entries_out, int flags);
-int ARCH_SYSV_ABI KernelMemoryPoolExpand(int64_t search_start, int64_t search_end, size_t len,
+int KYTY_SYSV_ABI KernelMemoryPoolExpand(int64_t search_start, int64_t search_end, size_t len,
                                          size_t alignment, int64_t* phys_addr_out);
-int ARCH_SYSV_ABI KernelMemoryPoolReserve(void* addr_in, size_t len, size_t alignment, int flags,
+int KYTY_SYSV_ABI KernelMemoryPoolReserve(void* addr_in, size_t len, size_t alignment, int flags,
                                           void** addr_out);
-int ARCH_SYSV_ABI KernelMemoryPoolCommit(void* addr, size_t len, int type, int prot, int flags);
-int ARCH_SYSV_ABI KernelMemoryPoolDecommit(void* addr, size_t len, int flags);
-int ARCH_SYSV_ABI KernelMemoryPoolBatch(const KernelMemoryPoolBatchEntry* entries, int num_entries,
+int KYTY_SYSV_ABI KernelMemoryPoolCommit(void* addr, size_t len, int type, int prot, int flags);
+int KYTY_SYSV_ABI KernelMemoryPoolDecommit(void* addr, size_t len, int flags);
+int KYTY_SYSV_ABI KernelMemoryPoolBatch(const KernelMemoryPoolBatchEntry* entries, int num_entries,
                                         int* num_entries_out, int flags);
-int ARCH_SYSV_ABI KernelMemoryPoolGetBlockStats(KernelMemoryPoolBlockStats* output,
+int KYTY_SYSV_ABI KernelMemoryPoolGetBlockStats(KernelMemoryPoolBlockStats* output,
                                                 size_t                      output_size);
 
 uint64_t AllocateProgramMemory(uint64_t search_addr, uint64_t size,
@@ -335,7 +335,7 @@ bool     ProtectGuestMemory(uint64_t vaddr, uint64_t size, Common::VirtualMemory
 bool ProtectGuestHostMemory(uint64_t vaddr, uint64_t size, Common::VirtualMemory::Mode mode);
 bool FreeGuestMemory(uint64_t vaddr, uint64_t size);
 
-#if defined(ARCH_VIRTUAL_MEMORY_ALLOCATION_TESTS)
+#if defined(KYTY_VIRTUAL_MEMORY_ALLOCATION_TESTS)
 void     TestFailNextPhysicalMemoryUnmap();
 void     TestFailPhysicalMemoryUnmapAfter(uint32_t successful_unmaps);
 void     TestFailGuestBackingStoreUnmapAfter(uint32_t successful_unmaps);

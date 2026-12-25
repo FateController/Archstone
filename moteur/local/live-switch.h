@@ -1,8 +1,8 @@
 #ifndef EMULATOR_SRC_LOCAL_LIVE_SWITCH_H_
 #define EMULATOR_SRC_LOCAL_LIVE_SWITCH_H_
-// Named integer switches a running emulator changes without a restart: the ARCH_LIVE_FILE command `set <name> <value>`
+// Named integer switches a running emulator changes without a restart: the KYTY_LIVE_FILE command `set <name> <value>`
 // (live-control.h), for same-process A/B tests and screenshots of each variant. A switch is made by its first Find,
-// with the value of the environment variable ARCH_<NAME> (upper case) when set, else `fallback`; the code that reads
+// with the value of the environment variable KYTY_<NAME> (upper case) when set, else `fallback`; the code that reads
 // it keeps the reference and loads it where it decides.
 #include <array>
 #include <cstdio>
@@ -37,9 +37,9 @@ inline verrous::mutex& Mutex() {
 	return mutex;
 }
 
-// Switch `name`'s environment variable: ARCH_<NAME>.
+// Switch `name`'s environment variable: KYTY_<NAME>.
 inline std::string Variable(const char* name) {
-	std::string variable = "ARCH_";
+	std::string variable = "KYTY_";
 	for (const char* c = name; *c != '\0'; ++c) variable += static_cast<char>(std::toupper(static_cast<unsigned char>(*c)));
 	return variable;
 }
@@ -79,12 +79,12 @@ inline bool Set(const char* name, int64_t value) {
 	return false;
 }
 
-// --- The weave's base (ArchGPU v3 D297, D301) ---
+// --- The weave's base (KytyPS5 v3 D297, D301) ---
 // Its switches and their values while the weave runs (Weave::Enabled). Unset in the environment, each is that value
 // with the weave and 0 without it, whoever makes it first (FindBase: its owner, a second reader, the weave's start
 // lines); FollowWeave sets those made already once the start gates have decided, and again after a start that failed.
 // Set in the environment, the value set holds either way. weave_secondaries is 0 here: off with the weave too, turned
-// on by its variable (ARCH_WEAVE_SECONDARIES=1). table_upload's and light_ahead's verify value, 2, is their variable's or
+// on by its variable (KYTY_WEAVE_SECONDARIES=1). table_upload's and light_ahead's verify value, 2, is their variable's or
 // a `set`'s.
 // prefetch_forms is here for the record: the pipeline cache reads its variable once, at the start, and no `set` or
 // FollowWeave reaches it after.

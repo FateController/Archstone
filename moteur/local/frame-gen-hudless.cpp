@@ -32,10 +32,10 @@ namespace {
 
 // The game's final composite (01.007.000), as frame captures show it: the frame's last draw and its only one into the
 // flip image, in menus and in play. Its pixel shader samples the HUD layer at CompositeHudBinding (3840x2160 RGBA16F,
-// the flip image's size) and the 3D scene after it, of the render size or, at ARCH_RENDER_HEIGHT=2160 and on the PS5
+// the flip image's size) and the 3D scene after it, of the render size or, at KYTY_RENDER_HEIGHT=2160 and on the PS5
 // Pro path (its upscale's output), of the flip image's size too. The first composite is the one of a smaller scene
 // (the PS5's 1440 and the lower render heights), the second the one of a scene of the output's size (the PS5 Pro
-// path, ARCH_UPSCALER=dlss, and ARCH_RENDER_HEIGHT=2160): both samples 3840x2160 RGBA16F there, the HUD at binding 0.
+// path, KYTY_UPSCALER=dlss, and KYTY_RENDER_HEIGHT=2160): both samples 3840x2160 RGBA16F there, the HUD at binding 0.
 constexpr std::array<uint64_t, 2> CompositeShaders {0x3359df0b33704924ULL, 0x1a178683189cc68bULL};
 constexpr size_t                  CompositeHudBinding = 0;
 
@@ -50,16 +50,16 @@ uint32_t                             g_flip_next = 0;
 // This frame's composite was drawn without its HUD: later draws into a flip image are the game's alone.
 std::atomic<bool> g_taken {false};
 
-// Arch.Gpu.
-int  g_ui_override = -1;    // ARCH_FG_HUDLESS_UI
-bool g_ui_debug    = false; // ARCH_FG_HUDLESS_DEBUG
+// Kyty.Gpu.
+int  g_ui_override = -1;    // KYTY_FG_HUDLESS_UI
+bool g_ui_debug    = false; // KYTY_FG_HUDLESS_DEBUG
 // The composite without its HUD (the flip image's pixels, as the frame image has them) and the flip image it was
 // drawn into; the flip image and the HUD texture as the composite found them.
 std::unique_ptr<VulkanImage> g_capture;
 uint64_t                     g_capture_flip = 0;
 std::unique_ptr<VulkanImage> g_flip_backup, g_ui_backup;
 
-// How the HUD texture was told: by ARCH_FG_HUDLESS_UI, by the composite's pixel shader (CompositeShaders) or, for
+// How the HUD texture was told: by KYTY_FG_HUDLESS_UI, by the composite's pixel shader (CompositeShaders) or, for
 // another game version's composite, by the guess.
 enum class Way : uint8_t { Switch, Shader, Guess };
 
@@ -203,7 +203,7 @@ void CopyBack(vk::CommandBuffer command, const VulkanImage& copy, Image& image) 
 	                  vk::ImageLayout::eTransferDstOptimal, region);
 }
 
-// The HUD texture (-1: none): the composite's candidate ARCH_FG_HUDLESS_UI, else the one at its pixel shader's HUD
+// The HUD texture (-1: none): the composite's candidate KYTY_FG_HUDLESS_UI, else the one at its pixel shader's HUD
 // binding, else the guess: of the candidates of the flip image's size, the one of the lowest binding (the scene, at
 // times of that size too, comes after the HUD in the composite above).
 int ChooseHud(const std::vector<Candidate>& candidates, Way way) {
@@ -220,7 +220,7 @@ int ChooseHud(const std::vector<Candidate>& candidates, Way way) {
 
 const char* WayName(Way way) {
 	switch (way) {
-		case Way::Switch: return "ARCH_FG_HUDLESS_UI";
+		case Way::Switch: return "KYTY_FG_HUDLESS_UI";
 		case Way::Shader: return "the composite's pixel shader";
 		default: return "the guess";
 	}
@@ -283,19 +283,19 @@ void LogStats() {
 } // namespace
 
 void InitializeHudless() {
-	const char* value = std::getenv("ARCH_FG_HUDLESS");
+	const char* value = std::getenv("KYTY_FG_HUDLESS");
 	g_hudless         = value != nullptr && std::string_view(value) == "1";
 	if (!g_hudless) {
 		return;
 	}
-	if (const char* ui = std::getenv("ARCH_FG_HUDLESS_UI"); ui != nullptr && *ui != '\0') {
+	if (const char* ui = std::getenv("KYTY_FG_HUDLESS_UI"); ui != nullptr && *ui != '\0') {
 		g_ui_override = std::max(std::atoi(ui), -1);
 	}
-	const char* debug = std::getenv("ARCH_FG_HUDLESS_DEBUG");
+	const char* debug = std::getenv("KYTY_FG_HUDLESS_DEBUG");
 	g_ui_debug        = debug != nullptr && std::string_view(debug) == "1";
-	Report(g_ui_debug ? "the HUD-less image (ARCH_FG_HUDLESS=1), the HUD texture left cleared on screen "
-	                    "(ARCH_FG_HUDLESS_DEBUG=1)"
-	                  : "the HUD-less image (ARCH_FG_HUDLESS=1)");
+	Report(g_ui_debug ? "the HUD-less image (KYTY_FG_HUDLESS=1), the HUD texture left cleared on screen "
+	                    "(KYTY_FG_HUDLESS_DEBUG=1)"
+	                  : "the HUD-less image (KYTY_FG_HUDLESS=1)");
 }
 
 int FlipSlot(std::span<const RenderColorInfo> targets) {
@@ -382,7 +382,7 @@ bool BeginHudlessDraw(CommandBuffer& command, const RenderState& rendering, cons
 	g_last = pick;
 	command.EndRendering();
 	auto vk_command = command.Handle();
-	// Both as they are now (ARCH_FG_HUDLESS_DEBUG: the HUD texture is left cleared, so the game's own draw shows what
+	// Both as they are now (KYTY_FG_HUDLESS_DEBUG: the HUD texture is left cleared, so the game's own draw shows what
 	// was taken for the HUD: whatever vanishes from the screen is what DLSS-G gets without it).
 	if (redraw.keep_flip) {
 		CopyOut(vk_command, *flip, Reserve(command, g_flip_backup, flip->backing.format, extent));

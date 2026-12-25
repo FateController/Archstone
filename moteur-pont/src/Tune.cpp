@@ -6,7 +6,7 @@ namespace {
 constexpr int kSlots = 46;
 const char* const kEnvs[kSlots]  = {"APS5_REARM_BACKOFF", "APS5_SRT_NOEXC", "APS5_AHEAD_SKIP",
                                     "APS5_SUBMIT_WHY", "APS5_REARM_HASH", "APS5_READBACK_TRACE",
-                                    "APS5_CEIL_NOREADBACK", "APS5_CEIL_NOREARM", "APS5_RB_FAST", "APS5_FAULT_PROF", "APS5_RB_LAZY", "APS5_RB_LAZY_US", "APS5_VP_MERGE_PROF", "APS5_DIRTY_RING", "APS5_IDLE_BACKOFF", "APS5_VP_ARCH", "APS5_VP_DIAG",
+                                    "APS5_CEIL_NOREADBACK", "APS5_CEIL_NOREARM", "APS5_RB_FAST", "APS5_FAULT_PROF", "APS5_RB_LAZY", "APS5_RB_LAZY_US", "APS5_VP_MERGE_PROF", "APS5_DIRTY_RING", "APS5_IDLE_BACKOFF", "APS5_VP_KYTY", "APS5_VP_DIAG",
                                     "APS5_RB_FALSE_DEP", "APS5_RR_LOCAL", "APS5_FB_LOCAL", "APS5_RES_PATCH", "APS5_EV_COUNT", "APS5_MTX_WIN", "APS5_MTX_DESTROY",
                                     "APS5_DIRTY_TRACK", "APS5_GPUOP_PROF", "APS5_INV_COALESCE", "APS5_HOT_PAGES", "APS5_ORPHAN_RESTORE", "APS5_PROT_ORIGIN",
                                     "APS5_NO_PROT_CHURN", "APS5_PHASE_PROF",
@@ -20,7 +20,7 @@ const int         kDefaults[kSlots] = {
     0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 2000,    //  0 rearm-backoff, 1 srt-noexc, 2 ahead-skip 1, 3 submit-why, 4 rearm-hash,
                                              //  5 readback-trace, 6 ceil-noreadback, 7 ceil-norearm, 8 rb-fast, 9 fault-prof,
                                              // 10 rb-lazy 1, 11 rb-lazy-us 2000
-    0, 0, 0, 4, 0, 0, 0, 0, 0, 0,            // 12 vp-merge-prof, 13 dirty-ring, 14 idle-backoff, 15 vp-arch 4, 16 vp-diag,
+    0, 0, 0, 4, 0, 0, 0, 0, 0, 0,            // 12 vp-merge-prof, 13 dirty-ring, 14 idle-backoff, 15 vp-kyty 4, 16 vp-diag,
                                              // 17 rb-false-dep, 18 rr-local, 19 fb-local, 20 res-patch, 21 ev-count
     0, 1, 0, 0, 0, 0, 0, 0,                  // 22 mtx-win, 23 mtx-destroy 1, 24 dirty-track, 25 gpuop-prof, 26 inv-coalesce,
                                              // 27 hot-pages, 28 orphan-restore, 29 prot-origin

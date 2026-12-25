@@ -22,13 +22,13 @@
 
 namespace Libs::Graphics {
 
-uint32_t CpOpArchPcFlip(CommandProcessor& cp, uint32_t cmd_id, const uint32_t* buffer, uint32_t dw, uint32_t num_dw) {
+uint32_t CpOpAnyPs5Flip(CommandProcessor& cp, uint32_t cmd_id, const uint32_t* buffer, uint32_t dw, uint32_t num_dw) {
     const auto* packet = buffer - 1;
     const auto flip = cmd_id == AgcDriver::FlipPacketHeader && dw >= AgcDriver::FlipPacketWords
-        ? ArchShim::Entry::DecodeFlipPacket(std::span<const uint32_t>(packet, AgcDriver::FlipPacketWords))
+        ? KytyShim::Entry::DecodeFlipPacket(std::span<const uint32_t>(packet, AgcDriver::FlipPacketWords))
         : std::nullopt;
     if (!flip) {
-        EXIT("ArchPC flip packet at 0x%05" PRIx32 ": header 0x%08" PRIx32 " with %" PRIu32 " dwords left, expected 0x%08" PRIx32 " and %" PRIu32 "\n",
+        EXIT("AnyPS5 flip packet at 0x%05" PRIx32 ": header 0x%08" PRIx32 " with %" PRIu32 " dwords left, expected 0x%08" PRIx32 " and %" PRIu32 "\n",
              num_dw - dw, cmd_id, dw, AgcDriver::FlipPacketHeader, AgcDriver::FlipPacketWords);
     }
     CommandProcessor::FlipInfo demande;
@@ -41,27 +41,27 @@ uint32_t CpOpArchPcFlip(CommandProcessor& cp, uint32_t cmd_id, const uint32_t* b
     return AgcDriver::FlipPacketWords - 1u;
 }
 
-uint32_t CpOpArchPcRenderingWait(CommandProcessor& cp, uint32_t cmd_id, const uint32_t* buffer, uint32_t dw, uint32_t num_dw) {
+uint32_t CpOpAnyPs5RenderingWait(CommandProcessor& cp, uint32_t cmd_id, const uint32_t* buffer, uint32_t dw, uint32_t num_dw) {
     const auto target = cmd_id == AgcDriver::RenderingWaitPacketHeader && dw >= AgcDriver::RenderingWaitPacketWords
-        ? ArchShim::Entry::DecodeRenderingWaitPacket(std::span<const uint32_t>(buffer - 1, AgcDriver::RenderingWaitPacketWords))
+        ? KytyShim::Entry::DecodeRenderingWaitPacket(std::span<const uint32_t>(buffer - 1, AgcDriver::RenderingWaitPacketWords))
         : std::nullopt;
     if (!target) {
-        EXIT("ArchPC rendering wait packet at 0x%05" PRIx32 ": header 0x%08" PRIx32 " with %" PRIu32 " dwords left, expected 0x%08" PRIx32 " and %" PRIu32 "\n",
+        EXIT("AnyPS5 rendering wait packet at 0x%05" PRIx32 ": header 0x%08" PRIx32 " with %" PRIu32 " dwords left, expected 0x%08" PRIx32 " and %" PRIu32 "\n",
              num_dw - dw, cmd_id, dw, AgcDriver::RenderingWaitPacketHeader, AgcDriver::RenderingWaitPacketWords);
     }
-    if (target->mode != 0) EXIT("ArchPC rendering wait packet at 0x%05" PRIx32 ": mode %" PRIu32 " is not implemented\n", num_dw - dw, target->mode);
+    if (target->mode != 0) EXIT("AnyPS5 rendering wait packet at 0x%05" PRIx32 ": mode %" PRIu32 " is not implemented\n", num_dw - dw, target->mode);
     cp.WaitFlipDone(target->handle, target->index);   // [greffe2] il vide le tampon puis appelle VideoOutDriver::WaitFlipDone
     return AgcDriver::RenderingWaitPacketWords - 1u;
 }
 
-static_assert(std::is_same_v<decltype(&CpOpArchPcFlip), cp_op_parser_func_t>);
-static_assert(std::is_same_v<decltype(&CpOpArchPcRenderingWait), cp_op_parser_func_t>);
-static_assert(ArchShim::Entry::FlipCustomCode == ARCH_PM4_R(AgcDriver::FlipPacketHeader));
-static_assert(ArchShim::Entry::RenderingWaitCustomCode == ARCH_PM4_R(AgcDriver::RenderingWaitPacketHeader));
+static_assert(std::is_same_v<decltype(&CpOpAnyPs5Flip), cp_op_parser_func_t>);
+static_assert(std::is_same_v<decltype(&CpOpAnyPs5RenderingWait), cp_op_parser_func_t>);
+static_assert(KytyShim::Entry::FlipCustomCode == KYTY_PM4_R(AgcDriver::FlipPacketHeader));
+static_assert(KytyShim::Entry::RenderingWaitCustomCode == KYTY_PM4_R(AgcDriver::RenderingWaitPacketHeader));
 static_assert(((AgcDriver::FlipPacketHeader >> 8u) & 0xffu) == Pm4::IT_NOP);
 static_assert(((AgcDriver::RenderingWaitPacketHeader >> 8u) & 0xffu) == Pm4::IT_NOP);
-static_assert(ARCH_PM4_LEN(AgcDriver::FlipPacketHeader) == AgcDriver::FlipPacketWords);
-static_assert(ARCH_PM4_LEN(AgcDriver::RenderingWaitPacketHeader) == AgcDriver::RenderingWaitPacketWords);
+static_assert(KYTY_PM4_LEN(AgcDriver::FlipPacketHeader) == AgcDriver::FlipPacketWords);
+static_assert(KYTY_PM4_LEN(AgcDriver::RenderingWaitPacketHeader) == AgcDriver::RenderingWaitPacketWords);
 
 void GraphicsDbgDumpDcb(const char* type, uint32_t num_dw, const uint32_t* cmd_buffer) {
     EXIT_IF(type == nullptr);
@@ -70,7 +70,7 @@ void GraphicsDbgDumpDcb(const char* type, uint32_t num_dw, const uint32_t* cmd_b
 
     if (Config::CommandBufferDumpEnabled() && num_dw > 0 && cmd_buffer != nullptr) {
         Common::File f;
-        const int frame = ArchShim::Entry::GpuStarted() ? ArchShim::Entry::Gpu().GetFrameNum() : 0;
+        const int frame = KytyShim::Entry::GpuStarted() ? KytyShim::Entry::Gpu().GetFrameNum() : 0;
         auto file_name = Config::GetCommandBufferDumpFolder() / fmt::format("{:04d}_{:04d}_buffer_{}.log", frame, id++, type);
         Common::File::CreateDirectories(file_name.parent_path());
         f.Create(file_name);

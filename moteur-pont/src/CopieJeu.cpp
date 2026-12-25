@@ -1,5 +1,5 @@
 // [greffe2] La copie memoire du jeu (memmove de sa libc) previent le moteur d'avance et ne reecrit pas les pages deja identiques.
-// Repris de ArchGPU-DSW v20261221, loader/demonsSoulsCopy.cpp (GPL-2.0). Le corps du jeu est verifie par empreinte ; sinon rien ne change.
+// Repris de KytyPS5-DSW v20261221, loader/demonsSoulsCopy.cpp (GPL-2.0). Le corps du jeu est verifie par empreinte ; sinon rien ne change.
 // ARCHSTONE_COPIE_JEU=0 : copie d'origine.
 #include "common/hostException.h"
 #include "kernel/memory.h"

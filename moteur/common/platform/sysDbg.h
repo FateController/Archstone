@@ -1,11 +1,11 @@
-#ifndef ARCH_COMMON_PLATFORM_SYSDBG_H_
-#define ARCH_COMMON_PLATFORM_SYSDBG_H_
+#ifndef KYTY_COMMON_PLATFORM_SYSDBG_H_
+#define KYTY_COMMON_PLATFORM_SYSDBG_H_
 
 #include "common/common.h"
 
 // NOLINTNEXTLINE(readability-identifier-naming)
 struct sys_dbg_stack_info_t {
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 	uintptr_t addr;
 
 	uintptr_t reserved_addr;
@@ -16,7 +16,7 @@ struct sys_dbg_stack_info_t {
 	size_t    commited_size;
 
 	size_t total_size;
-#elif ARCH_PLATFORM == ARCH_PLATFORM_LINUX
+#elif KYTY_PLATFORM == KYTY_PLATFORM_LINUX
 	uintptr_t code_addr;
 	uintptr_t addr;
 	uintptr_t commited_addr;
@@ -32,4 +32,4 @@ struct sys_dbg_stack_info_t {
 
 void SysStackUsage(sys_dbg_stack_info_t& s); // NOLINT(google-runtime-references)
 
-#endif /* ARCH_COMMON_PLATFORM_SYSDBG_H_ */
+#endif /* KYTY_COMMON_PLATFORM_SYSDBG_H_ */

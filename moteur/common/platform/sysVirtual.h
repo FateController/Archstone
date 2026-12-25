@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_PLATFORM_SYSVIRTUAL_H_
-#define ARCH_COMMON_PLATFORM_SYSVIRTUAL_H_
+#ifndef KYTY_COMMON_PLATFORM_SYSVIRTUAL_H_
+#define KYTY_COMMON_PLATFORM_SYSVIRTUAL_H_
 
 #include "common/common.h"
 #include "common/virtualMemory.h"
@@ -34,4 +34,4 @@ bool     SysVirtualResolveMinorFault(uint64_t address, bool present, bool write)
 
 } // namespace Common
 
-#endif /* ARCH_COMMON_PLATFORM_SYSVIRTUAL_H_ */
+#endif /* KYTY_COMMON_PLATFORM_SYSVIRTUAL_H_ */

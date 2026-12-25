@@ -1,11 +1,11 @@
 #ifndef EMULATOR_SRC_LOCAL_ANTI_LAG_H_
 #define EMULATOR_SRC_LOCAL_ANTI_LAG_H_
-// AMD Anti-Lag (VK_AMD_anti_lag: AMD's driver, or Mesa's VK_LAYER_MESA_anti_lag on RADV), with ARCH_LOW_LATENCY=1 and
-// ARCH_ANTI_LAG=1. The driver delays the start of a frame, its input, so that the frame reaches the
-// display with less waiting in between. The input mark is the guest flip on the GPU thread (ARCH_ANTI_LAG_INPUT=pad: the
+// AMD Anti-Lag (VK_AMD_anti_lag: AMD's driver, or Mesa's VK_LAYER_MESA_anti_lag on RADV), with KYTY_LOW_LATENCY=1 and
+// KYTY_ANTI_LAG=1. The driver delays the start of a frame, its input, so that the frame reaches the
+// display with less waiting in between. The input mark is the guest flip on the GPU thread (KYTY_ANTI_LAG_INPUT=pad: the
 // guest's first pad read after a flip), the present mark the present of the frame that flip made.
 // Mesa's layer (26.2) breaks a vkQueueSubmit with timeline values once it adds its timestamps (after the first input
-// mark), so the emulator's submissions go through QueueSubmit below. ARCH_LOW_LATENCY=1 alone keeps the one-frame flip
+// mark), so the emulator's submissions go through QueueSubmit below. KYTY_LOW_LATENCY=1 alone keeps the one-frame flip
 // queue (videoOut.cpp), on any GPU.
 #include "graphics/host_gpu/vulkanCommon.h"
 
@@ -14,7 +14,7 @@
 
 namespace Libs::Graphics::AntiLag {
 
-// ARCH_LOW_LATENCY=1 and ARCH_ANTI_LAG=1.
+// KYTY_LOW_LATENCY=1 and KYTY_ANTI_LAG=1.
 [[nodiscard]] bool Requested();
 // Before the Vulkan instance: Mesa's layer is an implicit one that an environment variable turns on.
 void BeforeInstance();

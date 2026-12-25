@@ -17,7 +17,7 @@ std::shared_ptr<Apart> EndApart(bool keep) {
     return buffer;
 }
 namespace {
-// ARCH_WEAVE_SECONDARIES: the device's maintenance7 (set at its creation), the weave active (SetSecondaryWeave), and the
+// KYTY_WEAVE_SECONDARIES: the device's maintenance7 (set at its creation), the weave active (SetSecondaryWeave), and the
 // live switch (made at the first ask).
 bool              g_secondary_device = false;
 std::atomic<bool> g_secondary_weave {false};
@@ -89,7 +89,7 @@ bool SpliceApartPart(const std::shared_ptr<Apart>& buffer, VkCommandBuffer_T* ta
     // (Another thread recorded them: to this thread's stream they are writing work recorded now, which its barrier
     // dedupe must see.)
     g_writing_calls += end - begin;
-    // (ARCH_WEAVE_SECONDARIES: the whole strand, recorded by its worker as a secondary, executed in place of the replay.)
+    // (KYTY_WEAVE_SECONDARIES: the whole strand, recorded by its worker as a secondary, executed in place of the replay.)
     if (secondary_tick != 0 && begin == 0 && last && buffer->HasSecondary(end)) {
         const ApartExecute part {buffer.get(), target, secondary_tick};
         const Segment segment {&part, sizeof(part)};

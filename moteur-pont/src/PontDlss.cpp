@@ -1,9 +1,9 @@
-// [greffe2] DLSS pour le moteur ArchGPU-DSW, sans Streamline : la bibliotheque NGX du pilote NVIDIA, appelee comme dans notre
-// ancien moteur (renderer/upscaler/dlss.cpp), derriere l'interface que ce moteur attend (moteur/local/arch-dlss-bridge.h).
-// Le modele nvngx_dlss.dll est celui du dossier ARCH_DLSS_FOLDER (telecharge par le joueur, jamais fourni).
+// [greffe2] DLSS pour le moteur KytyPS5-DSW, sans Streamline : la bibliotheque NGX du pilote NVIDIA, appelee comme dans notre
+// ancien moteur (renderer/upscaler/dlss.cpp), derriere l'interface que ce moteur attend (moteur/local/kyty-dlss-bridge.h).
+// Le modele nvngx_dlss.dll est celui du dossier KYTY_DLSS_FOLDER (telecharge par le joueur, jamais fourni).
 #include <windows.h>
 #include "graphics/host_gpu/vulkanCommon.h"
-#include "arch-dlss-bridge.h"
+#include "kyty-dlss-bridge.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -66,7 +66,7 @@ struct {
 
 // Une par taille : dans ses menus, le jeu demande deux vues par image (la grande, et un petit fond 320x180). Avec une seule, DLSS etait detruit et
 // recree deux fois par image : 19 images par seconde et aucune memoire des images precedentes (partie13).
-struct Prete { Fonction* f; ArchDlssFeature desc; uint64_t servie; std::chrono::steady_clock::time_point quand; };
+struct Prete { Fonction* f; KytyDlssFeature desc; uint64_t servie; std::chrono::steady_clock::time_point quand; };
 struct Vieille { Fonction* f; uint64_t quand; };
 struct {
 	std::mutex verrou;
@@ -74,7 +74,7 @@ struct {
 	std::wstring dossier;
 	const wchar_t* dossiers[1] {};
 	Commun commun {};
-	ArchDlssLogFn journal = nullptr;
+	KytyDlssLogFn journal = nullptr;
 	std::vector<VkExtensionProperties> instance, appareil;
 	VkDevice device = nullptr;
 	Parametres *capacites = nullptr, *parametres = nullptr;
@@ -109,10 +109,10 @@ void Garde(std::vector<VkExtensionProperties>& liste, const std::vector<vk::Exte
 	std::erase_if(liste, [&](const VkExtensionProperties& p) { return std::none_of(offertes.begin(), offertes.end(), [&](const auto& o) { return std::strcmp(o.extensionName.data(), p.extensionName) == 0; }); });
 }
 
-int32_t Configurer(const char*, const char*, ArchDlssLogFn journal) {
+int32_t Configurer(const char*, const char*, KytyDlssLogFn journal) {
 	e.journal = journal;
-	const wchar_t* d = _wgetenv(L"ARCH_DLSS_FOLDER");
-	if (d == nullptr || *d == 0) { journal(1, "ARCH_DLSS_FOLDER absent : pas de modele DLSS"); return 0; }
+	const wchar_t* d = _wgetenv(L"KYTY_DLSS_FOLDER");
+	if (d == nullptr || *d == 0) { journal(1, "KYTY_DLSS_FOLDER absent : pas de modele DLSS"); return 0; }
 	e.dossier = d;
 	if (::GetFileAttributesW((e.dossier + L"\\nvngx_dlss.dll").c_str()) == INVALID_FILE_ATTRIBUTES) { journal(1, "nvngx_dlss.dll absent du dossier DLSS"); return 0; }
 	wchar_t chemin[MAX_PATH]; DWORD taille = sizeof(chemin);
@@ -158,11 +158,15 @@ int32_t Initialiser(VkInstance instance, VkPhysicalDevice carte, VkDevice device
 void Ramasse(bool tout) {
 	std::erase_if(e.vieilles, [&](const Vieille& v) { if (!tout && e.images - v.quand < 16) return false; ngx.libere(v.f); return true; });
 }
-int32_t Creer(VkCommandBuffer commande, const ArchDlssFeature* d) {
+int32_t Creer(VkCommandBuffer commande, const KytyDlssFeature* d) {
 	const std::lock_guard garde(e.verrou);
 	if (e.parametres == nullptr) return 0;
 	for (size_t i = 0; i < e.pretes.size(); ++i)
 		if (std::memcmp(&e.pretes[i].desc, d, sizeof(*d)) == 0) { e.active = i; return 2; }   // deja faite
+	// [dlss-panne] meme sortie, autre taille ou autre modele : l'ancien reglage ne resservira pas, sa memoire video est rendue
+	std::erase_if(e.pretes, [&](const Prete& a) {
+		if (a.desc.output_width != d->output_width || a.desc.output_height != d->output_height) return false;
+		e.vieilles.push_back({a.f, e.images}); return true; });
 	if (e.pretes.size() >= 3) {   // la moins recemment servie laisse sa place
 		const auto v = std::min_element(e.pretes.begin(), e.pretes.end(), [](const Prete& a, const Prete& b) { return a.servie < b.servie; });
 		e.vieilles.push_back({v->f, e.images}); e.pretes.erase(v);
@@ -176,12 +180,12 @@ int32_t Creer(VkCommandBuffer commande, const ArchDlssFeature* d) {
 	p.Set("PerfQualityValue", qualites[std::clamp(d->quality, 0, 4)]);
 	p.Set("DLSS.Feature.Create.Flags", kMouvementPetit | (d->depth_inverted ? kProfondeurInversee : 0) | (d->hdr ? kHdr | kExpositionAuto : 0));
 	for (const char* c: {"DLSS.Hint.Render.Preset.DLAA", "DLSS.Hint.Render.Preset.Quality", "DLSS.Hint.Render.Preset.Balanced", "DLSS.Hint.Render.Preset.Performance", "DLSS.Hint.Render.Preset.UltraPerformance", "DLSS.Hint.Render.Preset.UltraQuality"}) p.Set(c, d->preset);
-	if (!Verifie("creation DLSS", ngx.cree(e.device, commande, kSuperResolution, e.parametres, &f)) || f == nullptr) return 0;
+	if (!Verifie("creation DLSS", ngx.cree(e.device, commande, kSuperResolution, e.parametres, &f)) || f == nullptr) { e.active = e.pretes.size(); e.images += 8; Ramasse(false); return 0; }   // rien n'avance sinon : les anciennes ne seraient jamais liberees
 	e.pretes.push_back({f, *d, e.images, {}}); e.active = e.pretes.size() - 1;
 	return 1;
 }
-Image Vue(const ArchDlssImage& i, bool ecrite) { return {i.view, i.image, i.range, i.format, i.width, i.height, 0, static_cast<uint8_t>(ecrite ? 1 : 0)}; }
-int32_t Evaluer(VkCommandBuffer commande, const ArchDlssEvaluate* v) {
+Image Vue(const KytyDlssImage& i, bool ecrite) { return {i.view, i.image, i.range, i.format, i.width, i.height, 0, static_cast<uint8_t>(ecrite ? 1 : 0)}; }
+int32_t Evaluer(VkCommandBuffer commande, const KytyDlssEvaluate* v) {
 	const std::lock_guard garde(e.verrou);
 	if (e.active >= e.pretes.size()) return 0;
 	++e.images; Ramasse(false);
@@ -203,7 +207,7 @@ int32_t Evaluer(VkCommandBuffer commande, const ArchDlssEvaluate* v) {
 	for (const char* c: {"DLSS.Input.Color.Subrect.Base.X", "DLSS.Input.Color.Subrect.Base.Y", "DLSS.Input.Depth.Subrect.Base.X", "DLSS.Input.Depth.Subrect.Base.Y", "DLSS.Input.MV.Subrect.Base.X", "DLSS.Input.MV.Subrect.Base.Y"}) p.Set(c, 0u);
 	return Verifie("image DLSS", ngx.evalue(commande, a.f, e.parametres, nullptr)) ? 1 : 0;
 }
-struct { Parametres* p = nullptr; Fonction* f = nullptr; ArchDlssgFeature desc {}; bool perdue = false; float m[4][4][4] {}, un[4][4] {}; } g;
+struct { Parametres* p = nullptr; Fonction* f = nullptr; KytyDlssgFeature desc {}; bool perdue = false; float m[4][4][4] {}, un[4][4] {}; } g;
 void Arreter() {
 	const std::lock_guard garde(e.verrou);
 	for (const auto& p : e.pretes) e.vieilles.push_back({p.f, e.images});
@@ -230,7 +234,7 @@ int32_t GenerationMax() {
 	if (g.p == nullptr && !Verifie("parametres de generation", ngx.alloue(&g.p))) return 0;
 	return max == 0 ? 1 : static_cast<int32_t>(std::min(max, 5u));
 }
-int32_t GenerationCree(VkCommandBuffer commande, const ArchDlssgFeature* d) {
+int32_t GenerationCree(VkCommandBuffer commande, const KytyDlssgFeature* d) {
 	const std::lock_guard garde(e.verrou);
 	if (g.p == nullptr || g.perdue) return 0;
 	if (g.f != nullptr) { e.vieilles.push_back({g.f, e.images}); g.f = nullptr; }
@@ -244,7 +248,7 @@ int32_t GenerationCree(VkCommandBuffer commande, const ArchDlssgFeature* d) {
 	g.desc = *d;
 	return 1;
 }
-int32_t GenerationEvalue(VkCommandBuffer commande, const ArchDlssgEvaluate* v) {
+int32_t GenerationEvalue(VkCommandBuffer commande, const KytyDlssgEvaluate* v) {
 	const std::lock_guard garde(e.verrou);
 	if (g.f == nullptr || g.perdue) return 0;
 	auto image = Vue(v->backbuffer, false), profondeur = Vue(v->depth, false), mouvement = Vue(v->motion, false), sortie = Vue(v->output, true), sans = Vue(v->hudless, false);
@@ -277,7 +281,7 @@ int32_t GenerationEvalue(VkCommandBuffer commande, const ArchDlssgEvaluate* v) {
 	if (!Verifie("image generee DLSS", ngx.evalue(commande, g.f, g.p, nullptr))) { g.perdue = true; return 0; }
 	return 1;
 }
-const ArchDlssApi api {ARCH_DLSS_BRIDGE_ABI, Configurer, ExtensionsInstance, ExtensionsAppareil, Initialiser, Creer, Evaluer, Arreter, GenerationMax, GenerationCree, GenerationEvalue};
+const KytyDlssApi api {KYTY_DLSS_BRIDGE_ABI, Configurer, ExtensionsInstance, ExtensionsAppareil, Initialiser, Creer, Evaluer, Arreter, GenerationMax, GenerationCree, GenerationEvalue};
 }
 
-extern "C" const ArchDlssApi* ArchDlssGetApi() { return &api; }
+extern "C" const KytyDlssApi* KytyDlssGetApi() { return &api; }

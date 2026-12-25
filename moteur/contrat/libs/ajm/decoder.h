@@ -118,7 +118,7 @@ public:
 	    : m_channels(channels), m_sample_rate(sample_rate), m_sample_encoding(encoding) {}
 	virtual ~AjmDecoder() = default;
 
-	ARCH_CLASS_NO_COPY(AjmDecoder);
+	KYTY_CLASS_NO_COPY(AjmDecoder);
 
 	virtual AjmDecodeResult Initialize(const void* codec_parameters, size_t codec_parameters_size) {
 		(void)codec_parameters;

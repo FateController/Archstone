@@ -4,10 +4,10 @@
 //
 // An XPR draw is an indexed indirect draw whose arguments lie in a range an XPR
 // culling dispatch writes; the renderer learns those ranges from the culling
-// programs while a capture is pending. ARCH_XPR_CAPTURE=N writes N XPR draws,
-// one of every ARCH_XPR_CAPTURE_STRIDE (default 1, so a capture can span all
-// passes), one file each, to $ARCH_XPR_CAPTURE_DIR (default _Build/xpr-capture).
-// With ARCH_XPR_CAPTURE_TRIGGER=<file> the capture starts once that file exists.
+// programs while a capture is pending. KYTY_XPR_CAPTURE=N writes N XPR draws,
+// one of every KYTY_XPR_CAPTURE_STRIDE (default 1, so a capture can span all
+// passes), one file each, to $KYTY_XPR_CAPTURE_DIR (default _Build/xpr-capture).
+// With KYTY_XPR_CAPTURE_TRIGGER=<file> the capture starts once that file exists.
 // A file holds, per stage, the compiler inputs (the shader-warmup Record
 // encoding), user data and push-data start, the runtime resource snapshot, every
 // guest range the SRT evaluation read with its contents, and the contents of
@@ -113,22 +113,22 @@ struct State {
 	uint32_t                                   written = 0;
 	std::unique_ptr<PendingDraw>               pending; // completed in ExecutePreparedDraw
 };
-inline thread_local State g_state;
-// ARCH_XPR_CAPTURE is set (Initialize): Enabled() looks at the thread's state only then (the command processor asks at
+extern thread_local State g_state;
+// KYTY_XPR_CAPTURE is set (Initialize): Enabled() looks at the thread's state only then (the command processor asks at
 // every packet, and the state's thread-local access with its initialization check cost 0.25% of the render thread).
 inline bool g_configured = false;
 
 // Called once by the GPU thread before it consumes commands.
 inline void Initialize() {
 	auto& s = g_state;
-	if (const auto* count = std::getenv("ARCH_XPR_CAPTURE")) {
+	if (const auto* count = std::getenv("KYTY_XPR_CAPTURE")) {
 		g_configured = true;
 		s.remaining  = static_cast<uint32_t>(std::strtoul(count, nullptr, 10));
 	}
-	if (const auto* stride = std::getenv("ARCH_XPR_CAPTURE_STRIDE")) {
+	if (const auto* stride = std::getenv("KYTY_XPR_CAPTURE_STRIDE")) {
 		s.stride = std::max<uint32_t>(static_cast<uint32_t>(std::strtoul(stride, nullptr, 10)), 1);
 	}
-	s.trigger = std::getenv("ARCH_XPR_CAPTURE_TRIGGER");
+	s.trigger = std::getenv("KYTY_XPR_CAPTURE_TRIGGER");
 }
 
 [[nodiscard]] inline bool Enabled() {
@@ -242,7 +242,7 @@ inline void WriteDraw(PendingDraw& d) {
 		}
 	}
 
-	const char* dir_env = std::getenv("ARCH_XPR_CAPTURE_DIR");
+	const char* dir_env = std::getenv("KYTY_XPR_CAPTURE_DIR");
 	const std::filesystem::path dir = dir_env != nullptr ? dir_env : "_Build/xpr-capture";
 	std::error_code error;
 	std::filesystem::create_directories(dir, error);

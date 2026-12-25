@@ -38,7 +38,7 @@
 // The detailed panel's sampling (a diagnostic switch, poked live): 1 the GPU (NVML), 2 the cores' clocks (performance
 // counters), 4 the rest (processor times, memory); 0 none.
 extern "C" {
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_overlay_sampling {7};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_overlay_sampling {7};
 }
 
 namespace PerfOverlay {
@@ -251,7 +251,7 @@ uint64_t FileTimeTicks(const FILETIME& time) {
 	return (static_cast<uint64_t>(time.dwHighDateTime) << 32u) | time.dwLowDateTime;
 }
 
-// The render thread (Arch.Gpu), for its CPU time.
+// The render thread (Kyty.Gpu), for its CPU time.
 HANDLE OpenRenderThread() {
 	HANDLE      found    = nullptr;
 	const DWORD process  = GetCurrentProcessId();
@@ -265,7 +265,7 @@ HANDLE OpenRenderThread() {
 		if (thread == nullptr) continue;
 		PWSTR description = nullptr;
 		if (SUCCEEDED(GetThreadDescription(thread, &description)) && description != nullptr) {
-			if (std::wcscmp(description, L"Arch.Gpu") == 0) found = thread;
+			if (std::wcscmp(description, L"Kyty.Gpu") == 0) found = thread;
 			LocalFree(description);
 		}
 		if (found != thread) CloseHandle(thread);
@@ -275,7 +275,7 @@ HANDLE OpenRenderThread() {
 }
 
 void Run(std::array<uint8_t, 16> uuid, std::string gpu_name) {
-	LocalPlatform::SetThreadName("Arch.Overlay");
+	LocalPlatform::SetThreadName("Kyty.Overlay");
 	(void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 	Nvml       nvml;
 	const bool gpu = nvml.Open(uuid, gpu_name);
@@ -314,7 +314,7 @@ void Run(std::array<uint8_t, 16> uuid, std::string gpu_name) {
 		const int64_t  ns  = NowNs();
 		const uint64_t tsc = __rdtsc();
 		const double   seconds = static_cast<double>(ns - last_ns) / 1e9;
-		const uint32_t parts = arch_local_overlay_sampling.load(std::memory_order_relaxed);
+		const uint32_t parts = kyty_local_overlay_sampling.load(std::memory_order_relaxed);
 		if (parts == 0) {
 			first = true;
 			continue;
@@ -427,7 +427,7 @@ std::vector<uint32_t> ReadCpuClocks() {
 #endif
 
 void Run(std::array<uint8_t, 16> /*uuid*/, std::string gpu_name) {
-	LocalPlatform::SetThreadName("Arch.Overlay");
+	LocalPlatform::SetThreadName("Kyty.Overlay");
 	const std::string cpu_name = CpuName();
 #if defined(__linux__)
 	std::vector<CpuTimes> last;
@@ -441,7 +441,7 @@ void Run(std::array<uint8_t, 16> /*uuid*/, std::string gpu_name) {
 		machine.ram_total       = LocalPlatform::PhysicalMemory();
 		machine.process_memory  = LocalPlatform::ProcessMemory().working_set;
 #if defined(__linux__)
-		const auto parts = arch_local_overlay_sampling.load(std::memory_order_relaxed);
+		const auto parts = kyty_local_overlay_sampling.load(std::memory_order_relaxed);
 		const int64_t ns = NowNs();
 		if ((parts & 4u) != 0) {
 			machine.ram_used = machine.ram_total - std::min(machine.ram_total, LocalPlatform::AvailablePhysicalMemory());
@@ -467,7 +467,7 @@ void Run(std::array<uint8_t, 16> /*uuid*/, std::string gpu_name) {
 					machine.process_cores = static_cast<float>((process - last_process) / seconds);
 				last_process = process;
 			}
-			const double render = LocalPlatform::NamedThreadsCpuSeconds("Arch.Gpu");
+			const double render = LocalPlatform::NamedThreadsCpuSeconds("Kyty.Gpu");
 			if (last_ns != 0 && last_render > 0 && seconds > 0 && render >= last_render)
 				machine.render_thread = static_cast<float>(std::clamp((render - last_render) / seconds, 0.0, 1.0));
 			last_render = render;
@@ -490,7 +490,7 @@ void Run(std::array<uint8_t, 16> /*uuid*/, std::string gpu_name) {
 
 std::atomic<int>& LevelState() {
 	static std::atomic<int> level = [] {
-		const char* value = std::getenv("ARCH_FPS_HUD");
+		const char* value = std::getenv("KYTY_FPS_HUD");
 		if (value == nullptr || *value == '\0' || std::string_view(value) == "0") return 0;
 		return std::atoi(value) >= 2 ? 2 : 1;
 	}();

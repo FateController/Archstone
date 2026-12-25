@@ -1,6 +1,6 @@
 #ifndef EMULATOR_SRC_LOCAL_SCREENSHOT_H_
 #define EMULATOR_SRC_LOCAL_SCREENSHOT_H_
-// ARCH_LIVE_FILE `screenshot <path>` (live-control.h): the next frame the presenter shows, as a binary PPM file, read
+// KYTY_LIVE_FILE `screenshot <path>` (live-control.h): the next frame the presenter shows, as a binary PPM file, read
 // back from the GPU, so another window over the emulator's (or none at all) does not matter. The game's picture as the
 // presenter got it (its own size, before the scaling to the window); with frame generation shown by the presenter
 // (Linux) the finished backbuffer, and the generated frame before it as <path>.gen.ppm. A "SCREENSHOT <path> <w>x<h>"

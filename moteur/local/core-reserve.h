@@ -1,5 +1,5 @@
 #pragma once
-// The core reservation (Windows; tools/core-reserve, arch_core_reserve.exe): what the emulator and the helper share.
+// The core reservation (Windows; tools/core-reserve, kyty_core_reserve.exe): what the emulator and the helper share.
 //
 // The weave keeps a processor core for the render thread (LocalPlatform::KeepRenderCoreAlone), which keeps the
 // emulator's own threads off it and nobody else's. The helper, started by run-windows.ps1 -ReserveCore with
@@ -13,8 +13,8 @@
 
 namespace CoreReserve {
 
-inline constexpr wchar_t SECTION_NAME[] = L"Local\\ArchCoreReserve";
-inline constexpr wchar_t EVENT_NAME[]   = L"Local\\ArchCoreReserveChanged";
+inline constexpr wchar_t SECTION_NAME[] = L"Local\\KytyCoreReserve";
+inline constexpr wchar_t EVENT_NAME[]   = L"Local\\KytyCoreReserveChanged";
 inline constexpr uint32_t VERSION       = 1;
 
 // The helper's state: waiting for a core, the core reserved, ended (the core returned), or a partition call failed

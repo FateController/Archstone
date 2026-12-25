@@ -1,5 +1,5 @@
 #pragma once
-// The speculative translation of the calling thread (ARCH_SPECULATE, docs/PARALLEL-TRANSLATION.md), as the caches
+// The speculative translation of the calling thread (KYTY_SPECULATE, docs/PARALLEL-TRANSLATION.md), as the caches
 // see it. A speculation records the GPU work of a graphics command buffer into its own command buffers without
 // changing what other translations see: what the work needs from the shared caches is noted here and done when the
 // translation is committed, in guest order, before its command buffers are submitted (uploads of the ranges it
@@ -43,7 +43,7 @@
 #include <vector>
 
 extern "C" {
-extern volatile std::atomic_uint32_t arch_local_speculate_mode; // ARCH_SPECULATE (performance-switches.h)
+extern volatile std::atomic_uint32_t kyty_local_speculate_mode; // KYTY_SPECULATE (performance-switches.h)
 }
 
 namespace Libs::LibKernel::Memory {
@@ -62,7 +62,7 @@ namespace Libs::Graphics::Spec {
 struct Range {
 	uint64_t begin = 0, end = 0;
 };
-// (ARCH_SPECULATE=4, State::read_values_on) The bytes a clean read of at most MaxBytes gave the translation, at their
+// (KYTY_SPECULATE=4, State::read_values_on) The bytes a clean read of at most MaxBytes gave the translation, at their
 // guest address.
 struct ReadValue {
 	static constexpr uint32_t     MaxBytes = 64;
@@ -109,11 +109,11 @@ struct Counts {
 	       covered_waits = 0, read_values = 0, unvalued_reads = 0, srt_verify = 0;
 };
 
-// spec_pending_buffers (under ARCH_SPECULATE=4 only): a table V#'s range with no
+// spec_pending_buffers (under KYTY_SPECULATE=4 only): a table V#'s range with no
 // buffer when the speculation translated its draw, left to its commit: the block carries the null buffer (size 0) until
 // the commit obtains the range in order and writes the buffer's address and size at `offset` in `ring` (the
 // speculation's table ring, fenced with its pending tick: not reused before then).
-// spec_reloc_refs (live; -1, the default: on under ARCH_SPECULATE=4; with spec_pending_buffers): every table V# of a
+// spec_reloc_refs (live; -1, the default: on under KYTY_SPECULATE=4; with spec_pending_buffers): every table V# of a
 // game buffer is such an entry too (`pending` false), with `since`, the registration epoch its address was proven at
 // (held entries: their proof; a fresh lookup: the epoch read before it). Its range is not noted as a buffer range: at
 // commit, an entry whose range had a buffer registered or unregistered over it since `since` (RegisteredSinceExact, the
@@ -137,7 +137,7 @@ inline thread_local bool t_no_range    = false; // (spec_reloc_refs: the V#'s lo
 // holes), and whether a check before the one running failed (the segment stops: nothing of the running one is done).
 inline thread_local size_t t_check_segment = 0;
 inline thread_local bool   t_checks_failed = false;
-// Relocatable buffer references (ARCH_SPECULATE=4, the mode read as a translation begins: State::reloc_on): the table
+// Relocatable buffer references (KYTY_SPECULATE=4, the mode read as a translation begins: State::reloc_on): the table
 // path's index-buffer bind and indirect draws a worker records as packets that carry the buffer handle and offset in a
 // cell of their own (State::reloc_refs), which the commit rewrites with the range's live buffer when a registration
 // joined or replaced it since (Speculation::RelocEligible / RelocPatch), where the segment stopped.
@@ -178,7 +178,7 @@ inline thread_local bool (*t_backing_copy)(void* out, uint64_t address, uint64_t
 }
 
 // (Linux, ProcessPm4Spec's head probe.) Whether a page of [from, from + bytes) is one a guest write of the GPU thread
-// guards (ARCH_WRITE_GUARD: no access until its lift, WriteGuard::Arm), exactly: the count and the counting filter first,
+// guards (KYTY_WRITE_GUARD: no access until its lift, WriteGuard::Arm), exactly: the count and the counting filter first,
 // without the lock (never a false "no"), g_lock shared only on a maybe. A plain load there faults into WriteGuard::OnFault
 // and waits for the lift; Windows' probe, a GuardedCopy, stops on such a page. (A backing view's range is never guarded.)
 [[nodiscard]] inline bool WriteGuarded(const void* from, uint64_t bytes) {
@@ -195,7 +195,7 @@ inline thread_local bool (*t_backing_copy)(void* out, uint64_t address, uint64_t
 // (spec_thread_gpu_faults). As Common::GuardedCopy: the bytes not copied returned (0: all), a copy stopping at the first
 // page it cannot read. `from` is the pointer the caller reads through (a guest address, or a rebased command buffer's
 // backing view). `guarded` (the sites that read a guarded page through the backing view before): a range a guest write
-// of the GPU thread guards, through the backing view first (WriteGuard::GuardedBacking, ARCH_WRITE_GUARD_SPEC).
+// of the GPU thread guards, through the backing view first (WriteGuard::GuardedBacking, KYTY_WRITE_GUARD_SPEC).
 // Windows: then Common::GuardedCopy, as before (rep movsb; the exception filter resumes a copy that faults on a page
 // without access, a read watcher's or a read guard's). Linux: Common::GuardedCopy is a pread of /proc/self/mem there, a
 // system call each, and it reads a page mprotect read-protected: GPU-written bytes not downloaded yet, stale, where a
@@ -228,7 +228,7 @@ inline thread_local bool (*t_backing_copy)(void* out, uint64_t address, uint64_t
 #endif
 }
 
-// spec_commit_targets (under ARCH_SPECULATE=4 only): a target left to its commit's
+// spec_commit_targets (under KYTY_SPECULATE=4 only): a target left to its commit's
 // acquisition (Speculation::Before).
 struct PendingTarget {
 	Common::SlotId id;
@@ -247,13 +247,13 @@ struct PendingTarget {
 	uint32_t              layers2_width = 0, layers2_height = 0, layers2_layers = 0;
 	float                 layers2_db_depth_clear = 0.0f;
 };
-// spec_depth_layers2 (under ARCH_SPECULATE=4 only): a layered
+// spec_depth_layers2 (under KYTY_SPECULATE=4 only): a layered
 // depth target (no stencil) whose draw a speculation would refuse ('table: target download', 'table: cleared target') is
 // left to the commit, one entry per draw: the commit makes the normal path's own calls (FindDepthTarget, IsMetaCleared,
 // the load rule, TouchMeta) in record order and performs the draw's load-op clear itself, or stops the segment before
 // acting on that entry (Speculation::Before).
 [[nodiscard]] inline bool DepthLayers2On() {
-	return arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	return kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 }
 // spec_depth_layers2: the layouts a depth target's own draws leave its layers in.
 [[nodiscard]] inline bool DepthAttachmentLayout(vk::ImageLayout layout) noexcept {
@@ -275,9 +275,9 @@ struct PendingTarget {
 		if (other(i < found_sub.size() ? found_sub[i] : found, i < now_sub.size() ? now_sub[i] : now)) return true;
 	return false;
 }
-// (These three: on under ARCH_SPECULATE=4 and off in modes 1-3, read with the mode at each use.)
+// (These three: on under KYTY_SPECULATE=4 and off in modes 1-3, read with the mode at each use.)
 [[nodiscard]] inline bool ModeFour() {
-	return arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	return kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 }
 [[nodiscard]] inline bool CommitTargetsOn() {
 	return ModeFour();
@@ -294,16 +294,16 @@ struct PendingTarget {
 	static auto&       on   = LiveSwitch::Find("spec_reloc_refs", -1);
 	static std::atomic said {false};
 	const auto         v    = on.load(std::memory_order_relaxed);
-	const bool         mode4 = arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	const bool         mode4 = kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 	if (v > 0 && !mode4 && !said.exchange(true, std::memory_order_relaxed))
-		std::printf("Speculation: spec_reloc_refs=1 ignored outside ARCH_SPECULATE=4 (no granule epochs there)\n");
+		std::printf("Speculation: spec_reloc_refs=1 ignored outside KYTY_SPECULATE=4 (no granule epochs there)\n");
 	return v != 0 && mode4 && PendingBuffersOn();
 }
-// redo_level_precise (under ARCH_SPECULATE=4 only, the mode read at each use; exact): a used image's unmap stops a
+// redo_level_precise (under KYTY_SPECULATE=4 only, the mode read at each use; exact): a used image's unmap stops a
 // commit only over the bytes of the levels the segment sampled (ImageUse::sample_lo / sample_hi), when every access the
 // segment made to it was a sampled view with a base level above 0 (Speculation::SampledLevelsMapped).
 [[nodiscard]] inline bool RedoLevelPreciseOn() {
-	return arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	return kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 }
 
 // A late read (State::late_reads): the range, and the effects log's end before it was read.
@@ -311,21 +311,21 @@ struct LateRead {
 	uint64_t begin = 0, end = 0, since = 0;
 };
 
-// ARCH_SPEC_LATE_READS (live spec_late_reads, on by default under ARCH_SPECULATE=4): State::late_reads.
+// KYTY_SPEC_LATE_READS (live spec_late_reads, on by default under KYTY_SPECULATE=4): State::late_reads.
 inline bool LateReads() {
 	static auto& on = LiveSwitch::Find("spec_late_reads", [] {
-		const char* value = std::getenv("ARCH_SPEC_LATE_READS");
+		const char* value = std::getenv("KYTY_SPEC_LATE_READS");
 		return value != nullptr ? std::atoll(value) : ModeToggle::Default("spec_late_reads");
 	}());
 	return on.load(std::memory_order_relaxed) != 0;
 }
-// ARCH_SPEC_READ_ONE_SET (live spec_read_one_set, on by default under ARCH_SPECULATE=4): State::pending_set, taken
+// KYTY_SPEC_READ_ONE_SET (live spec_read_one_set, on by default under KYTY_SPECULATE=4): State::pending_set, taken
 // when a speculation begins (Inherit) or its state is cleared.
 inline bool ReadOneSetOn() {
 	static auto& on = LiveSwitch::Find("spec_read_one_set", ModeToggle::Default("spec_read_one_set"));
 	return on.load(std::memory_order_relaxed) != 0;
 }
-// (ARCH_SPECULATE=4, State::before_merge: a noted range's key, by list, for the open segment's ranges noted once.)
+// (KYTY_SPECULATE=4, State::before_merge: a noted range's key, by list, for the open segment's ranges noted once.)
 struct NoteSeenKey {
 	uint64_t begin = 0, end = 0;
 	uint32_t list  = 0;
@@ -339,14 +339,14 @@ struct NoteSeenHash {
 		return static_cast<size_t>(h ^ (h >> 31u));
 	}
 };
-// spec_inherit_lazy (under ARCH_SPECULATE=4 only, the mode read at each Inherit): State::Inherit
+// spec_inherit_lazy (under KYTY_SPECULATE=4 only, the mode read at each Inherit): State::Inherit
 // takes the chain's union from the state before it (its own chain union and its own sets) when the chain beyond that state
 // is still the one it inherited, in place of merging every state of the chain (~20 at a spike: ~0.6 us a worker table
 // draw).
 inline bool InheritLazyOn() {
-	return arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	return kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 }
-// Live owner_index (ARCH_OWNER_INDEX; -1, the default: on under ARCH_SPECULATE=4; 1 on, 0 off): State::Inherit also
+// Live owner_index (KYTY_OWNER_INDEX; -1, the default: on under KYTY_SPECULATE=4; 1 on, 0 off): State::Inherit also
 // builds the chain's owners by range (for each range a state of the chain journals or writes, the nearest such state), so
 // ReadWord and ReadCopyRun find the state their walk would stop at with one search and a check of the links to it, in
 // place of two RangeSet searches a state walked (~49 chain steps a draw at a spike). Read at Inherit: a flip takes effect
@@ -354,28 +354,28 @@ inline bool InheritLazyOn() {
 inline bool OwnerIndexOn() {
 	static auto& on = LiveSwitch::Find("owner_index", -1);
 	const auto   v  = on.load(std::memory_order_relaxed);
-	return v > 0 || (v < 0 && arch_local_speculate_mode.load(std::memory_order_relaxed) == 4);
+	return v > 0 || (v < 0 && kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4);
 }
-// ARCH_SPEC_READ_ONE_SET_VERIFY (live spec_read_one_set_verify N, default 0): every Nth read pending_set clears also put
+// KYTY_SPEC_READ_ONE_SET_VERIFY (live spec_read_one_set_verify N, default 0): every Nth read pending_set clears also put
 // through the four searches, a disagreement counted (spec_one_set_mismatch; State::VerifyOneSet).
 inline int64_t ReadOneSetVerifyEvery() {
 	static auto& every = LiveSwitch::Find("spec_read_one_set_verify", 0);
 	return every.load(std::memory_order_relaxed);
 }
-// ARCH_SPEC_WALK_FROM_STAMP (live spec_walk_from_stamp, on by default): the clean-read check's log walk tries first
+// KYTY_SPEC_WALK_FROM_STAMP (live spec_walk_from_stamp, on by default): the clean-read check's log walk tries first
 // the entry the read's latest stamp names (EffectsLog::WriteOverFromStamp), the walk from the speculation's start after.
 inline bool WalkFromStampOn() {
 	static auto& on = LiveSwitch::Find("spec_walk_from_stamp", 1);
 	return on.load(std::memory_order_relaxed) != 0;
 }
-// ARCH_SPEC_COMMIT_VERIFY (live spec_commit_verify N, default 0): every Nth stamp-led walk checked by the walk from the
+// KYTY_SPEC_COMMIT_VERIFY (live spec_commit_verify N, default 0): every Nth stamp-led walk checked by the walk from the
 // speculation's start as well (spec_commit_verified / spec_commit_mismatch).
 inline int64_t CommitVerifyEvery() {
 	static auto& every = LiveSwitch::Find("spec_commit_verify", 0);
 	return every.load(std::memory_order_relaxed);
 }
 
-// ARCH_SPEC_COMPLETED_SNAPSHOT (live spec_completed_snapshot; on under ARCH_SPECULATE=4, off in mode 0): a completion
+// KYTY_SPEC_COMPLETED_SNAPSHOT (live spec_completed_snapshot; on under KYTY_SPECULATE=4, off in mode 0): a completion
 // (ProposedSet::complete) keeps a snapshot of each image it completed (ProposedSet::Completed::state, subresources), and
 // Before's K1 test keeps the state of a no-barrier use of a completed-now image while its state equals that snapshot,
 // part-transited too (Speculation::Before). Off: only while whole in the completion's layout with shader read, as before.
@@ -384,15 +384,15 @@ inline int64_t CommitVerifyEvery() {
 	return on.load(std::memory_order_relaxed) != 0;
 }
 
-// ARCH_SPEC_SET_CPU_DIRTY_STOP (live spec_set_cpu_dirty_stop; -1, the default: on under ARCH_SPECULATE=4; 1 on, 0 off):
+// KYTY_SPEC_SET_CPU_DIRTY_STOP (live spec_set_cpu_dirty_stop; -1, the default: on under KYTY_SPECULATE=4; 1 on, 0 off):
 // a commit stops at an image the CPU wrote since its segment found it (Speculation::CommitSegments), the entry of a set's
 // image made before its refresh test (TableTransit, TableValidateSet). Off: neither, as before.
 [[nodiscard]] inline bool SetCpuDirtyStopOn() {
 	static auto& stop  = LiveSwitch::Find("spec_set_cpu_dirty_stop", -1);
 	const auto   value = stop.load(std::memory_order_relaxed);
-	return value > 0 || (value < 0 && arch_local_speculate_mode.load(std::memory_order_relaxed) == 4);
+	return value > 0 || (value < 0 && kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4);
 }
-// Changed's stamps (ARCH_SPECULATE=4 only): Speculation::Changed()'s per-item tests answered from stamps, each only where
+// Changed's stamps (KYTY_SPECULATE=4 only): Speculation::Changed()'s per-item tests answered from stamps, each only where
 // the per-item test would answer "unchanged" too (every refusal kept): an image's StillResolvedExact from its overlap
 // epoch (Image::overlap_epoch, kept by TextureCache::StampRegistrationPages); the unmap tests of the segment's buffer
 // ranges, table ranges, clean and late reads skipped when the merged unmap list says no unmap since meets their one hull
@@ -400,9 +400,9 @@ inline int64_t CommitVerifyEvery() {
 // epochs read just before the first call, when that passed. (A range answered by its live buffer is not one of them: it
 // passes ranges the region and granule tests refuse.) Other modes: none of it, the overlap stamps not kept either.
 [[nodiscard]] inline bool ChangedStampsOn() {
-	return arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	return kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 }
-// ARCH_SPEC_COPY_IMAGE_REFUSE (live spec_copy_image_refuse; the same rule): a speculation's copy (journaled or on the GPU)
+// KYTY_SPEC_COPY_IMAGE_REFUSE (live spec_copy_image_refuse; the same rule): a speculation's copy (journaled or on the GPU)
 // or GPU fill over image memory is refused (BufferCache::CopyBuffer, FillBuffer: a hole when its packet is a dispatch's
 // linear copy; at a DMA_DATA or COPY_DATA packet, which is no hole, the speculation ends), and so is a worker binding an
 // image its open segment writes (TextureCache's read-only lookups, TableTransit, NativeXprEmitTargets). Off: none of it,
@@ -410,7 +410,7 @@ inline int64_t CommitVerifyEvery() {
 [[nodiscard]] inline bool CopyImageRefuseOn() {
 	static auto& refuse = LiveSwitch::Find("spec_copy_image_refuse", -1);
 	const auto   value  = refuse.load(std::memory_order_relaxed);
-	return value > 0 || (value < 0 && arch_local_speculate_mode.load(std::memory_order_relaxed) == 4);
+	return value > 0 || (value < 0 && kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4);
 }
 
 // An image's barrier state as a segment found it (the commit transitions the image there first if other work moved
@@ -474,7 +474,7 @@ struct GranuleFilter {
 		return static_cast<uint32_t>((granule * 0x9E3779B97F4A7C15ull) >> 52u);
 	}
 	void AddBig(uint64_t begin, uint64_t end) noexcept {
-		// (ARCH_SPECULATE_BIG_FILTER, live speculate_big_filter: 0 takes any as all, as before.)
+		// (KYTY_SPECULATE_BIG_FILTER, live speculate_big_filter: 0 takes any as all, as before.)
 		static auto& kept = LiveSwitch::Find("speculate_big_filter", 1);
 		if (kept.load(std::memory_order_relaxed) == 0) {
 			all = true;
@@ -527,7 +527,7 @@ struct Segment {
 	size_t                recorded = 0; // the recorder's recorded command buffers up to this count
 };
 
-// ARCH_SPEC_DRAW_INDIRECT_VERIFY (live spec_draw_indirect_verify, N: every Nth DRAW_INDIRECT taken as a table draw, 0
+// KYTY_SPEC_DRAW_INDIRECT_VERIFY (live spec_draw_indirect_verify, N: every Nth DRAW_INDIRECT taken as a table draw, 0
 // off): what such a draw was translated from and emitted, checked on the GPU thread where its arguments are current
 // (Libs::Graphics::VerifyDrawIndirect: at once on the GPU thread, after the segment's Before() at a commit).
 struct DrawIndirectVerify {
@@ -622,7 +622,7 @@ struct State {
 	// - the ranges of the game buffers it uses on the GPU (their buffers registered over them still: none registered
 	//   or unregistered in their tracker regions since it began);
 	std::vector<Range> buffer_ranges;
-	// - under ARCH_SPECULATE=4 (reloc_on, read as the translation begins: a live mode change cannot split a segment's
+	// - under KYTY_SPECULATE=4 (reloc_on, read as the translation begins: a live mode change cannot split a segment's
 	//   notes): its relocatable buffer references (the table path's index buffer and draw arguments), each a cell in its
 	//   packet's copy in the passive producer's chunk, valid until the segment's splice or discard (the commit writes it
 	//   before the splice: RelocPatch; RelocCellsRelease lets go of it after), and the ranges of the other buffer
@@ -644,30 +644,30 @@ struct State {
 	// - words it read from a previous speculation's pending writes, and the waits it found satisfied (ChainRead);
 	std::vector<ChainRead> chain_reads;
 	std::vector<WaitCheck> waits;
-	// - under ARCH_SPECULATE=4 (journal_reads_on, as the state is made or cleared): the words it read from its own
+	// - under KYTY_SPECULATE=4 (journal_reads_on, as the state is made or cleared): the words it read from its own
 	//   pending writes (JournalRead) and the words it took, which its commit checks against memory
 	//   (Speculation::JournalReadsMoved);
 	std::vector<JournalRead> journal_reads;
 	std::vector<uint32_t>    journal_words;
-	bool                     journal_reads_on = arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
-	// - under ARCH_SPECULATE=4 (read_values_on, as the state is made or cleared): the bytes of its small clean reads made
+	bool                     journal_reads_on = kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	// - under KYTY_SPECULATE=4 (read_values_on, as the state is made or cleared): the bytes of its small clean reads made
 	//   through ReadJournaled (ReadValue), and the clean reads it made any other way (command words, the buffer cache's
 	//   reads, the kernel's plain one, the table path's, a copy's source read through its destination, and those over
 	//   ReadValue::MaxBytes), which keep no bytes: a range one of those touched is never passed by value at the commit
 	//   (Speculation::ReadValuesHold).
 	std::vector<ReadValue> read_values;
 	std::vector<Range>     unvalued_reads;
-	bool                   read_values_on = arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	bool                   read_values_on = kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 	// - the sources and destinations of the copies it makes on the CPU at its commit (in order: what the guest or the
 	//   processor writes there before is copied, or copied over): no GPU work may have written them since.
 	std::vector<Range> cpu_copies;
 	// - guest memory it read on the CPU where its chain had a pending write when it began, whose speculation or record
-	//   was unlinked since (made, so in memory: ARCH_SPEC_LATE_READS), with the effects log's end before the read: only
+	//   was unlinked since (made, so in memory: KYTY_SPEC_LATE_READS), with the effects log's end before the read: only
 	//   the processor's writes logged after that, or GPU work's since it began, stop the commit. (As a clean read, the
 	//   write it read, logged after the speculation began, stopped it: the graphics queue's linear copy to its
 	//   constants in the submission before, unlinked by its Done while a chunk of the next one translated, a correct
 	//   read stopping the rest of the chunk, ~0.35 ms a frame of in-order translation at the arch, 1 Nov.)
-	// - the texel buffer ranges it reads over images GPU work wrote that its own work does not use (ARCH_SPECULATE_TEXEL_SYNC):
+	// - the texel buffer ranges it reads over images GPU work wrote that its own work does not use (KYTY_SPECULATE_TEXEL_SYNC):
 	//   the commit synchronizes them from the images before its work, as the normal path does at the draw
 	//   (BufferCache::EnsureTexelContents).
 	std::vector<Range> texel_syncs;
@@ -764,7 +764,7 @@ struct State {
 	// (read after its work: its work cannot write them).
 	RangeSet current_set, written_set, journal_set, open_journal_set, open_copy_sources;
 	std::vector<Segment>                     closed;
-	// ARCH_SPEC_DRAW_INDIRECT_VERIFY: its sampled DRAW_INDIRECT table draws, by segment (DrawIndirectVerify::segment).
+	// KYTY_SPEC_DRAW_INDIRECT_VERIFY: its sampled DRAW_INDIRECT table draws, by segment (DrawIndirectVerify::segment).
 	std::vector<DrawIndirectVerify>          draw_verifies;
 	std::vector<ImageEntry>                  overlay;
 	std::unordered_map<const Image*, size_t> overlay_index;
@@ -781,7 +781,7 @@ struct State {
 	// packet could be a hole (Stop).
 	const char* refused = nullptr;
 	bool        stop    = false;
-	// (ARCH_FRAMEGEN) its first G-buffer draw was left to the GPU thread for the frame's camera (LeaveCameraDraw).
+	// (KYTY_FRAMEGEN) its first G-buffer draw was left to the GPU thread for the frame's camera (LeaveCameraDraw).
 	bool camera_left = false;
 	// The speculation of the command buffer before this one while it is not committed (run-ahead): its pending guest
 	// memory writes, the ranges its work writes and the image states it leaves are this one's too (ReadJournaled,
@@ -810,20 +810,20 @@ struct State {
 	bool                   owner_index_ready = false;
 	// The granules of journal_set, written_set, chain_journal and chain_written (a look before their searches).
 	GranuleFilter pending;
-	// ARCH_SPEC_READ_ONE_SET: those four sets in one, kept as they grow (they only grow until Inherit or Clear), so a
+	// KYTY_SPEC_READ_ONE_SET: those four sets in one, kept as they grow (they only grow until Inherit or Clear), so a
 	// read the granules let through and nothing pending covers costs one search, not four or five (T4, 4 Nov: two
 	// thirds to three quarters of those reads). Only this state's thread reads it. `one_set`: kept for this
 	// speculation (the switch as it began).
 	RangeSet pending_set;
 	bool     one_set = false;
-	// ARCH_SPECULATE=4 (taken with one_set, when a speculation begins or its state is cleared): a range the open segment
+	// KYTY_SPECULATE=4 (taken with one_set, when a speculation begins or its state is cleared): a range the open segment
 	// already noted in the same list (the same bytes, anywhere in the segment, not only its last few) is not noted again,
 	// for the lists the commit's Before walks one call a range (written: ObtainBuffer; current: EnsureBufferContents;
 	// texel syncs; BDA read ranges). The open segment's noted ranges by list: cleared when it closes and on a rollback
 	// (a truncated note must not hide its repeat).
 	bool                                          before_merge = false;
 	std::unordered_set<NoteSeenKey, NoteSeenHash> note_seen;
-	uint32_t one_set_verify_n = 0, one_set_verified = 0; // (ARCH_SPEC_READ_ONE_SET_VERIFY; added 64 at a time)
+	uint32_t one_set_verify_n = 0, one_set_verified = 0; // (KYTY_SPEC_READ_ONE_SET_VERIFY; added 64 at a time)
 	// The notes as the packet being translated found them (Mark): a refused packet leaves none (Rollback). (Its image
 	// transitions stay: they are recorded, the overlay holds where they leave the images.)
 	Counts   checkpoint;
@@ -849,7 +849,7 @@ struct State {
 	// thread's own lookup stamps it. Unstamped, a pair only speculations' threads used was swept as unused past
 	// PairKeepFrames (TableSweepPairs), then refused ('table store', 'dispatch: not seen', 'table program') until learned
 	// again. A pair once a run in its segment (consecutive draws and dispatches mostly keep theirs). The pairs live until
-	// the commit: the sweep waits for no speculation live (arch_local_speculations_live: from before the translation to
+	// the commit: the sweep waits for no speculation live (kyty_local_speculations_live: from before the translation to
 	// its Finish, after its commits).
 	std::vector<uint64_t*> used_pairs;
 	void NoteUsedPair(uint64_t* used_frame) {
@@ -1209,7 +1209,7 @@ struct State {
 			if (clean) NoteCleanReadValue(address, bytes, out);
 			return true;
 		}
-		// (ARCH_SPEC_READ_ONE_SET: none of the four sets over it, one search; one of them over it, the chain unlinked
+		// (KYTY_SPEC_READ_ONE_SET: none of the four sets over it, one search; one of them over it, the chain unlinked
 		// meanwhile: the three without the chain's journal, as before.)
 		const bool none  = one_set && bytes != 0 && !pending_set.Intersects(address, bytes);
 		if (none) VerifyOneSet(address, bytes);
@@ -1228,7 +1228,7 @@ struct State {
 			else if (clean) NoteCleanReadValue(address, bytes, out);
 			return true;
 		}
-		// (ARCH_SPECULATE_COPY_RUNS, live speculate_copy_runs 0: word by word, as before.)
+		// (KYTY_SPECULATE_COPY_RUNS, live speculate_copy_runs 0: word by word, as before.)
 		static auto& copy_runs = LiveSwitch::Find("speculate_copy_runs", 1);
 		if (count > 1 && copy_runs.load(std::memory_order_relaxed) != 0)
 			if (const auto run = ReadCopyRun(address, count, out); run != Run::NotOne) return run == Run::Read;
@@ -1250,13 +1250,13 @@ struct State {
 	// checks race with watchers added meanwhile.
 	[[nodiscard]] bool CopyGuest(void* out, uint64_t address, uint64_t bytes) noexcept {
 		if (t_backing_copy != nullptr) return t_backing_copy(out, address, bytes); // (spec_nofault_journal)
-		// (ARCH_WRITE_GUARD_SPEC: a page a guest write of the GPU thread guards, through the backing view: its bytes.)
+		// (KYTY_WRITE_GUARD_SPEC: a page a guest write of the GPU thread guards, through the backing view: its bytes.)
 		if (const auto* backing = WriteGuard::GuardedBacking(address, bytes)) {
 			std::memcpy(out, backing, bytes);
 			return true;
 		}
 #if !defined(_WIN32)
-		// (Linux, ARCH_SPEC_BACKING_READS / live spec_backing_reads 1: GuardedCopy is a pread of
+		// (Linux, KYTY_SPEC_BACKING_READS / live spec_backing_reads 1: GuardedCopy is a pread of
 		// /proc/self/mem there, a system call per read under the mmap lock, and it reads a page
 		// mprotect read-protected. A page a read watcher guards is refused, as the fault refuses it
 		// on Windows; any other through the backing view.)
@@ -1274,7 +1274,7 @@ struct State {
 		return false;
 	}
 	// One word (ReadJournaled): `by` the speculation whose pending write gave it (null: memory).
-	// ARCH_SPEC_READ_ONE_SET_VERIFY: a read pending_set cleared, every Nth through the four searches as well.
+	// KYTY_SPEC_READ_ONE_SET_VERIFY: a read pending_set cleared, every Nth through the four searches as well.
 	void VerifyOneSet(uint64_t address, uint64_t bytes) {
 		const auto every = ReadOneSetVerifyEvery();
 		if (every <= 0 || ++one_set_verify_n < every) return;
@@ -1511,7 +1511,7 @@ struct State {
 		waits.clear();
 		journal_reads.clear();
 		journal_words.clear();
-		journal_reads_on = arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+		journal_reads_on = kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 		read_values.clear();
 		unvalued_reads.clear();
 		read_values_on = journal_reads_on;
@@ -1628,15 +1628,15 @@ private:
 };
 
 inline thread_local State* t_state = nullptr;
-// The state pass's record of the command buffer it passes (ARCH_SPECULATE=4, CommandProcessor::SetStateOnly): the guest
+// The state pass's record of the command buffer it passes (KYTY_SPECULATE=4, CommandProcessor::SetStateOnly): the guest
 // memory writes of its processor (journaled, not made; one it cannot tell: written) and the surfaces its compute clears
 // clear (predicted). A speculation of a command buffer after it reads through it while it is not done.
 inline thread_local State* t_record = nullptr;
 
-// (ARCH_SPECULATE unset or 0: no speculation state on any thread. The global is read first, so mode 0's per-draw and
+// (KYTY_SPECULATE unset or 0: no speculation state on any thread. The global is read first, so mode 0's per-draw and
 // per-packet callers read no thread-local, as the base.)
 [[nodiscard]] inline bool On() noexcept {
-	return arch_local_speculate_mode.load(std::memory_order_relaxed) != 0;
+	return kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0;
 }
 
 [[nodiscard]] inline State* Current() noexcept {
@@ -1660,7 +1660,7 @@ inline void Stop(const char* why) noexcept {
 	Refuse(why);
 	if (t_state != nullptr) t_state->stop = true;
 }
-// (ARCH_FRAMEGEN, a translation thread other than the GPU thread's, at a G-buffer draw) whether to leave it to the GPU
+// (KYTY_FRAMEGEN, a translation thread other than the GPU thread's, at a G-buffer draw) whether to leave it to the GPU
 // thread, whose normal way reads the frame's camera from it: a speculation's first one, which the commit runs as a hole
 // (taking the camera when its frame has none yet), and every one on a thread without a speculation.
 [[nodiscard]] inline bool LeaveCameraDraw() noexcept {
@@ -1699,7 +1699,7 @@ struct EffectSourceScope {
 };
 
 // The log index (+ 1) of the latest effect over each 256-byte unit (4 KiB for host writes), and over each 4 MiB
-// granule for writes larger than 1 MiB (ARCH_SPECULATE_STAMPS, on by default; Effects::Clear): a commit asks whether
+// granule for writes larger than 1 MiB (KYTY_SPECULATE_STAMPS, on by default; Effects::Clear): a commit asks whether
 // anything was written over what a segment read since it began by looking at the units it read, instead of adding every
 // entry since to a range set and searching it for every read (commit bookkeeping was ~20% of the thread that commits,
 // 10-31). A unit stamped since is a candidate only: EffectsLog::FirstWriteOver decides. The thread that commits alone
@@ -1722,8 +1722,8 @@ struct WriteStamps {
 		std::unique_ptr<Leaf> leaf;
 	};
 	std::vector<Granule> granules = std::vector<Granule>(AddressLimit >> GranuleBits);
-	std::vector<uint32_t> leafed; // the granules with a leaf (ARCH_SPEC_STAMP_TRIM)
-	// ARCH_SPEC_STAMP_TRIM: the leaves of granules not written since `from` freed (a granule whose latest stamp is
+	std::vector<uint32_t> leafed; // the granules with a leaf (KYTY_SPEC_STAMP_TRIM)
+	// KYTY_SPEC_STAMP_TRIM: the leaves of granules not written since `from` freed (a granule whose latest stamp is
 	// `from` or older is passed whole by every question asked from `from` on; a write made later makes its leaf
 	// again).
 	void FreeLeavesBefore(uint64_t from) {
@@ -1779,7 +1779,7 @@ struct WriteStamps {
 		}
 		return false;
 	}
-	// The latest stamp over [address, address + size) later than `from` (0: none). (ARCH_SPEC_WALK_FROM_STAMP)
+	// The latest stamp over [address, address + size) later than `from` (0: none). (KYTY_SPEC_WALK_FROM_STAMP)
 	[[nodiscard]] uint64_t LatestSince(uint64_t address, uint64_t size, uint64_t from) const {
 		if (size == 0 || address >= AddressLimit || address + size > AddressLimit) return 0;
 		uint64_t   latest = 0;
@@ -1821,7 +1821,7 @@ struct EffectsLog {
 	[[nodiscard]] uint64_t End() const noexcept { return end.load(std::memory_order_acquire); }
 	WriteStamps<8>         stamps;      // GPU and host writes
 	WriteStamps<12>        host_stamps; // host writes
-	// spec_log_index (under ARCH_SPECULATE=4 only, the mode read at each Add): per 4 MiB
+	// spec_log_index (under KYTY_SPECULATE=4 only, the mode read at each Add): per 4 MiB
 	// granule, the ascending log indices of the
 	// writes over it, so a walk visits the entries of the read's granules only, not every entry since `from` (the stamps'
 	// false positives walked the whole log: 0.6-1.2 ms a frame of the late walk). `index_wide`: the writes over more than
@@ -1831,11 +1831,11 @@ struct EffectsLog {
 	std::unordered_map<uint64_t, std::vector<uint64_t>> index;
 	std::vector<uint64_t>                               index_wide;
 	uint64_t                                            index_from = UINT64_MAX, index_pruned = 0;
-	// (Under ARCH_SPECULATE=4, kept with `index`:) the indices of the RetiredSet entries, ascending, from index_from on, so
+	// (Under KYTY_SPECULATE=4, kept with `index`:) the indices of the RetiredSet entries, ascending, from index_from on, so
 	// that a stamped Effects::Take visits those alone.
 	std::vector<uint64_t> retired;
 	[[nodiscard]] static int64_t IndexSwitch() {
-		return arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 ? 1 : 0;
+		return kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 ? 1 : 0;
 	}
 	void                   Add(Kind kind, uint64_t address, uint64_t size) {
 		                  if (IndexSwitch() != 0) {
@@ -1896,7 +1896,7 @@ struct EffectsLog {
 		scan(index_wide);
 		return best == UINT64_MAX ? nullptr : &entries[best - base];
 	}
-	// ARCH_SPEC_WALK_FROM_STAMP: a write logged from `from` on over the range: the one its latest stamp names when that
+	// KYTY_SPEC_WALK_FROM_STAMP: a write logged from `from` on over the range: the one its latest stamp names when that
 	// one is over it (the GPU and host stamps', `stamps`), else the first (FirstWriteOver). Null: none. `direct`: the
 	// stamp's entry answered.
 	[[nodiscard]] const Entry* WriteOverFromStamp(uint64_t from, uint64_t address, uint64_t size, bool& direct) const {
@@ -1964,7 +1964,7 @@ struct Effects {
 	uint64_t              next = 0; // the log's next entry to take
 	bool                  stamped = false; // (writes looked up in the log's stamps, not gathered here)
 	void                  Clear(uint64_t from) {
-		// (ARCH_SPECULATE_STAMPS, live: `set speculate_stamps 0` gathers GPU writes in a range set as before.)
+		// (KYTY_SPECULATE_STAMPS, live: `set speculate_stamps 0` gathers GPU writes in a range set as before.)
 		static auto& on = LiveSwitch::Find("speculate_stamps", 1);
 		stamped = on.load(std::memory_order_relaxed) != 0;
 		gpu_writes.Clear();
@@ -1973,7 +1973,7 @@ struct Effects {
 		next = from;
 	}
 	void Take(const EffectsLog& log) {
-		// (Under ARCH_SPECULATE=4) Stamped, a Take keeps only the RetiredSet entries (the writes are looked up in the stamps):
+		// (Under KYTY_SPECULATE=4) Stamped, a Take keeps only the RetiredSet entries (the writes are looked up in the stamps):
 		// when the log's index covers where this walk starts (every Add from index_from on appended its RetiredSet index),
 		// those entries alone, through it, in log order: the same list the walk below makes, and `next` where it ends.
 		if (const uint64_t from = std::max(next, log.base), end = log.base + log.entries.size();
@@ -1999,7 +1999,7 @@ struct Effects {
 };
 inline thread_local EffectsLog* t_effects = nullptr;
 
-// The speculation threads' packets (ARCH_SPECULATE=4): each thread's number while it translates one (its slot:
+// The speculation threads' packets (KYTY_SPECULATE=4): each thread's number while it translates one (its slot:
 // t_packet_slot), 0 between translations. A buffer or image the thread that commits releases (unregistered: no later
 // lookup finds it) is destroyed after the packets it may have been looked up in: PacketNow when it is released,
 // WaitPacketPassed before it is destroyed.
@@ -2029,20 +2029,20 @@ using PacketMarks = std::array<uint64_t, MaxPacketSlots>;
 	return true;
 }
 
-// (ARCH_SPECULATE_ASYNC: the async queue's speculation logs them too.)
+// (KYTY_SPECULATE_ASYNC: the async queue's speculation logs them too.)
 inline thread_local EffectsLog* t_effects_async = nullptr;
-// (ARCH_SPECULATE unset: no effects log on any thread, and the hot callers (ObtainBuffer's writes, the host writes)
+// (KYTY_SPECULATE unset: no effects log on any thread, and the hot callers (ObtainBuffer's writes, the host writes)
 // read a plain global instead of two thread-locals.)
 extern "C" {
-extern volatile std::atomic_uint32_t arch_local_speculate_mode; // ARCH_SPECULATE (graphics/guest_gpu/speculation.cpp)
+extern volatile std::atomic_uint32_t kyty_local_speculate_mode; // KYTY_SPECULATE (graphics/guest_gpu/speculation.cpp)
 }
 inline void NoteGpuWrite(uint64_t address, uint64_t size) {
-	if (size == 0 || arch_local_speculate_mode.load(std::memory_order_relaxed) == 0) return;
+	if (size == 0 || kyty_local_speculate_mode.load(std::memory_order_relaxed) == 0) return;
 	if (t_effects != nullptr) t_effects->Add(EffectsLog::Kind::GpuWrite, address, size);
 	if (t_effects_async != nullptr) t_effects_async->Add(EffectsLog::Kind::GpuWrite, address, size);
 }
 inline void NoteHostWrite(uint64_t address, uint64_t size) {
-	if (size == 0 || arch_local_speculate_mode.load(std::memory_order_relaxed) == 0) return;
+	if (size == 0 || kyty_local_speculate_mode.load(std::memory_order_relaxed) == 0) return;
 	if (t_effects != nullptr) t_effects->Add(EffectsLog::Kind::HostWrite, address, size);
 	if (t_effects_async != nullptr) t_effects_async->Add(EffectsLog::Kind::HostWrite, address, size);
 }
@@ -2060,7 +2060,7 @@ struct HostWriteParts {
 	// (`current`: where the destination's bytes are read when not at `dst` itself: its backing view, for a destination
 	// whose guest mapping a write guard holds; a commit's guarded copy, speculation.cpp's GuardedCopy.)
 	void Find(uint64_t dst, const void* src, uint64_t bytes, const void* current = nullptr) {
-		// (ARCH_SPECULATE_WRITE_PARTS, live speculate_write_parts: 0 logs every write whole, as before.)
+		// (KYTY_SPECULATE_WRITE_PARTS, live speculate_write_parts: 0 logs every write whole, as before.)
 		static auto& on = LiveSwitch::Find("speculate_write_parts", 1);
 		address = dst, size = bytes, count = 0;
 		whole   = !On() || (t_effects == nullptr && t_effects_async == nullptr) || bytes > MaxBytes ||

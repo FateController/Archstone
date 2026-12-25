@@ -1,7 +1,7 @@
 #include "common/common.h"
 
-#if ARCH_PLATFORM != ARCH_PLATFORM_LINUX
-// #error "ARCH_PLATFORM != ARCH_PLATFORM_LINUX"
+#if KYTY_PLATFORM != KYTY_PLATFORM_LINUX
+// #error "KYTY_PLATFORM != KYTY_PLATFORM_LINUX"
 #else
 
 #include "common/assert.h"
@@ -36,8 +36,8 @@
 // IWYU pragma: no_include <bits/pthread_types.h>
 // IWYU pragma: no_include <linux/mman.h>
 
-#if defined(MAP_FIXED_NOREPLACE) && ARCH_PLATFORM == ARCH_PLATFORM_LINUX
-#define ARCH_FIXED_NOREPLACE
+#if defined(MAP_FIXED_NOREPLACE) && KYTY_PLATFORM == KYTY_PLATFORM_LINUX
+#define KYTY_FIXED_NOREPLACE
 #endif
 
 namespace Common {
@@ -47,7 +47,7 @@ static std::map<uintptr_t, size_t>* g_allocs   = nullptr;
 static PageProtectionTable*         g_protects = nullptr;
 
 #if !defined(__APPLE__)
-// ARCH_UFFD_WP=1: the GPU trackers' write watch of guest views as userfaultfd write protection (SysVirtualProtectWriteWatch).
+// KYTY_UFFD_WP=1: the GPU trackers' write watch of guest views as userfaultfd write protection (SysVirtualProtectWriteWatch).
 // A view's page keeps its mprotect protection writable and takes the write protection instead: a protect-fault-unprotect
 // cycle costs ~45% less (one ioctl each way, no VMA split or merge), and a write raises SIGBUS (BUS_ADRERR, the page-fault
 // error code's write bit set), which the host fault handler serves as it serves SIGSEGV. UFFD_USER_MODE_ONLY needs no
@@ -64,7 +64,7 @@ static constexpr uint8_t  WATCH_ZAPPED     = 0x10;
 static constexpr uint8_t  WATCH_REGISTERED = 0x40;
 static constexpr uint8_t  WATCH_WP         = 0x80;
 
-// ARCH_UFFD_MINOR=1 or 2 (with ARCH_UFFD_WP; 1 by default in the Steam Deck build): the GPU thread's deferred read
+// KYTY_UFFD_MINOR=1 or 2 (with KYTY_UFFD_WP; 1 by default in the Steam Deck build): the GPU thread's deferred read
 // protections (no access: PageManager's flush, SysVirtualZapNoAccess) of runs of up to MINOR_RUN_PAGES pages of a
 // registered view drop the pages' PTEs (MADV_DONTNEED) under userfaultfd minor mode instead of an mprotect: the next
 // access faults (SIGBUS, as a write protection's), and lifting it maps the page cache page again (UFFDIO_CONTINUE, its
@@ -83,7 +83,7 @@ static constexpr uint8_t  WATCH_WP         = 0x80;
 // boot alternating: stand 34.0/34.1/34.2 -> 35.9/35.8/35.8 fps (render 23.1 -> 21.9 ms), walk legs 33.8 -> 35.4 fps
 // (p99 37.5 -> 35.8 ms).
 static bool              g_minor_on      = false;
-// ARCH_UFFD_MINOR=2: runs longer than MINOR_RUN_PAGES too, cut at the minor blocks' boundaries (each piece one
+// KYTY_UFFD_MINOR=2: runs longer than MINOR_RUN_PAGES too, cut at the minor blocks' boundaries (each piece one
 // block's at most, zapped as a short run is, or left to mprotect alone when not resident or at the cap), and a zapped
 // run mapped again block by block. Under =1 the GPU thread's no-access protections and lifts of runs of 89-607 pages
 // stayed mprotects; with the weave and the watch on, its rare stalls were those calls queued on the memory-map lock
@@ -120,18 +120,18 @@ static bool WeaveAsked() {
 static void WriteWatchInit() {
 	// VirtualMemory::Init() runs more than once (main and the kernel memory module).
 	if (g_uffd >= 0) return;
-	const char* value   = std::getenv("ARCH_UFFD_WP");
-	const char* minor   = std::getenv("ARCH_UFFD_MINOR");
+	const char* value   = std::getenv("KYTY_UFFD_WP");
+	const char* minor   = std::getenv("KYTY_UFFD_MINOR");
 	bool        by_weave = false;
 	bool        minor_by_weave = false;
-#if defined(ARCH_STEAM_DECK)
-	// On by default in the Steam Deck build (ARCH_UFFD_WP=0: mprotect): there the upload worker's re-arms took 4.4 ms a
+#if defined(KYTY_STEAM_DECK)
+	// On by default in the Steam Deck build (KYTY_UFFD_WP=0: mprotect): there the upload worker's re-arms took 4.4 ms a
 	// frame as mprotect calls, 2.3 ms as write protections; 1-1 at 360p, same boots alternating: stand 29.0/29.3 ->
 	// 29.8/30.2 fps, a camera spin 28.0/26.9 -> 29.4/29.0.
 	if (value == nullptr || value[0] == '\0') value = "1";
 	if (minor == nullptr || minor[0] == '\0') minor = "1";
 #else
-	// On by default where the weave runs (WeaveAsked; ARCH_UFFD_WP=0: mprotect). There the game threads' write faults, the
+	// On by default where the weave runs (WeaveAsked; KYTY_UFFD_WP=0: mprotect). There the game threads' write faults, the
 	// upload worker's re-arms and the GPU thread made ~1,600 mprotect calls a frame, each taking the process's memory-map
 	// lock to write: they queued there, a write fault's call slept a few hundred us now and then while it held the
 	// trackers' region lock and the texture cache's lock, and the weave's workers, turned away by that lock, left their
@@ -142,7 +142,7 @@ static void WriteWatchInit() {
 		value    = "1";
 		by_weave = true;
 	}
-	// With the weave, also the GPU's read protections by minor mode, long runs too (ARCH_UFFD_MINOR=2; 0: mprotect, 1:
+	// With the weave, also the GPU's read protections by minor mode, long runs too (KYTY_UFFD_MINOR=2; 0: mprotect, 1:
 	// short runs only). Under the watch those no-access protections and their lifts are the remaining mprotects, the GPU
 	// thread's, and its rare long frames standing were them queued on the memory-map lock. Inner Ward, one exe each,
 	// alternating: unset/1/1/unset, walking 67.2/70.5/71.3/65.5 fps, standing level; 1/2/2/1, frames over 25 ms in 105 s
@@ -163,23 +163,23 @@ static void WriteWatchInit() {
 		pages = mmap(nullptr, WATCH_PAGE_COUNT, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
 	}
 	if (pages == MAP_FAILED) {
-		std::printf("ARCH_UFFD_WP: userfaultfd write protection unavailable, mprotect kept\n");
+		std::printf("KYTY_UFFD_WP: userfaultfd write protection unavailable, mprotect kept\n");
 		if (fd >= 0) close(fd);
 		return;
 	}
 	g_watch_pages = static_cast<uint8_t*>(pages);
 	g_uffd        = fd;
-	std::printf("ARCH_UFFD_WP: write watch by userfaultfd write protection%s\n",
-	            by_weave ? " (the weave's default; ARCH_UFFD_WP=0 keeps mprotect)" : "");
+	std::printf("KYTY_UFFD_WP: write watch by userfaultfd write protection%s\n",
+	            by_weave ? " (the weave's default; KYTY_UFFD_WP=0 keeps mprotect)" : "");
 	if (!want_minor) return;
 	g_minor_on   = has_minor;
 	g_minor_long = has_minor && minor[0] == '2';
 	if (g_minor_on) g_minor_blocks = new std::map<uint64_t, uint64_t>;
-	std::printf("ARCH_UFFD_MINOR: %s%s\n",
+	std::printf("KYTY_UFFD_MINOR: %s%s\n",
 	            !g_minor_on    ? "userfaultfd minor mode unavailable, mprotect kept"
 	            : g_minor_long ? "the GPU's read protections of short and long runs by userfaultfd minor mode"
 	                           : "the GPU's read protections of short runs by userfaultfd minor mode",
-	            minor_by_weave ? " (the weave's default; ARCH_UFFD_MINOR=0 keeps mprotect)" : "");
+	            minor_by_weave ? " (the weave's default; KYTY_UFFD_MINOR=0 keeps mprotect)" : "");
 }
 
 static bool WatchRange(uint64_t address, uint64_t size) {
@@ -307,7 +307,7 @@ void SysVirtualInit() {
 	pthread_mutexattr_t attr {};
 
 	pthread_mutexattr_init(&attr);
-#if ARCH_PLATFORM == ARCH_PLATFORM_LINUX && !defined(__APPLE__)
+#if KYTY_PLATFORM == KYTY_PLATFORM_LINUX && !defined(__APPLE__)
 	pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_FAST_NP); // glibc-only fast mutex
 #else
 	pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_NORMAL);
@@ -354,7 +354,7 @@ static VirtualMemory::Mode get_protection_flag(int mode) {
 }
 
 // Keep automatic mappings inside the guest and GPU-addressable low window.
-#ifdef ARCH_FIXED_NOREPLACE
+#ifdef KYTY_FIXED_NOREPLACE
 static constexpr uintptr_t LOW_ARENA_LIMIT = 0x000000FC00000000ULL; // libc mspace window ceiling
 static constexpr uintptr_t LOW_ARENA_FLOOR = 0x000000A000000000ULL; // 640 GiB
 static constexpr uintptr_t LOW_ARENA_GRAIN = 0x0000000000010000ULL; // 64 KiB
@@ -386,7 +386,7 @@ static void record_alloc(uintptr_t addr, size_t size) {
 	(*g_allocs)[addr] = size;
 }
 
-#ifdef ARCH_FIXED_NOREPLACE
+#ifdef KYTY_FIXED_NOREPLACE
 static uintptr_t align_up_to(uintptr_t addr, uint64_t alignment) {
 	return (addr + alignment - 1) & ~(alignment - 1);
 }
@@ -398,7 +398,7 @@ static void* map_anonymous(uintptr_t addr, size_t size, int protect, int flags) 
 		return mmap(reinterpret_cast<void*>(addr), size, protect, flags, -1, 0); // NOLINT
 	}
 
-#ifdef ARCH_FIXED_NOREPLACE
+#ifdef KYTY_FIXED_NOREPLACE
 	const auto step = align_up_to(size, LOW_ARENA_GRAIN);
 	for (int attempt = 0; attempt < 256; attempt++) {
 		const auto top = g_low_arena_next.fetch_sub(step, std::memory_order_relaxed);
@@ -494,7 +494,7 @@ uint64_t SysVirtualAllocAligned(uint64_t address, uint64_t size, VirtualMemory::
 #else
 			munmap(ptr, size + alignment);
 			auto aligned_addr = align_up(ret_addr, alignment);
-#ifdef ARCH_FIXED_NOREPLACE
+#ifdef KYTY_FIXED_NOREPLACE
 			// NOLINTNEXTLINE
 			ptr = mmap(reinterpret_cast<void*>(aligned_addr), size, protect,
 			           MAP_FIXED_NOREPLACE | MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -580,7 +580,7 @@ bool SysVirtualAllocFixed(uint64_t address, uint64_t size, VirtualMemory::Mode m
 	auto addr    = static_cast<uintptr_t>(address);
 	int  protect = get_protection_flag(mode);
 
-#ifdef ARCH_FIXED_NOREPLACE
+#ifdef KYTY_FIXED_NOREPLACE
 	// NOLINTNEXTLINE
 	void* ptr = mmap(reinterpret_cast<void*>(addr), size, protect,
 	                 MAP_FIXED_NOREPLACE | MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -671,7 +671,7 @@ uint64_t SysVirtualReserveAligned(uint64_t address, uint64_t size, uint64_t alig
 #else
 			munmap(ptr, size + alignment);
 			auto aligned_addr = align_up(ret_addr, alignment);
-#ifdef ARCH_FIXED_NOREPLACE
+#ifdef KYTY_FIXED_NOREPLACE
 			// NOLINTNEXTLINE
 			ptr = mmap(reinterpret_cast<void*>(aligned_addr), size, PROT_NONE,
 			           MAP_FIXED_NOREPLACE | MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
@@ -706,7 +706,7 @@ bool SysVirtualReserveFixed(uint64_t address, uint64_t size) {
 
 	auto addr = static_cast<uintptr_t>(address);
 
-#ifdef ARCH_FIXED_NOREPLACE
+#ifdef KYTY_FIXED_NOREPLACE
 	// NOLINTNEXTLINE
 	void* ptr = mmap(reinterpret_cast<void*>(addr), size, PROT_NONE,
 	                 MAP_FIXED_NOREPLACE | MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
@@ -884,7 +884,7 @@ bool SysVirtualProtectWriteWatch(uint64_t address, uint64_t size, VirtualMemory:
 	const int  protect  = get_protection_flag(mode);
 	const bool watch    = protect == PROT_READ;
 	const bool writable = (protect & PROT_WRITE) != 0;
-	// (ARCH_UFFD_MINOR=2: a run to zap, or a zapped run to lift, ends at its minor block's end.)
+	// (KYTY_UFFD_MINOR=2: a run to zap, or a zapped run to lift, ends at its minor block's end.)
 	const bool cut_zap = g_minor_long && g_zap_no_access && protect == PROT_NONE;
 	for (auto first = begin >> 12u, last = end >> 12u; first < last;) {
 		auto       state = WatchPage(first);
@@ -938,11 +938,11 @@ bool SysVirtualProtectWriteWatch(uint64_t address, uint64_t size, VirtualMemory:
 // recorded in g_protects, as SysVirtualProtect does (a placeholder keeps the old record: no guard
 // arms there, it has no backing view; and its mmap may fail with the view still mapped).
 // Unrecorded, a view page's protection reads as no access until an mprotect of it, and the trackers
-// make none on a page they keep writable. ARCH_WRITE_GUARD's Arm then saved no access for a page it
+// make none on a page they keep writable. KYTY_WRITE_GUARD's Arm then saved no access for a page it
 // had just written, and its lift left the page no-access with no guard and no tracker holding it;
 // the next access faulted forever. Issue #289 met it with the userfaultfd write watch (the GPU
 // thread's WAIT_REG_MEM read of a label, before the menu), where it was fixed under
-// ARCH_WRITE_GUARD_UFFD=1 only. With mprotect, the default on the desktop, it is the same: the
+// KYTY_WRITE_GUARD_UFFD=1 only. With mprotect, the default on the desktop, it is the same: the
 // guard is on by default in mode 4, and a fresh view page written by the GPU thread at a load step
 // was left no-access ("armed with no access as its saved protection"; the kernel had it rw-s): a
 // game or render thread then faulted on it ~140k times a frame, ~5 fps or frozen. So the record is
@@ -1008,7 +1008,7 @@ bool SysVirtualResolveMinorFault(uint64_t address, bool present, bool write) {
 		}
 		// (Mostly a lift under way: another thread's write between its bits and its ioctl.)
 		if (const auto count = g_stale_write_protects.fetch_add(1, std::memory_order_relaxed); (count & (count - 1)) == 0) {
-			std::printf("ARCH_UFFD_WP: %llu write(s) the kernel still write-protected on pages whose bits had none (a lift "
+			std::printf("KYTY_UFFD_WP: %llu write(s) the kernel still write-protected on pages whose bits had none (a lift "
 			            "under way, or a protection the bits lost), the protection lifted (0x%llx)\n",
 			            static_cast<unsigned long long>(count + 1), static_cast<unsigned long long>(page << 12u));
 			std::fflush(stdout);

@@ -45,7 +45,7 @@ public:
 	Buffer(GraphicContext& graphics, CommandScheduler& scheduler, uint64_t cpu_address, vk::BufferUsageFlags flags,
 	       uint64_t size, VmaAllocation allocation);
 	~Buffer();
-	ARCH_CLASS_NO_COPY(Buffer);
+	KYTY_CLASS_NO_COPY(Buffer);
 
 	[[nodiscard]] VmaAllocation Allocation() const noexcept { return m_allocation; }
 	// Defragmentation: the allocation it is destroyed without (a moved buffer's memory, which the pass frees), and the
@@ -97,7 +97,7 @@ public:
 	// A shader read it through the BDA page table while no buffer held its pages (FaultManager): such reads touch no
 	// LRU entry, so the stale-buffer retirement passes it over (BufferCache::RunGarbageCollector).
 	bool bda_read = false;
-	// ARCH_TABLE_UPLOAD (src/local/table-uploads.h): its pages were uploaded for table draws and left clean, so their
+	// KYTY_TABLE_UPLOAD (src/local/table-uploads.h): its pages were uploaded for table draws and left clean, so their
 	// held entries may read it with no use noted in the LRU: probed by the stale-buffer retirement before it goes
 	// (BufferCache::RetireStaleBuffers). `table_probe`: the collector tick of its last probe (0: none yet).
 	bool     table_kept  = false;
@@ -142,7 +142,7 @@ public:
 	// speculation's thread uses it: it may hold a lock the GPU thread takes (the catalog), and the tick it would wait
 	// for may be one only the GPU thread submits.
 	[[nodiscard]] std::optional<uint64_t> TryCopy(const void* source, uint64_t size, uint64_t alignment = 0);
-	// ARCH_STAGING_STATS: an upload the caller sends around the ring (a temporary buffer, the
+	// KYTY_STAGING_STATS: an upload the caller sends around the ring (a temporary buffer, the
 	// large path), counted with its use.
 	void NoteBypass(uint64_t size);
 	// What was fenced with `pending` (a speculative translation's work: CommandScheduler::PendingTick and up) gets
@@ -164,7 +164,7 @@ private:
 	                                                uint64_t requested_upper_bound, bool allow_wait,
 	                                                size_t& wait_cursor, uint64_t& wait_bound);
 
-	// ARCH_STAGING_STATS=1 (diagnostics): an upload ring's use, printed each 10 s (Map): the bytes
+	// KYTY_STAGING_STATS=1 (diagnostics): an upload ring's use, printed each 10 s (Map): the bytes
 	// through it, its laps, the waits for the GPU, the most in flight (reserved and not yet read
 	// by the GPU: the size it needs), the reservations refused (too large, or a wait not allowed)
 	// and the uploads sent around it.

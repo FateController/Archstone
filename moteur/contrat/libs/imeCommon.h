@@ -44,10 +44,10 @@ struct Keycode {
 	uint64_t timestamp;
 };
 
-using TextFilter        = int32_t(ARCH_SYSV_ABI*)(char16_t* out_text, uint32_t* out_text_length,
+using TextFilter        = int32_t(KYTY_SYSV_ABI*)(char16_t* out_text, uint32_t* out_text_length,
                                                   const char16_t* source_text,
                                                   uint32_t        source_text_length);
-using ExtKeyboardFilter = int(ARCH_SYSV_ABI*)(const Keycode* source_keycode, uint16_t* out_keycode,
+using ExtKeyboardFilter = int(KYTY_SYSV_ABI*)(const Keycode* source_keycode, uint16_t* out_keycode,
                                               uint32_t* out_status, void* reserved);
 
 struct ExtendedParam {

@@ -1,5 +1,5 @@
 #pragma once
-// Local measurement hook (ARCH_LIVE_FILE): one boot, many same-process A/B experiments.
+// Local measurement hook (KYTY_LIVE_FILE): one boot, many same-process A/B experiments.
 // A side thread polls the command file every 100 ms and runs its commands once per new
 // "id N" first line, printing LIVE_* lines to stdout (tools/local/bench-windows.py).
 //   poke32 <host address> <hex>   write a switch (live-bench resolves `sym NAME VALUE`)
@@ -22,7 +22,7 @@
 //   screenshots <path> <count>    the next <count> frames shown, 320 pixels wide, in one file (the flicker check)
 //   set <name> <value>            a live switch (live-switch.h), e.g. fsr_jitter_mode 1
 //   sleep <seconds>
-// Without ARCH_LIVE_FILE nothing runs; the flip hook is one relaxed increment.
+// Without KYTY_LIVE_FILE nothing runs; the flip hook is one relaxed increment.
 
 #include "common/assert.h"
 #include "frame-capture.h"
@@ -64,7 +64,7 @@
 #include <ucontext.h>
 #endif
 
-#if defined(ARCH_PGO_GENERATE)
+#if defined(KYTY_PGO_GENERATE)
 // compiler-rt profile runtime (instrumented builds only).
 extern "C" void __llvm_profile_set_filename(const char*);
 extern "C" int  __llvm_profile_write_file(void);
@@ -105,7 +105,7 @@ inline void NoteRenderIdle(int64_t now_ns) {
 	(void)g_render_idle_since.compare_exchange_strong(expected, now_ns, std::memory_order_relaxed);
 }
 
-// Render thread. With ARCH_HITCH_LOG_MS (or ARCH_SLOW_LOG_MS), a frame (flip to flip) that long and
+// Render thread. With KYTY_HITCH_LOG_MS (or KYTY_SLOW_LOG_MS), a frame (flip to flip) that long and
 // at least 20 ms is a SLOW line too, on the same TSC timeline: the hitch the slow calls before it explain.
 // The line also has the frame's render-thread wait for guest work, what some counters did in it and its
 // wall-clock time.
@@ -118,7 +118,7 @@ inline void Flip() {
 	g_flip_registrations[flip % FlipTimes].store(LiveCounters::Value(LiveCounters::BufferRegistrations),
 	                                             std::memory_order_relaxed);
 	g_flips.store(flip + 1, std::memory_order_release);
-	// (ARCH_FPS_HUD's frame-time graph: the frame and the render thread's busy part of it.)
+	// (KYTY_FPS_HUD's frame-time graph: the frame and the render thread's busy part of it.)
 	PerfOverlay::NoteFlip(flip_ns, g_render_idle_ns);
 	if (SlowLog::HitchThreshold() > 0.0) {
 		using C = LiveCounters::Id;
@@ -286,9 +286,9 @@ inline void Profile(uint64_t id, double seconds, const char* path, bool process,
 	}
 	g_sample_count.store(0);
 	LocalPlatform::PrepareSampling();
-	// ARCH_PROF_HZ (default 4000): fewer suspensions distort lock and page-fault timing less.
+	// KYTY_PROF_HZ (default 4000): fewer suspensions distort lock and page-fault timing less.
 	static const long hz = [] {
-		const char* value = std::getenv("ARCH_PROF_HZ");
+		const char* value = std::getenv("KYTY_PROF_HZ");
 		const long  rate  = value != nullptr ? std::strtol(value, nullptr, 10) : 4000;
 		return rate >= 100 && rate <= 20000 ? rate : 4000;
 	}();
@@ -330,13 +330,13 @@ inline void Measure(uint64_t id, double seconds, const char* label) {
 	for (size_t i = 0; i < counters0.size(); ++i) counters0[i] = LiveCounters::Value(i);
 	const auto   flips0  = g_flips.load();
 	const double render0 = g_render_known ? ThreadCpuSeconds(g_render_thread) : 0;
-	const double record0 = NamedThreadsCpuSeconds("Arch.Record");
+	const double record0 = NamedThreadsCpuSeconds("Kyty.Record");
 	const auto   begin   = std::chrono::steady_clock::now();
 	std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
 	const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
 	const auto   frames  = g_flips.load() - flips0;
 	const double render  = (g_render_known ? ThreadCpuSeconds(g_render_thread) : 0) - render0;
-	const double record  = NamedThreadsCpuSeconds("Arch.Record") - record0;
+	const double record  = NamedThreadsCpuSeconds("Kyty.Record") - record0;
 	const double per     = frames ? 1000.0 / static_cast<double>(frames) : 0;
 	// Frame times (flip to flip) of the window: the worst 1% as fps (1% low), the 99th percentile, the
 	// longest and the frames of 50 ms or more and of 100 ms or more.
@@ -447,7 +447,7 @@ inline void Run(uint64_t id, const std::string& line) {
 		std::printf("LIVE_PIN id=%" PRIu64 " thread=%s cpus=%s ok=%d\n", id, arg1, arg2, ok ? 1 : 0);
 	} else if (cmd == "proft" && n == 3) {
 		// proft <tid|name> <seconds> <path>: sample that thread (the file name follows the seconds); a name takes the
-		// first thread of that name (e.g. Arch.Record).
+		// first thread of that name (e.g. Kyty.Record).
 		char path[256] {};
 		auto tid = static_cast<uint32_t>(std::strtoul(arg1, nullptr, 10));
 		if (tid == 0)
@@ -606,7 +606,7 @@ inline void Run(uint64_t id, const std::string& line) {
 		// cpuset <cpus|all>: the default CPU set of threads without their own (Windows only).
 		const bool ok = LocalPlatform::SetProcessDefaultCpuList(std::string_view(arg1) == "all" ? "" : arg1);
 		std::printf("LIVE_CPUSET id=%" PRIu64 " cpus=%s ok=%d\n", id, arg1, ok ? 1 : 0);
-#if defined(ARCH_PGO_GENERATE)
+#if defined(KYTY_PGO_GENERATE)
 	} else if (cmd == "pgo" && n >= 2) {
 		// pgo <file>: write the instrumentation profile now (the emulator exits with quick_exit).
 		__llvm_profile_set_filename(arg1);
@@ -681,8 +681,8 @@ inline void Run(uint64_t id, const std::string& line) {
 		std::printf("LIVE_WARP id=%" PRIu64 " map=%s spawn=%s ok=%d spawns=%zu\n", id, arg1, n == 3 ? arg2 : "-",
 		            ok ? 1 : 0, Loader::DemonsSoulsWarp::Spawns().size());
 	} else if (cmd == "mode" && n >= 2) {
-		// mode 0|4: ARCH_SPECULATE's mode changed live, between submissions (mode-toggle.h); the reply comes when it is
-		// asked for, the log's "Mode: ARCH_SPECULATE=N (live)" when it is applied.
+		// mode 0|4: KYTY_SPECULATE's mode changed live, between submissions (mode-toggle.h); the reply comes when it is
+		// asked for, the log's "Mode: KYTY_SPECULATE=N (live)" when it is applied.
 		ModeToggle::Request(std::atoi(arg1) == 4 ? 4 : 0);
 		std::printf("LIVE_MODE id=%" PRIu64 " requested=%d\n", id, std::atoi(arg1) == 4 ? 4 : 0);
 	} else if (cmd == "glide") {
@@ -733,7 +733,7 @@ inline void Run(uint64_t id, const std::string& line) {
 			desc.product_id  = 0x0b12;
 			desc.button_mask = (1u << SDL_CONTROLLER_BUTTON_MAX) - 1;
 			desc.axis_mask   = (1u << SDL_CONTROLLER_AXIS_MAX) - 1;
-			desc.name        = "Arch test pad";
+			desc.name        = "Kyty test pad";
 			s_index          = SDL_JoystickAttachVirtualEx(&desc);
 			if (s_index >= 0) s_joy = SDL_JoystickOpen(s_index);
 			ok = s_joy != nullptr;
@@ -817,12 +817,12 @@ inline void Run(uint64_t id, const std::string& line) {
 
 // Called on the render thread before it consumes commands.
 #if defined(_WIN32)
-// ARCH_STALL_DUMP_MS: the game stopped submitting work for that long in the middle of play (the 60 frames before the
-// wait averaged under 50 ms): every thread but the emulator's own (Arch.*) and SDL's audio threads is sampled, three times 150 ms apart,
+// KYTY_STALL_DUMP_MS: the game stopped submitting work for that long in the middle of play (the 60 frames before the
+// wait averaged under 50 ms): every thread but the emulator's own (Kyty.*) and SDL's audio threads is sampled, three times 150 ms apart,
 // to show what the game waits on. STALL lines: the frames of each thread's stack, guest code as module+offset, host
 // code as addresses (symbolize with the build's map). Not with a live `prof` (both prepare the unwind tables).
 inline void StallWatch(int64_t threshold_ns) {
-	LocalPlatform::SetThreadName("Arch.StallWatch");
+	LocalPlatform::SetThreadName("Kyty.StallWatch");
 	int64_t stall = 0;
 	int     dumps = 0;
 	for (;;) {
@@ -852,7 +852,7 @@ inline void StallWatch(int64_t threshold_ns) {
 		              static_cast<double>(idle) / 1e6, dumps, static_cast<double>(since - last) / 1e6);
 		out += line;
 		for (const auto& [tid, name]: LocalPlatform::ProcessThreads()) {
-			if (tid == self || (std::getenv("ARCH_STALL_DUMP_ALL") == nullptr && name.rfind("Arch.", 0) == 0) || name.rfind("SDLAudio", 0) == 0) continue;
+			if (tid == self || (std::getenv("KYTY_STALL_DUMP_ALL") == nullptr && name.rfind("Kyty.", 0) == 0) || name.rfind("SDLAudio", 0) == 0) continue;
 			const auto handle = LocalPlatform::OpenThreadForSampling(tid);
 			if (handle == 0) continue;
 			uint64_t words[SampleWords] {};
@@ -886,13 +886,13 @@ inline void Start() {
 	(void)LocalPlatform::CurrentThreadStack(&g_stack_low, &g_stack_high);
 	g_render_known.store(true);
 #if defined(_WIN32)
-	if (const char* stall = std::getenv("ARCH_STALL_DUMP_MS"); stall != nullptr && std::atoi(stall) > 0)
+	if (const char* stall = std::getenv("KYTY_STALL_DUMP_MS"); stall != nullptr && std::atoi(stall) > 0)
 		std::thread(StallWatch, int64_t {std::atoi(stall)} * 1'000'000).detach();
 #endif
-	static const char* const path = std::getenv("ARCH_LIVE_FILE");
+	static const char* const path = std::getenv("KYTY_LIVE_FILE");
 	if (path == nullptr) return;
 	std::thread([] {
-		LocalPlatform::SetThreadName("Arch.Live");
+		LocalPlatform::SetThreadName("Kyty.Live");
 		// Commands already in the file belong to an earlier process: only newer ids run.
 		uint64_t last = 0;
 		if (std::FILE* file = std::fopen(path, "rb")) {

@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_SYSTEM_INFO_H_
-#define ARCH_COMMON_SYSTEM_INFO_H_
+#ifndef KYTY_COMMON_SYSTEM_INFO_H_
+#define KYTY_COMMON_SYSTEM_INFO_H_
 
 #include <string>
 
@@ -13,4 +13,4 @@ struct SystemInfo {
 
 } // namespace Common
 
-#endif /* ARCH_COMMON_SYSTEM_INFO_H_ */
+#endif /* KYTY_COMMON_SYSTEM_INFO_H_ */

@@ -688,7 +688,7 @@ public:
 	Context()  = default;
 	~Context() = default;
 
-	ARCH_CLASS_DEFAULT_COPY(Context);
+	KYTY_CLASS_DEFAULT_COPY(Context);
 	bool operator==(const Context&) const = default;
 
 	void Reset() { *this = Context(); }
@@ -1008,7 +1008,7 @@ public:
 	UserConfig()  = default;
 	~UserConfig() = default;
 
-	ARCH_CLASS_DEFAULT_COPY(UserConfig);
+	KYTY_CLASS_DEFAULT_COPY(UserConfig);
 	bool operator==(const UserConfig&) const = default;
 
 	void Reset() { *this = UserConfig(); }
@@ -1050,7 +1050,7 @@ public:
 	Shader()  = default;
 	~Shader() = default;
 
-	ARCH_CLASS_DEFAULT_COPY(Shader);
+	KYTY_CLASS_DEFAULT_COPY(Shader);
 	bool operator==(const Shader&) const = default;
 
 	void Reset() { *this = Shader(); }

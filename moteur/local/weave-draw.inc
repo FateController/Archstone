@@ -47,7 +47,7 @@ static bool TableRangeClean(Cache& buffer_cache, uint64_t address, uint64_t size
 	return !buffer_cache.IsRegionCpuModified(address, size);
 }
 
-// ARCH_WEAVE_KEEP_DIRTY bit 2 (F): a buffer reference judged by its own pages, none CPU-dirty, without
+// KYTY_WEAVE_KEEP_DIRTY bit 2 (F): a buffer reference judged by its own pages, none CPU-dirty, without
 // TableRangeClean's test of a write protection queued anywhere in its tracker regions. Sound for a buffer reference:
 // a region's queued protections come from buffer uploads only (MemoryTracker::ForEachUploadRange; images protect
 // through their own page watchers), and the upload worker applies each before the copy that reads its pages. So a
@@ -61,11 +61,11 @@ static bool TableRangeOwnClean(Cache& buffer_cache, uint64_t address, uint64_t s
 	return !buffer_cache.IsRegionCpuModified(address, size);
 }
 
-// ARCH_WEAVE_KEEP_DIRTY on a worker's thread: its bits as its parcel began (WeaveParcelBegin), and what it counted in
+// KYTY_WEAVE_KEEP_DIRTY on a worker's thread: its bits as its parcel began (WeaveParcelBegin), and what it counted in
 // the parcel (added at the parcel's end; a draw that becomes a hole gives its counts back, WeaveDraw).
 static thread_local uint32_t t_weave_keep = 0, t_weave_keep_taken = 0, t_weave_keep_pending = 0;
 
-// ARCH_WEAVE_LEAN_MAKE (live weave_lean_make; 5 with the weave): worker-only pieces of a make left out, by bit. Bit 1:
+// KYTY_WEAVE_LEAN_MAKE (live weave_lean_make; 5 with the weave): worker-only pieces of a make left out, by bit. Bit 1:
 // the parcel end's object and touch lists each deduplicated by a hash set before the sort, which then takes only
 // the entries left (the same lists, sorted and unique). Read once a parcel by its worker (WeaveParcelBegin); what
 // it counted is added at the parcel's end. Bit 4: the draw-state key from the observer's changes (WeaveTableDraw);
@@ -79,7 +79,7 @@ struct WeaveLeanCounts {
 };
 static thread_local uint32_t        t_weave_lean = 0;
 static thread_local WeaveLeanCounts t_weave_lean_counts;
-// ARCH_WEAVE_LEAN_MAKE bit 8 (the verify value 13): a draw whose key from the observer's changes differs from the full
+// KYTY_WEAVE_LEAN_MAKE bit 8 (the verify value 13): a draw whose key from the observer's changes differs from the full
 // key (weave_lean_key_mismatches; the full one kept). The first 16 printed.
 static void WeaveLeanKeyMismatch(WeaveLeanCounts& counts, uint64_t lean, uint64_t full) {
 	++counts.key_mismatches;
@@ -99,7 +99,7 @@ static bool TableRangeCleanFor(Cache& buffer_cache, uint64_t address, uint64_t s
 	return TableRangeClean(buffer_cache, address, size);
 }
 
-// The CPU epoch a re-proven held entry keeps: under P::worker with ARCH_WEAVE_KEEP_DIRTY, an epoch read as 0 (a
+// The CPU epoch a re-proven held entry keeps: under P::worker with KYTY_WEAVE_KEEP_DIRTY, an epoch read as 0 (a
 // protection queued in its regions, which bit 2 passed) is kept as Weave::UnprovenEpoch, so its uses are tested at the
 // turn by their pages; noted 0, the turn would pass them untested.
 template <typename P>
@@ -142,7 +142,7 @@ struct RenderExecutor::WeaveScratch {
 	std::array<SetNote, 1024>                         set_notes {};
 	std::array<std::pair<const void*, uint64_t>, 256> targets_notes {}, placed_notes {};
 	std::array<TransitNote, 1024>                     transit_notes {};
-	// ARCH_WEAVE_CONTRACT: the image ranges the open strand's draws used, each at its layout and access (whole: layers
+	// KYTY_WEAVE_CONTRACT: the image ranges the open strand's draws used, each at its layout and access (whole: layers
 	// and levels UINT32_MAX) and as a target or a set's image (`target`), and the draw states and (set, draw state)s
 	// they used; `contract_on` while it is a contract strand.
 	struct ContractKey {
@@ -276,7 +276,7 @@ struct RenderExecutor::WeaveScratch {
 	                   uint64_t images_epoch);
 	void TransitPlaced(const RenderExecutor& executor, const TableImageSet& set, const NativeXprDrawState& draw_state,
 	                   uint64_t images_epoch);
-	// ARCH_WEAVE_CONTRACT: a strand begun (its ranges afresh; a contract one at 1 or 2), and a contract strand's table
+	// KYTY_WEAVE_CONTRACT: a strand begun (its ranges afresh; a contract one at 1 or 2), and a contract strand's table
 	// draw, in place of the two above: its first use of a draw state, and of a (set, draw state), marked where it brings
 	// a range the strand hasn't used (Made::contract_state, contract_set). False: a range the strand used at another
 	// layout or access, at a later draw (the draw a hole). At the strand's first draw that leaves it today's (contract_on false).
@@ -286,7 +286,7 @@ struct RenderExecutor::WeaveScratch {
 	// A worker's reads of guest memory for its table evaluation (NativeXprReader's on the GPU thread). A page with no
 	// read watchers is copied directly, through a guarded copy: a page can lose its read access between the test and
 	// the copy, and that is a failed read, never the guest-memory handler's readback (which would wait for the GPU
-	// thread). A page a pending guest write guards (ARCH_WRITE_GUARD) comes from its backing view, as the GPU thread
+	// thread). A page a pending guest write guards (KYTY_WRITE_GUARD) comes from its backing view, as the GPU thread
 	// reads it. A watched page comes from the backing where the GPU thread's own proof holds for it (no GPU-dirty byte,
 	// no GPU-modified image: Memory::TryReadGpuCleanBackingToHost); otherwise the read fails (the GPU thread's reader
 	// may read back from the GPU, a worker may not). A range a listed copy writes is read from its source. Each range
@@ -567,7 +567,7 @@ bool RenderExecutor::WeaveScratch::ReadBacking(uint64_t address, void* out, uint
 	const auto piece  = [&](uint64_t at, uint64_t bytes, uint8_t* to) {
         NoteRange(result, at, bytes);
 #if !defined(_WIN32)
-        return Libs::LibKernel::Memory::TryReadBackingWorker(at, to, bytes); // (ARCH_WEAVE_WORKER_READS)
+        return Libs::LibKernel::Memory::TryReadBackingWorker(at, to, bytes); // (KYTY_WEAVE_WORKER_READS)
 #else
         return Libs::LibKernel::Memory::TryReadBackingToHost(at, to, bytes);
 #endif
@@ -629,7 +629,7 @@ bool RenderExecutor::WeaveScratch::Reader::ReadBytes(uint64_t address, uint64_t 
 		}
 		static auto& backing_reads = LiveSwitch::Find("spec_backing_reads", 1);
 		if (backing_reads.load(std::memory_order_relaxed) != 0 &&
-		    Libs::LibKernel::Memory::TryReadBackingWorker(address, out, bytes)) // (ARCH_WEAVE_WORKER_READS)
+		    Libs::LibKernel::Memory::TryReadBackingWorker(address, out, bytes)) // (KYTY_WEAVE_WORKER_READS)
 			return true;
 #endif
 		if (Common::GuardedCopy(out, reinterpret_cast<const void*>(address), bytes) == 0) return true;
@@ -809,7 +809,7 @@ RenderExecutor::TableResult RenderExecutor::WeaveTableDraw(CommandBuffer& view, 
 	// As NativeXprTry's: its table path on, a valid buffer and a draw form the table path takes; not a draw of vertices
 	// whose arguments the GPU reads (`indirect`, mode 4's form).
 	const bool indexed = direct == nullptr || direct->indexed;
-	if (arch_local_table_xpr_mode.load(std::memory_order_relaxed) == 0 || !m_table_xpr || !m_native_xpr ||
+	if (kyty_local_table_xpr_mode.load(std::memory_order_relaxed) == 0 || !m_table_xpr || !m_native_xpr ||
 	    view.IsInvalid() || (direct != nullptr && direct->indirect) ||
 	    (direct == nullptr ? commands.empty() : !commands.empty()) || commands.size() > 64 ||
 	    (indexed && (index_base == 0 || index_bytes == 0)))
@@ -828,7 +828,7 @@ RenderExecutor::TableResult RenderExecutor::WeaveTableDraw(CommandBuffer& view, 
 			DrawStateObserver::g_shadow.key_changes |= 1u | 4u;
 			scratch.state_key = NativeXprStateKey(view);
 		} else {
-			// ARCH_WEAVE_LEAN_MAKE bit 4: the observer's changes, as the GPU thread's key takes them. The walk shows it
+			// KYTY_WEAVE_LEAN_MAKE bit 4: the observer's changes, as the GPU thread's key takes them. The walk shows it
 			// every packet of the parcel (WeaveMake) and invalidates it where the registers were replaced (the
 			// parcel's begin, a cut, a hole), so the context and the configuration are hashed again only after a
 			// change of theirs. Bit 8 with it: the full key too, a difference counted, the full one kept.

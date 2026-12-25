@@ -1,5 +1,5 @@
-#ifndef CORE_LIBS_PRX_LIBSCEAGCDRIVER_ARCHSHIM_SRC_SYSTEMCONTENT_HPP
-#define CORE_LIBS_PRX_LIBSCEAGCDRIVER_ARCHSHIM_SRC_SYSTEMCONTENT_HPP
+#ifndef CORE_LIBS_PRX_LIBSCEAGCDRIVER_KYTYSHIM_SRC_SYSTEMCONTENT_HPP
+#define CORE_LIBS_PRX_LIBSCEAGCDRIVER_KYTYSHIM_SRC_SYSTEMCONTENT_HPP
 
 #include <cstdint>
 #include <optional>
@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace ArchShim::SystemContent {
+namespace KytyShim::SystemContent {
 
 struct Param {
     std::string name;

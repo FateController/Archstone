@@ -226,11 +226,11 @@ constexpr auto MakeCustomOpcodeDispatchTable() {
 	std::array<cp_op_parser_func_t, Pm4::R_NUM> g_cp_op_custom_func {};
 
 	g_cp_op_custom_func[Pm4::R_DISPATCH_RESET] = CpOpDispatchReset;
-	g_cp_op_custom_func[Pm4::R_WAIT_FLIP_DONE] = CpOpArchPcRenderingWait;   // [greffe2] paquet de notre libSceAgc
+	g_cp_op_custom_func[Pm4::R_WAIT_FLIP_DONE] = CpOpAnyPs5RenderingWait;   // [greffe2] paquet de notre libSceAgc
 	g_cp_op_custom_func[Pm4::R_PUSH_MARKER]    = CpOpPushMarker;
 	g_cp_op_custom_func[Pm4::R_POP_MARKER]     = CpOpPopMarker;
 	g_cp_op_custom_func[Pm4::R_ACQUIRE_MEM]    = CpOpAcquireMem;
-	g_cp_op_custom_func[Pm4::R_FLIP]           = CpOpArchPcFlip;   // [greffe2]
+	g_cp_op_custom_func[Pm4::R_FLIP]           = CpOpAnyPs5Flip;   // [greffe2]
 	g_cp_op_custom_func[Pm4::R_RELEASE_MEM]    = CpOpReleaseMem;
 	g_cp_op_custom_func[Pm4::R_CONTEXT_STATE]  = CpOpContextState;
 	g_cp_op_custom_func[Pm4::R_SUPER_RESOLUTION] = CpOpSuperResolution;

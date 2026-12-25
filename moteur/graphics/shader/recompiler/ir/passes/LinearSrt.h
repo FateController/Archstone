@@ -1,5 +1,5 @@
-#ifndef ARCH_LINEAR_SRT_H
-#define ARCH_LINEAR_SRT_H
+#ifndef KYTY_LINEAR_SRT_H
+#define KYTY_LINEAR_SRT_H
 
 #include "common/abi.h"
 #if defined(__x86_64__) || defined(_M_X64)
@@ -44,7 +44,7 @@ struct LinearSrtPlan {
 	uint32_t                                          active_count = 0;
 	// The generated register convention is explicit on every host, including
 	// Windows. C++ helpers bridge to the host ABI of reader callbacks.
-	using Function    = ARCH_SYSV_ABI bool (*)(const SrtRuntime*, uint64_t*);
+	using Function    = KYTY_SYSV_ABI bool (*)(const SrtRuntime*, uint64_t*);
 	Function function = nullptr;
     std::shared_ptr<const LinearSrtPlan> single_condition;
     std::array<uint32_t, 3> single_condition_variants{};
@@ -81,7 +81,7 @@ struct LinearSrtPlan {
 		}
 		return true;
 	}
-	static bool ARCH_SYSV_ABI Read(const SrtRuntime* runtime, const Node* node,
+	static bool KYTY_SYSV_ABI Read(const SrtRuntime* runtime, const Node* node,
 	                               const uint64_t* values, uint64_t* output) {
 		uint64_t address = 0;
 		if (!ReadAddress(node, values, address)) return false;
@@ -97,7 +97,7 @@ struct LinearSrtPlan {
 		*output = value;
 		return true;
 	}
-	static bool ARCH_SYSV_ABI ReadSpan(const SrtRuntime* runtime, uint64_t address, uint32_t* words,
+	static bool KYTY_SYSV_ABI ReadSpan(const SrtRuntime* runtime, uint64_t address, uint32_t* words,
 	                                   uint32_t count, bool clean) {
 		return runtime->try_read_memory_span(runtime->userdata, address, words, count, clean);
 	}
@@ -691,7 +691,7 @@ public:
 		}
 		return true;
 	}
-	static bool ARCH_SYSV_ABI ReadUser(const SrtRuntime* runtime, uint64_t index,
+	static bool KYTY_SYSV_ABI ReadUser(const SrtRuntime* runtime, uint64_t index,
 	                                   uint64_t* output) {
 		if (index >= runtime->user_data.size()) return false;
 		*output = runtime->user_data[index];

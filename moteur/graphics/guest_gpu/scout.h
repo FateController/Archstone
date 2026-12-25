@@ -1,7 +1,7 @@
 #ifndef EMULATOR_SRC_GRAPHICS_GUEST_GPU_SCOUT_H_
 #define EMULATOR_SRC_GRAPHICS_GUEST_GPU_SCOUT_H_
 
-// The scout (ARCH_SCOUT): a thread that walks queue 0's graphics submissions as they are queued, ahead of
+// The scout (KYTY_SCOUT): a thread that walks queue 0's graphics submissions as they are queued, ahead of
 // the render thread, keeps the shader registers a table draw's evaluation reads (the stages' programs and user data)
 // and evaluates the tables of each table draw whose pair it has a view of (the flat form TablePack made): the slots,
 // the T#/S# words, the pixel stage's LOD statistics words and the V#s with their resolved entries' indices, as
@@ -12,7 +12,7 @@
 // 0: off (no thread, nothing fed; the Steam Deck builds' default). 1 (the default): tickets used. 2: verifier: the
 // render thread evaluates as without the scout and compares every ticket with its own result.
 // The scout spins while it waits for the render thread only while the spin gate is open (spin-gate.h,
-// ARCH_SPIN_GATE): while it is shut the scout stands down, leaving its submissions unwalked, and sleeps between feeds.
+// KYTY_SPIN_GATE): while it is shut the scout stands down, leaving its submissions unwalked, and sleeps between feeds.
 // A run on a page with read watchers is read from the backing instead of being refused, and its range goes into the
 // ticket; at use the render thread proves each such range clean (TryReadGpuCleanBackingToHost, as its own read of the
 // page would take it) and equal to the ticket's words.
@@ -30,7 +30,7 @@
 #include <vector>
 
 extern "C" {
-extern volatile std::atomic_uint32_t arch_local_scout_mode;
+extern volatile std::atomic_uint32_t kyty_local_scout_mode;
 }
 
 namespace Libs::Graphics {
@@ -40,14 +40,14 @@ class GpuResourceManager;
 namespace Libs::Graphics::Scout {
 
 [[nodiscard]] inline uint32_t Mode() {
-	return arch_local_scout_mode.load(std::memory_order_relaxed);
+	return kyty_local_scout_mode.load(std::memory_order_relaxed);
 }
 // The thread runs (Start without a stop since).
 [[nodiscard]] bool Running() noexcept;
 // The write clock now (NoteHostWrite's), read before a reader of guest memory begins (RangesWrittenSince).
 [[nodiscard]] uint64_t WriteClock() noexcept;
 
-// GPU thread: after the performance switches (nothing without ARCH_SCOUT), and before the thread returns.
+// GPU thread: after the performance switches (nothing without KYTY_SCOUT), and before the thread returns.
 void Start(GpuResourceManager& resources);
 void Stop();
 
@@ -69,10 +69,10 @@ void BeginSubmission(uint64_t sequence);
 void NoteDraw(const uint32_t* packet);
 void SkipDraws(uint32_t count);
 // A command processor write to guest memory (WriteGuestMemory): a wait on one of these words is the stream's own.
-// `values`: the written bytes, when guest memory does not show them yet (a guarded write: ARCH_WRITE_GUARD); null: read
+// `values`: the written bytes, when guest memory does not show them yet (a guarded write: KYTY_WRITE_GUARD); null: read
 // at `address`.
 void NoteWrite(const void* address, uint32_t size, const void* values = nullptr);
-// ARCH_SCOUT=2, the verifier: a met WAIT_REG_MEM of queue 0 on `size` bytes at `address`. When the
+// KYTY_SCOUT=2, the verifier: a met WAIT_REG_MEM of queue 0 on `size` bytes at `address`. When the
 // scout's rule passes it (every word noted by NoteWrite), any word that holds another value than the command
 // processor's last is counted and reported: another writer (the game's CPU) changed a word the scout doesn't wait on.
 void CheckWait(const void* address, uint32_t size);

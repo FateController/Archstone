@@ -2,7 +2,7 @@
 // qu'on s'apprete a copier dans un trampoline, et pour nommer les instructions dans les logs.
 //
 // Aucune dependance Windows, aucun etat : ce fichier est aussi compile par l'auto-test hote
-// (ArchShim/tests/EvDecode.cpp), qui rejoue les prologues reels releves sur cette machine.
+// (KytyShim/tests/EvDecode.cpp), qui rejoue les prologues reels releves sur cette machine.
 //
 // REGLES (SA-EVFIX)
 //   * on lit kReadWindow (24) octets, et si une instruction est coupee par la fenetre on

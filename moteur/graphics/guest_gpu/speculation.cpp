@@ -33,24 +33,24 @@
 #include <vector>
 
 extern "C" {
-volatile std::atomic_uint32_t arch_local_speculate_mode {0};
-volatile std::atomic_uint32_t arch_local_speculate_threads {4};
+volatile std::atomic_uint32_t kyty_local_speculate_mode {0};
+volatile std::atomic_uint32_t kyty_local_speculate_threads {4};
 // Translations going on and results not finished (Translate to Finish). While there are any, a speculation's executor
 // may hold what it read of the owners' catalogs (pairs, draw states, image sets) and a result's commands their
 // pipelines: the catalog sweeps (NativeXprSweepStates, TableSweepPairs) and EvictIdlePipelines wait for none.
-volatile std::atomic_uint32_t arch_local_speculations_live {0};
+volatile std::atomic_uint32_t kyty_local_speculations_live {0};
 // EvictIdlePipelines is destroying pipeline handles: no translation begins until it is done.
-volatile std::atomic_uint32_t arch_local_pipelines_evicting {0};
+volatile std::atomic_uint32_t kyty_local_pipelines_evicting {0};
 }
 
 namespace Libs::Graphics {
 
-bool CommitGuardedWrite(void* dst, const void* src, uint32_t size); // (graphicsRun.cpp: ARCH_WRITE_GUARD_SPEC)
+bool CommitGuardedWrite(void* dst, const void* src, uint32_t size); // (graphicsRun.cpp: KYTY_WRITE_GUARD_SPEC)
 bool CommitGuardedCopyWrite(void* dst, const void* src, uint32_t size); // (graphicsRun.cpp: GuardedCopy)
 // (after_guard_batch)
 size_t CommitGuardedWriteRun(const uint64_t* addresses, const uint64_t* values, const uint32_t* sizes, size_t count);
 
-// ARCH_SPECULATE_FLUSH_EVERY (live speculate_flush_every N; 8 by default under ARCH_SPECULATE=4, else 0; 0 and 1:
+// KYTY_SPECULATE_FLUSH_EVERY (live speculate_flush_every N; 8 by default under KYTY_SPECULATE=4, else 0; 0 and 1:
 // every commit): a commit's held segment buffers go to the GPU at its end only every Nth commit; the rest wait for the
 // next flush (a label's, a guest submission's end, a readback's, a chunk wait's). The GPU thread flushes them before
 // it waits for a speculation's thread (which may wait for their tick), and when a commit blocks at a wait hole.
@@ -92,8 +92,8 @@ static bool IsHole(uint32_t header) {
 		// (A wait for a display buffer's flip: the commit waits there before the rendering after it. A super resolution
 		// dispatch runs its upscaler there.)
 		case Pm4::IT_NOP:
-			return ARCH_PM4_R(header) == Pm4::R_RELEASE_MEM || ARCH_PM4_R(header) == Pm4::R_WAIT_FLIP_DONE ||
-			       ARCH_PM4_R(header) == Pm4::R_FLIP || ARCH_PM4_R(header) == Pm4::R_SUPER_RESOLUTION;
+			return KYTY_PM4_R(header) == Pm4::R_RELEASE_MEM || KYTY_PM4_R(header) == Pm4::R_WAIT_FLIP_DONE ||
+			       KYTY_PM4_R(header) == Pm4::R_FLIP || KYTY_PM4_R(header) == Pm4::R_SUPER_RESOLUTION;
 		case Pm4::IT_GET_LOD_STATS: return true;
 		default: return false;
 	}
@@ -132,13 +132,13 @@ Speculation::Speculation(RenderContext& renderer, int interrupt_id, uint32_t bas
       m_state(std::make_unique<CommandProcessor>(renderer, interrupt_id)), m_interrupt_id(interrupt_id) {
 	m_state->SetStateOnly(true);
 	if (threads == 0)
-		threads = arch_local_speculate_mode.load(std::memory_order_relaxed) == 4
-		              ? arch_local_speculate_threads.load(std::memory_order_relaxed)
+		threads = kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4
+		              ? kyty_local_speculate_threads.load(std::memory_order_relaxed)
 		              : 1u;
 	// (Packet slots and executor roles: Spec::MaxPacketSlots, RenderExecutor::Roles less the GPU thread's.)
 	threads = std::clamp<uint32_t>(threads, 1u, static_cast<uint32_t>(Spec::MaxPacketSlots) - std::min<uint32_t>(base, Spec::MaxPacketSlots - 1));
 	for (uint32_t i = 0; i < threads; ++i) m_translators.push_back(std::make_unique<Translator>(renderer, base + i, interrupt_id));
-	// ARCH_SPEC_PASS_THREAD: the state pass's own translator, last (the caller left it a packet slot).
+	// KYTY_SPEC_PASS_THREAD: the state pass's own translator, last (the caller left it a packet slot).
 	if (pass_thread && base + threads < Spec::MaxPacketSlots) {
 		m_translators.push_back(std::make_unique<Translator>(renderer, base + threads, interrupt_id));
 		m_translators.back()->pass_only = true;
@@ -290,7 +290,7 @@ bool Speculation::StatePass(const Job& job, uint64_t which) {
 
 bool Speculation::ChunkInOrder() {
 	static auto& on = LiveSwitch::Find("spec_chunk_in_order", [] {
-		const char* value = std::getenv("ARCH_SPEC_CHUNK_IN_ORDER");
+		const char* value = std::getenv("KYTY_SPEC_CHUNK_IN_ORDER");
 		return value != nullptr ? std::atoll(value) : ModeToggle::Default("spec_chunk_in_order");
 	}());
 	return on.load(std::memory_order_relaxed) != 0;
@@ -343,19 +343,19 @@ void Speculation::Retire(std::unique_ptr<Spec::State> record) {
 	m_retired_records.emplace_back(++m_clock, std::move(record));
 }
 
-// The workers' CPUs: ARCH_SPECULATE_CPUS=<list> when set; otherwise the upper half of the performance cores
+// The workers' CPUs: KYTY_SPECULATE_CPUS=<list> when set; otherwise the upper half of the performance cores
 // (LocalPlatform::SpeculationCpuList: CPUs 8-15 on an 8 P-core + 16 E-core part), never an E-core, the GPU, record and
 // upload threads still free over the whole render list; where there is no such list (Linux), off the render threads'
-// CPUs (ARCH_RENDER_CPUS). On the E-cores a worker translates a chunk slower than the GPU thread can wait for it: in
+// CPUs (KYTY_RENDER_CPUS). On the E-cores a worker translates a chunk slower than the GPU thread can wait for it: in
 // the 8 Nov placement trial the arena gained 2.8 fps in-process with the workers on CPUs 8-15, Latria and 1-1 were
 // level, and the translation lost to cancels fell by a third to a half everywhere. Live: speculate_cpu_mask
-// (ARCH_SPECULATE_CPU_MASK), a CPU mask written in decimal (LiveSwitch reads every switch in base 10, the variable and
+// (KYTY_SPECULATE_CPU_MASK), a CPU mask written in decimal (LiveSwitch reads every switch in base 10, the variable and
 // `set` alike: CPUs 8-15 are 65280; "0xff00" reads as 0, this default), taken by each worker at its next wake. (It was
-// named speculate_cpus, so LiveSwitch read ARCH_SPECULATE_CPUS, the list, as a number: "8,10,12,14" became mask 8, CPU
+// named speculate_cpus, so LiveSwitch read KYTY_SPECULATE_CPUS, the list, as a number: "8,10,12,14" became mask 8, CPU
 // 3, and every worker was pinned there.) More workers than the list's CPUs share them (SMT).
 static const std::pair<std::string, const char*>& SpeculationCpus() {
 	static const auto cpus = []() -> std::pair<std::string, const char*> {
-		if (const char* list = std::getenv("ARCH_SPECULATE_CPUS"); list != nullptr && *list != 0) return {list, "ARCH_SPECULATE_CPUS"};
+		if (const char* list = std::getenv("KYTY_SPECULATE_CPUS"); list != nullptr && *list != 0) return {list, "KYTY_SPECULATE_CPUS"};
 		return {LocalPlatform::SpeculationCpuList(), "the upper half of the performance cores"};
 	}();
 	return cpus;
@@ -371,33 +371,33 @@ static void PinSpeculationWorker(int64_t mask) {
 		LocalPlatform::PinThreadToCpuList(cpus.first.c_str());
 	} else {
 		// (Off the GPU thread's CPUs: it commits what they translate, and waits for it.)
-		LocalPlatform::AvoidCpuList(std::getenv("ARCH_RENDER_CPUS"));
+		LocalPlatform::AvoidCpuList(std::getenv("KYTY_RENDER_CPUS"));
 	}
 }
 
-// ARCH_SPEC_PASS_CPUS: the state pass thread's CPUs. Unset: one CPU of the lowest efficiency class the process may run
+// KYTY_SPEC_PASS_CPUS: the state pass thread's CPUs. Unset: one CPU of the lowest efficiency class the process may run
 // on, outside the workers' CPUs where there is one (LocalPlatform::EfficiencyCpu: an E-core, 16 on an 8 P-core + 16
 // E-core part). On Linux, where efficiency classes are not read: a CPU on a physical core with none of the render
-// threads' (ARCH_RENDER_CPUS) or the workers' CPUs (LocalPlatform::SpareCpu; 8, core 0, with ARCH_RENDER_CPUS=1-7 on an
+// threads' (KYTY_RENDER_CPUS) or the workers' CPUs (LocalPlatform::SpareCpu; 8, core 0, with KYTY_RENDER_CPUS=1-7 on an
 // 8-core part numbered 0-7, 8-15 siblings), else a sibling of one; with none left the thread is not pinned. Where every
 // core is alike on Windows it is not pinned.
 static const std::string& PassCpus() {
 	static const std::string cpus = [] {
-		const char* list = std::getenv("ARCH_SPEC_PASS_CPUS");
+		const char* list = std::getenv("KYTY_SPEC_PASS_CPUS");
 		if (list != nullptr && *list != 0) return std::string(list);
 		const std::string& workers = SpeculationCpus().first;
 		if (std::string efficiency = LocalPlatform::EfficiencyCpu(workers.c_str()); !efficiency.empty()) return efficiency;
 		std::string avoid  = workers;
-		const char* render = std::getenv("ARCH_RENDER_CPUS");
+		const char* render = std::getenv("KYTY_RENDER_CPUS");
 		if (render != nullptr && *render != 0) avoid += (avoid.empty() ? "" : ",") + std::string(render);
 		return LocalPlatform::SpareCpu(avoid.c_str());
 	}();
 	return cpus;
 }
 
-// ARCH_SPEC_GPU_AFFINITY (live spec_gpu_affinity; on under ARCH_SPECULATE=4, nothing done in mode 0): the GPU thread kept
+// KYTY_SPEC_GPU_AFFINITY (live spec_gpu_affinity; on under KYTY_SPECULATE=4, nothing done in mode 0): the GPU thread kept
 // off the physical cores the speculation workers run on, still free over the rest of its own: its mask as set today
-// (ARCH_RENDER_CPUS, or the process's) less every logical CPU of a core that holds a CPU of the workers' set (the live
+// (KYTY_RENDER_CPUS, or the process's) less every logical CPU of a core that holds a CPU of the workers' set (the live
 // speculate_cpu_mask, else SpeculationCpus; SMT siblings with it: LocalPlatform::CoresOf). On an 8 P-core + 16 E-core
 // part (GPU thread on CPUs 2-15, workers 8-15) about half the boots ran with the GPU thread's and the workers' work
 // 20-45 % slower; with the GPU thread on 2-7, 3 of 3 were fast. Not done (said at each change) where the workers have no
@@ -419,7 +419,7 @@ void Speculation::GpuThreadAffinityAtFlip() {
 		            done ? "restored" : "NOT restored", why);
 		if (done) original = 0;
 	};
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) != 4) {
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 4) {
 		// (Out of mode 4: the mask back, and applied again on the return to 4.)
 		if (original != 0) {
 			restore("mode not 4");
@@ -471,7 +471,7 @@ void Speculation::GpuThreadAffinityAtFlip() {
 }
 
 void Speculation::AheadRun(Translator& translator) {
-	LocalPlatform::SetThreadName(translator.pass_only ? "Arch.SpecPass" : "Arch.Speculation");
+	LocalPlatform::SetThreadName(translator.pass_only ? "Kyty.SpecPass" : "Kyty.Speculation");
 	// (Worker packets, live spec_worker_packets: its segments recorded as packets, spliced at commit. Armed only
 	// inside a segment recorded so: otherwise its calls go to the driver as before.)
 	const LocalVulkanRecording::PassiveProducerScope passive_producer;
@@ -481,7 +481,7 @@ void Speculation::AheadRun(Translator& translator) {
 		// (Normal priority; never re-pinned live. The CPUs said are those the pin took, or none.)
 		const auto& cpus   = PassCpus();
 		const bool  pinned = !cpus.empty() && LocalPlatform::TryPinThreadToCpuList(cpus.c_str());
-		std::printf("Speculation: the state pass on its own thread, %s%s (ARCH_SPEC_PASS_THREAD; the workers take only "
+		std::printf("Speculation: the state pass on its own thread, %s%s (KYTY_SPEC_PASS_THREAD; the workers take only "
 		            "chunks)\n",
 		            pinned ? "CPUs " : "not pinned", pinned ? LocalPlatform::CpuListResolved(cpus.c_str()).c_str() : "");
 	} else {
@@ -489,7 +489,7 @@ void Speculation::AheadRun(Translator& translator) {
 	}
 	if (translator.index == 0) {
 		const auto& cpus   = SpeculationCpus();
-		const char* render = std::getenv("ARCH_RENDER_CPUS");
+		const char* render = std::getenv("KYTY_RENDER_CPUS");
 		std::printf("Speculation: %u workers on CPUs %s (%s); render threads on CPUs %s\n",
 		            static_cast<unsigned>(m_translators.size() - (m_pass_thread ? 1u : 0u)),
 		            cpus.first.empty() ? "off the render threads' CPUs" : LocalPlatform::CpuListResolved(cpus.first.c_str()).c_str(),
@@ -508,7 +508,7 @@ void Speculation::AheadRun(Translator& translator) {
 		m_ahead_wake.wait(lock, [&] {
 			if (m_quit) return true;
 			ResyncStatePass();
-			// (ARCH_SPEC_PASS_THREAD: only its thread takes the pass, and it takes nothing else.)
+			// (KYTY_SPEC_PASS_THREAD: only its thread takes the pass, and it takes nothing else.)
 			const bool takes_pass = translator.pass_only || !m_pass_thread;
 			pass                  = takes_pass && !m_state_busy && !m_broken ? EntryOf(m_state_serial + 1) : nullptr;
 			work                  = nullptr;
@@ -609,13 +609,13 @@ void Speculation::AheadRun(Translator& translator) {
 	}
 }
 
-// (Mode 4, the GPU thread kept off the workers' cores: ARCH_SPEC_GPU_AFFINITY in effect, GpuThreadAffinityAtFlip.)
+// (Mode 4, the GPU thread kept off the workers' cores: KYTY_SPEC_GPU_AFFINITY in effect, GpuThreadAffinityAtFlip.)
 // CommitReady's spin before its cancel wait. Its bounds are pause counts, not times: before the worker has seen the
 // flag (its packet in flight: a short one ends within them, a long one goes to the sleep), and in its tail (bounded work
 // of its own: a backstop only). A pause costs ~10-140+ cycles by CPU (~140 on a recent Intel P-core): 1024 pauses are
 // ~3-40 us, 8192 ~25-350 us. Only with the GPU thread apart: its spin burns its own core, none a worker runs on.
 static bool CancelSpinOn() {
-	return arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 && g_gpu_apart.load(std::memory_order_relaxed);
+	return kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 && g_gpu_apart.load(std::memory_order_relaxed);
 }
 static constexpr uint32_t CancelSpinUnseen = 1024, CancelSpinTail = 8192;
 
@@ -636,7 +636,7 @@ Speculation::Outcome Speculation::CommitReady(CommandProcessor& cp, const Job& j
 		// The normal way: the speculation's threads do not begin it, nor, its end unknown, any chunk of it after it.
 		const auto take = [&] {
 			chunk_end();
-			// (ARCH_SPEC_CHUNK_IN_ORDER: a chunk the pass has not cut is translated here up to where the pass will end it;
+			// (KYTY_SPEC_CHUNK_IN_ORDER: a chunk the pass has not cut is translated here up to where the pass will end it;
 			// the chunks after it stay the speculation's threads'.)
 			const auto taken = end || ChunkInOrder() ? chunk : UINT32_MAX;
 			if (job.serial > m_taken || (job.serial == m_taken && taken > m_taken_chunk)) {
@@ -687,7 +687,7 @@ Speculation::Outcome Speculation::CommitReady(CommandProcessor& cp, const Job& j
 				// concurrently, so any interleaving at packet boundaries that keeps these is a legal schedule, as the
 				// Blocked requeue already makes. A yielded-to queue's write over what a later graphics chunk read is caught
 				// by that chunk's commit checks (the effects log): a stop, never a wrong frame.
-				if (m_interrupt_id == 0 && arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 &&
+				if (m_interrupt_id == 0 && kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 &&
 				    !(m_ready_checked_serial == job.serial && m_ready_checked_chunk == chunk)) {
 					m_ready_checked_serial = job.serial, m_ready_checked_chunk = chunk;
 					lock.unlock();
@@ -699,7 +699,7 @@ Speculation::Outcome Speculation::CommitReady(CommandProcessor& cp, const Job& j
 						return Outcome::Yield;
 					}
 				}
-				// ARCH_SPECULATE_CANCEL_US (live speculate_cancel_us, 0: never): a translation begun less than that long ago
+				// KYTY_SPECULATE_CANCEL_US (live speculate_cancel_us, 0: never): a translation begun less than that long ago
 				// has more left than this thread takes for the whole chunk (a speculation's thread is several times slower
 				// per draw): it stops at its next packet, what it did is committed, the rest is translated here.
 				static auto& cancel_us = LiveSwitch::Find("speculate_cancel_us", 1000000); // (default 1 s: always)
@@ -711,7 +711,7 @@ Speculation::Outcome Speculation::CommitReady(CommandProcessor& cp, const Job& j
 							++m_cancelled, spin_translator = translator.get();
 				++m_waits_for_ahead;
 				const auto waited = NowNs();
-				// (ARCH_SPECULATE_FLUSH_EVERY: the commits held go before waiting on a speculation's thread.)
+				// (KYTY_SPECULATE_FLUSH_EVERY: the commits held go before waiting on a speculation's thread.)
 				if (FlushEvery() > 1) {
 					lock.unlock();
 					m_renderer.GetCommandScheduler().FlushRecorded();
@@ -720,7 +720,7 @@ Speculation::Outcome Speculation::CommitReady(CommandProcessor& cp, const Job& j
 				// (CancelSpinOn: the cancelled worker's stop waited for by a spin on the pushes' generation before the
 				// sleep: while it has not seen the flag, CancelSpinUnseen pauses (its packet's poll not reached: a long
 				// packet sleeps as before); once it has (its tail: the refusal, the segment's close, the end state, the
-				// push), up to CancelSpinTail. Guest commands queued for this thread (ARCH_SERVE_IN_WAITS 4) end it too:
+				// push), up to CancelSpinTail. Guest commands queued for this thread (KYTY_SERVE_IN_WAITS 4) end it too:
 				// the wait below serves them. Exact: it changes only how this thread waits; the lock is taken again and
 				// translating() decides, as the wait below does. A push of another worker ends the spin as well, and the
 				// predicate then sends it to the wait. The worker is taken whatever the switch: never spun on stale.)
@@ -737,7 +737,7 @@ Speculation::Outcome Speculation::CommitReady(CommandProcessor& cp, const Job& j
 					}
 					lock.lock();
 				}
-				// (ARCH_SERVE_IN_WAITS 4: the guest commands queued for this thread run while it waits.)
+				// (KYTY_SERVE_IN_WAITS 4: the guest commands queued for this thread run while it waits.)
 				if ((GuestGpu::ServeInWaits() & 4u) != 0) {
 					while (translating()) {
 						if (GuestGpu::CommandsPending()) {
@@ -846,13 +846,13 @@ std::unique_ptr<Speculation::Result> Speculation::Translate(Translator& translat
 	auto&                                      scheduler = m_renderer.GetCommandScheduler();
 	std::unique_ptr<Result>                    result;
 	std::vector<std::pair<uint64_t, uint64_t>> resolved;
-	// ARCH_SPEC_RESULT_POOL_CAP (live spec_result_pool_cap; 0, the default: off): a translator keeps at most that many
+	// KYTY_SPEC_RESULT_POOL_CAP (live spec_result_pool_cap; 0, the default: off): a translator keeps at most that many
 	// finished results for reuse. Without it `free` only grows: a translation finds none to reuse while a translation
 	// going on began before they were retired (a long one, a burst: a level load), makes one, and keeps it (two
 	// processor copies and its hole states, ~55 KB each). The rest is freed a few at a time as translations begin, on
 	// the thread that translates with them (that made them, their recorder's pool its own), only one no translation
 	// going on reaches (retired before the horizon, as reuse) whose command buffers the GPU is done with.
-	// ARCH_SPEC_HOLE_STATES_CAP (live spec_hole_states_cap; 0, the default: off): a result reused keeps at most that many
+	// KYTY_SPEC_HOLE_STATES_CAP (live spec_hole_states_cap; 0, the default: off): a result reused keeps at most that many
 	// hole states (more than its holes: kept for reuse; a translation with more makes them again).
 	static auto&            pool_cap        = LiveSwitch::Find("spec_result_pool_cap", 0);
 	static auto&            hole_states_cap = LiveSwitch::Find("spec_hole_states_cap", 0);
@@ -912,7 +912,7 @@ std::unique_ptr<Speculation::Result> Speculation::Translate(Translator& translat
 	// (A speculation's thread records and ends its buffers; the GPU thread's go through its recording stream.)
 	r.recorder->own_thread   = !GuestGpu::IsGpuThread();
 	r.recorder->pending_tick = m_pending.fetch_add(1, std::memory_order_relaxed) + 1;
-	// ARCH_SPEC_WORKER_PACKETS (live spec_worker_packets; on under ARCH_SPECULATE=4): a speculation thread records its
+	// KYTY_SPEC_WORKER_PACKETS (live spec_worker_packets; on under KYTY_SPECULATE=4): a speculation thread records its
 	// segments as packets against a placeholder, spliced into the GPU thread's recording stream at commit (no command
 	// buffers of its own, no submissions of them). The GPU thread's own translations record as before.
 	static auto& worker_packets = LiveSwitch::Find("spec_worker_packets", ModeToggle::Default("spec_worker_packets"));
@@ -926,7 +926,7 @@ std::unique_ptr<Speculation::Result> Speculation::Translate(Translator& translat
 	r.blind  = false;
 	r.state.Clear();
 	// (Relocatable buffer references: the mode once a translation, so a live change cannot split a segment's notes.)
-	r.state.reloc_on      = arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	r.state.reloc_on      = kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 	r.state.table_upload  = translator.table_upload.get();
 	r.state.shader_upload = translator.shader_upload.get();
 	r.state.cancel        = &translator.cancel;
@@ -935,7 +935,7 @@ std::unique_ptr<Speculation::Result> Speculation::Translate(Translator& translat
 		// (Linked under the lock: one committed or dropped since it was chosen is not; Finish unlinks the others.)
 		std::lock_guard lock(m_mutex);
 		r.retired = 0;
-		arch_local_speculations_live.fetch_add(1, std::memory_order_seq_cst); // (Finish takes it back)
+		kyty_local_speculations_live.fetch_add(1, std::memory_order_seq_cst); // (Finish takes it back)
 		if (previous != nullptr && previous->retired == 0)
 			r.state.previous = &previous->state;
 		else if (record != nullptr && std::ranges::any_of(m_jobs, [&](const Entry& entry) {
@@ -977,13 +977,13 @@ std::unique_ptr<Speculation::Result> Speculation::Translate(Translator& translat
 	auto* const effects_async = std::exchange(Spec::t_effects_async, nullptr);
 	// (Counted above: EvictIdlePipelines either saw it and evicts none, or set its flag first and this waits for it
 	// before any pipeline is bound.)
-	while (arch_local_pipelines_evicting.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
+	while (kyty_local_pipelines_evicting.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
 	RenderContext::SetThreadExecutors(&translator.executors);
 	// (What it kept of the catalogs from its last translation, dropped when a sweep or reset happened since.)
 	translator.draw->ForgetStaleCatalog();
 	translator.compute->ForgetStaleCatalog();
 	// (This thread's draw state shadow and state key as nothing known: a state pass on the same thread (no pass thread,
-	// ARCH_SPEC_PASS_THREAD=0 or no slot for it; the async queue always) writes this chunk's own register values into
+	// KYTY_SPEC_PASS_THREAD=0 or no slot for it; the async queue always) writes this chunk's own register values into
 	// the shadow, and a write of the same value in the translation would then look unchanged: its next draw taken as
 	// clean, with the previous draw's key.)
 	DrawStateObserver::Invalidate();
@@ -1106,7 +1106,7 @@ Speculation::Outcome Speculation::Continue(std::unique_ptr<Result> result, Comma
 	const auto start    = NowNs();
 	const auto progress = r.failed ? Progress::Stopped : CommitSegments(r, cp);
 	// (Its segments' buffers held for one submission go now: a speculation thread may wait for their tick.
-	// ARCH_SPECULATE_FLUSH_EVERY: every Nth commit, and one that blocks at a wait hole.)
+	// KYTY_SPECULATE_FLUSH_EVERY: every Nth commit, and one that blocks at a wait hole.)
 	if (FlushEvery() <= 1 || progress == Progress::Blocked || ++m_held_commits >= FlushEvery()) {
 		m_held_commits = 0;
 		m_renderer.GetCommandScheduler().FlushRecorded();
@@ -1177,7 +1177,7 @@ Speculation::Outcome Speculation::Continue(std::unique_ptr<Result> result, Comma
 	r.resume_at.reset();
 	++(outcome == Outcome::Whole || outcome == Outcome::Chunk ? m_whole : outcome == Outcome::Partly ? m_partly : m_none);
 	Finish(std::move(result), committed);
-	uint64_t trim_from = 0; // (ARCH_SPEC_STAMP_TRIM: the bound, taken under the lock; the leaves freed after it)
+	uint64_t trim_from = 0; // (KYTY_SPEC_STAMP_TRIM: the bound, taken under the lock; the leaves freed after it)
 	bool     trim      = false;
 	{
 		// What no result began before: of those translated ahead (in the order they were done, not begun) and those
@@ -1189,7 +1189,7 @@ Speculation::Outcome Speculation::Continue(std::unique_ptr<Result> result, Comma
 			if (translator->translating != 0 && translator->current != nullptr)
 				oldest = std::min(oldest, translator->current->effects_from);
 		m_log.DropBefore(oldest);
-		// ARCH_SPEC_STAMP_TRIM (live spec_stamp_trim; 0, the default: off): every 1024 commits, the stamps' leaves
+		// KYTY_SPEC_STAMP_TRIM (live spec_stamp_trim; 0, the default: off): every 1024 commits, the stamps' leaves
 		// (128 KiB and 8.5 KiB, one a 4 MiB granule written, kept for good without it) of granules nothing was written
 		// over since what no result began before (nor the one waiting at a wait hole) freed: every question is asked
 		// from a result's beginning or later. (This thread made them: the thread that commits alone stamps.) The bound is
@@ -1210,10 +1210,10 @@ Speculation::Outcome Speculation::Continue(std::unique_ptr<Result> result, Comma
 	return outcome;
 }
 
-// spec_pool_layers (live; on under ARCH_SPECULATE=4, off otherwise: mode-toggle.h; acts under mode 4 only).
+// spec_pool_layers (live; on under KYTY_SPECULATE=4, off otherwise: mode-toggle.h; acts under mode 4 only).
 [[nodiscard]] static bool PoolLayersOn() {
 	static auto& on = LiveSwitch::Find("spec_pool_layers", ModeToggle::Default("spec_pool_layers"));
-	return arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 && on.load(std::memory_order_relaxed) != 0;
+	return kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 && on.load(std::memory_order_relaxed) != 0;
 }
 // spec_pool_layers: a depth-array use's layer span, [first, last), when every access of the segment to it named a range
 // (ImageUse::layer_other clear), the span is a part of the layers, the image is the object the segment used (serial) and
@@ -1346,15 +1346,15 @@ const char* Speculation::Changed(const Result& result, size_t index, bool skip_r
 			const auto& range = state.buffer_ranges[i];
 			if (!skip_registered && buffers.RegisteredSince(range.begin, range.end - range.begin, epochs.buffers)) {
 				// The 4 MiB region changed over the range itself, or only beside it (live spec_exact_reg_stop; -1, the default,
-				// and 1: on under ARCH_SPECULATE=4; 0 off: only a change over the range stops). Only mode 4 keeps the granule
+				// and 1: on under KYTY_SPECULATE=4; 0 off: only a change over the range stops). Only mode 4 keeps the granule
 				// epochs RegisteredSinceExact reads, so outside it the switch is ignored whatever its value (a forced 1 there
 				// would let a registration over the read range pass): every region change stops, as without the switch.
 				static auto&       exact_stop = LiveSwitch::Find("spec_exact_reg_stop", -1);
 				static std::atomic exact_said {false};
 				const auto         exact_v    = exact_stop.load(std::memory_order_relaxed);
-				const bool         mode4      = arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+				const bool         mode4      = kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 				if (exact_v > 0 && !mode4 && !exact_said.exchange(true, std::memory_order_relaxed))
-					std::printf("Speculation: spec_exact_reg_stop=1 ignored outside ARCH_SPECULATE=4"
+					std::printf("Speculation: spec_exact_reg_stop=1 ignored outside KYTY_SPECULATE=4"
 					            " (no granule epochs there)\n");
 				const bool exact_on = exact_v != 0 && mode4;
 				if (!exact_on || buffers.RegisteredSinceExact(range.begin, range.end - range.begin, epochs.buffers))
@@ -1403,11 +1403,11 @@ const char* Speculation::Changed(const Result& result, size_t index, bool skip_r
 			return "commit: an image it uses was unregistered";
 		}
 	if (textures.ResolutionEpoch() == epochs.images) return nullptr;
-	// (Live spec_exact_image_stop: the registration log's exact ranges; -1, the default: on under ARCH_SPECULATE=4; 1 on,
+	// (Live spec_exact_image_stop: the registration log's exact ranges; -1, the default: on under KYTY_SPECULATE=4; 1 on,
 	// 0 off.)
 	static auto& exact_image = LiveSwitch::Find("spec_exact_image_stop", -1);
 	const auto   exact_v     = exact_image.load(std::memory_order_relaxed);
-	const bool   exact_on    = exact_v > 0 || (exact_v < 0 && arch_local_speculate_mode.load(std::memory_order_relaxed) == 4);
+	const bool   exact_on    = exact_v > 0 || (exact_v < 0 && kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4);
 	// Changed's stamps (mode 4): StillResolvedExact answered from the image's overlap epoch, when every
 	// registration since the epoch was stamped and the log reaches back to it (TextureCache::OverlapStampsCover): the same
 	// answer, image by image (StillResolvedStamped). Without exact_on (StillResolved's page stamps) the per-item test stays.
@@ -1537,14 +1537,14 @@ bool Speculation::ReadValuesHold(const Result& result, size_t index, const Spec:
 	return true;
 }
 
-// ARCH_SPEC_COMMIT_VERIFY: whether this one is the Nth (the thread that commits).
+// KYTY_SPEC_COMMIT_VERIFY: whether this one is the Nth (the thread that commits).
 static bool CommitVerifyDue() {
 	static uint64_t count = 0;
 	const auto      every = Spec::CommitVerifyEvery();
 	return every > 0 && ++count % static_cast<uint64_t>(every) == 0;
 }
 
-// Relocatable buffer references (ARCH_SPECULATE=4): see speculation.h. A range "moved" as Changed() finds it (the
+// Relocatable buffer references (KYTY_SPECULATE=4): see speculation.h. A range "moved" as Changed() finds it (the
 // region's registrations since the speculation began, and with spec_exact_reg_stop its granules'); covered when the
 // relocatable references' ranges of the segment cover it whole; each such reference resolves when one live registered
 // game buffer covers its range.
@@ -1724,7 +1724,7 @@ struct ChangedRules {
 	static auto& exact_reg   = LiveSwitch::Find("spec_exact_reg_stop", -1);
 	static auto& exact_image = LiveSwitch::Find("spec_exact_image_stop", -1);
 	return {exact_reg.load(std::memory_order_relaxed), exact_image.load(std::memory_order_relaxed),
-	        arch_local_speculate_mode.load(std::memory_order_relaxed)};
+	        kyty_local_speculate_mode.load(std::memory_order_relaxed)};
 }
 
 Speculation::Progress Speculation::CommitSegments(Result& result, CommandProcessor& cp) {
@@ -1757,7 +1757,7 @@ Speculation::Progress Speculation::CommitSegments(Result& result, CommandProcess
 	while (result.next < segments) {
 		const auto index = result.next;
 		m_effects.Take(m_log);
-		// The checks after Changed(): the stop's reason, or null when they all hold. (Under ARCH_SPECULATE=4 a stop here
+		// The checks after Changed(): the stop's reason, or null when they all hold. (Under KYTY_SPECULATE=4 a stop here
 		// runs the segment as a hole, as Changed()'s do: nothing of its preparation ran, so the run is the in-order
 		// path's from the true state.)
 		const auto post_checks = [&]() -> const char* {
@@ -1765,7 +1765,7 @@ Speculation::Progress Speculation::CommitSegments(Result& result, CommandProcess
 			// copy over its memory, or an earlier segment's, replayed in its Before). The normal path's binding uploads such an
 			// image from those bytes before the work; this work was recorded without the upload and would read it as it was
 			// (the game's probe input, 0x27ce00000 at the tester's spot, written per face by a refused dispatch: the dark).
-			// Under ARCH_SPECULATE=4 such an image is refreshed in the segment's Before instead, as the normal path's binding
+			// Under KYTY_SPECULATE=4 such an image is refreshed in the segment's Before instead, as the normal path's binding
 			// refreshes it (TextureCache::RefreshAtCommit -> RefreshImage: the buffer-written bytes uploaded, or the fill's
 			// clear), after the texel syncs, invalidations and pending targets, before the restore loop. Exact:
 			// - the work read the image's identity (the VkImage its descriptors name; RefreshImage keeps it) and its contents
@@ -1788,7 +1788,7 @@ Speculation::Progress Speculation::CommitSegments(Result& result, CommandProcess
 			bool image_refresh = false;
 			for (const auto& use: state.closed[index].images)
 				if (!use.found_buffer_modified && use.image->IsBufferModified()) {
-					if (arch_local_speculate_mode.load(std::memory_order_relaxed) != 4)
+					if (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 4)
 						return "commit: GPU work wrote an image it uses";
 					const auto  from_c = index == 0 ? Spec::Counts {} : state.closed[index - 1].end;
 					const auto& to_c   = state.closed[index].end;
@@ -1872,8 +1872,8 @@ Speculation::Progress Speculation::CommitSegments(Result& result, CommandProcess
 				// (Stamped: a page written since is a candidate, the log's entries since over the read decide.)
 				const bool any_since = m_log.End() > result.effects_from;
 				if (effects.stamped) {
-					// (ARCH_SPEC_WALK_FROM_STAMP: the walk tries the entry the read's latest stamp names first;
-					// ARCH_SPEC_COMMIT_VERIFY: every Nth such walk, the walk from the speculation's start as well.)
+					// (KYTY_SPEC_WALK_FROM_STAMP: the walk tries the entry the read's latest stamp names first;
+					// KYTY_SPEC_COMMIT_VERIFY: every Nth such walk, the walk from the speculation's start as well.)
 					if (any_since) {
 						const bool from_stamp = Spec::WalkFromStampOn();
 						for (size_t i = from.clean_reads; i < to.clean_reads; ++i) {
@@ -1897,7 +1897,7 @@ Speculation::Progress Speculation::CommitSegments(Result& result, CommandProcess
 								return WroteWhatItRead(write);
 						}
 					}
-					// (ARCH_SPEC_LATE_READS: a late read, by the processor's writes logged after it was read, and GPU work's since
+					// (KYTY_SPEC_LATE_READS: a late read, by the processor's writes logged after it was read, and GPU work's since
 					// the speculation began: a GPU write is logged as its work is recorded, before it reaches memory, and its
 					// page's read protection may be deferred, PageManager::DeferReadProtection.)
 					if (any_since)
@@ -1975,7 +1975,7 @@ Speculation::Progress Speculation::CommitSegments(Result& result, CommandProcess
 				for (size_t i = from.cpu_copies; i < to.cpu_copies && !copies_written; ++i)
 					copies_written = copy_written(state.cpu_copies[i].begin, state.cpu_copies[i].end - state.cpu_copies[i].begin);
 				if (copies_written) {
-					// Under ARCH_SPECULATE=4 each such copy is made in After as the in-order path makes it now
+					// Under KYTY_SPECULATE=4 each such copy is made in After as the in-order path makes it now
 					// (BufferCache::CopyBuffer on the GPU thread, in the journal's place: WriteLabels), instead of the stop.
 					// Exact:
 					// - the translation read none of the copy's bytes: it decided the CPU path from the tracker. At the commit,
@@ -1993,7 +1993,7 @@ Speculation::Progress Speculation::CommitSegments(Result& result, CommandProcess
 					//   written: the tracker's GPU-modified range, the copy feedback invalidated, Spec::NoteGpuWrite into the
 					//   effects log) makes a later CPU-side read of the destination stop on "GPU work wrote what it read";
 					//   the destination's guest memory stays as in order (stale until the copy feedback).
-					if (arch_local_speculate_mode.load(std::memory_order_relaxed) != 4)
+					if (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 4)
 						return "commit: GPU work wrote what it copies";
 					const auto own = [&](uint64_t begin, uint64_t end) {
 						const auto over = [&](const std::vector<Spec::Range>& list, size_t a, size_t b) {
@@ -2038,7 +2038,7 @@ Speculation::Progress Speculation::CommitSegments(Result& result, CommandProcess
 				}
 				for (size_t i = from.chain_reads; i < to.chain_reads; ++i) {
 					const auto& read = state.chain_reads[i];
-					// (ARCH_WRITE_GUARD_SPEC: a page a pending guest write guards, through the backing view: wg2's census had this
+					// (KYTY_WRITE_GUARD_SPEC: a page a pending guest write guards, through the backing view: wg2's census had this
 					// read fault ~1 a frame.)
 					const void* word = reinterpret_cast<const void*>(read.address);
 					if (WriteGuard::g_count.load(std::memory_order_relaxed) != 0)
@@ -2047,7 +2047,7 @@ Speculation::Progress Speculation::CommitSegments(Result& result, CommandProcess
 						return "commit: a command buffer before wrote otherwise";
 				}
 				// The words it read from its own speculation's journal that an earlier segment's write gave, as the chain
-				// reads (ARCH_SPECULATE=4: JournalReadsMoved).
+				// reads (KYTY_SPECULATE=4: JournalReadsMoved).
 				if (state.journal_reads_on && to.journal_reads > from.journal_reads)
 					if (const char* moved = JournalReadsMoved(result, index))
 						return moved;
@@ -2057,7 +2057,7 @@ Speculation::Progress Speculation::CommitSegments(Result& result, CommandProcess
 			// over them execute (the replay, After), and leaves them clean: in order a write before the bind is uploaded
 			// after it, and one after the bind marks the image again. So a set its Before would complete whose pending
 			// slots' memory the segment writes (the whole segment: SegmentWritesRange) stops it here, before anything of
-			// its Before ran: run as a hole under ARCH_SPECULATE=4, as the other stops here. (Under the render lock, as
+			// its Before ran: run as a hole under KYTY_SPECULATE=4, as the other stops here. (Under the render lock, as
 			// Before reads the sets and images.)
 			if (std::ranges::any_of(state.proposed_sets, [&](const auto& proposed) {
 				    return proposed.segment == index && proposed.complete && proposed.pending_written;
@@ -2095,7 +2095,7 @@ Speculation::Progress Speculation::CommitSegments(Result& result, CommandProcess
 		const bool  post = why == nullptr && (why = post_checks()) != nullptr; // (a stop after Changed())
 		if (why != nullptr) {
 			// (spec_stop_as_hole: the segment run the normal way as a hole, its recorded work dropped; the hole after it as
-			// after any segment. Under ARCH_SPECULATE=4 (journal_reads_on, as the state was made) the stops after Changed()
+			// after any segment. Under KYTY_SPECULATE=4 (journal_reads_on, as the state was made) the stops after Changed()
 			// too, before Before: nothing of the segment's preparation ran, so the run is the in-order path's from the
 			// true state, as for Changed()'s kinds; the segments after it are still checked against the effects log, which
 			// holds the run's effects, and their journal words. A stop then costs its own packets, not the rest of the
@@ -2235,7 +2235,7 @@ Speculation::Progress Speculation::CommitSegments(Result& result, CommandProcess
 			}
 			if (patched != required) return ++m_stop_reasons["commit: a pending buffer unpatched"], Progress::Stopped;
 		}
-		// ARCH_SPEC_DRAW_INDIRECT_VERIFY: its sampled DRAW_INDIRECT table draws, here where their arguments are current.
+		// KYTY_SPEC_DRAW_INDIRECT_VERIFY: its sampled DRAW_INDIRECT table draws, here where their arguments are current.
 		for (const auto& entry: state.draw_verifies)
 			if (entry.segment == index) VerifyDrawIndirect(m_renderer, entry);
 		const auto& segment = state.closed[index];
@@ -2250,8 +2250,8 @@ Speculation::Progress Speculation::CommitSegments(Result& result, CommandProcess
 			m_renderer.GetRenderExecutor().NativeXprForgetState();
 		}
 		After(result, index);
-		if ((GuestGpu::ServeInWaits() & 2u) != 0) GuestGpu::ServePendingCommands(); // (ARCH_SERVE_IN_WAITS 2)
-		m_renderer.GetBufferCache().WriteBackCompletedFeedback(false); // (ARCH_EAGER_FEEDBACK)
+		if ((GuestGpu::ServeInWaits() & 2u) != 0) GuestGpu::ServePendingCommands(); // (KYTY_SERVE_IN_WAITS 2)
+		m_renderer.GetBufferCache().WriteBackCompletedFeedback(false); // (KYTY_EAGER_FEEDBACK)
 		result.next = index + 1;
 		if (index < result.holes.size()) {
 			const auto run = RunHole(result, cp, index);
@@ -2411,7 +2411,7 @@ void Speculation::Before(Result& result, size_t index) {
 			});
 		}
 	}
-	// The texel buffers it reads over images GPU work wrote (ARCH_SPECULATE_TEXEL_SYNC), synchronized from them as the
+	// The texel buffers it reads over images GPU work wrote (KYTY_SPECULATE_TEXEL_SYNC), synchronized from them as the
 	// normal path does at the draw: after the uploads above (the image's bytes win, as there), before the work (what it
 	// writes over them lands after the copy, as in order).
 	for (size_t i = from.texel_syncs; i < to.texel_syncs; ++i) {
@@ -2432,7 +2432,7 @@ void Speculation::Before(Result& result, size_t index) {
 	}
 	// spec_worker_images: the sets its worker built with pending slots, completed by the owner now (the set is bound by
 	// the replay after this; their images are not among the segment's, which RestoreState below restores).
-	// spec_proposed_check (under ARCH_SPECULATE=4, the only mode with worker sets):
+	// spec_proposed_check (under KYTY_SPECULATE=4, the only mode with worker sets):
 	// the sets its worker proposed in this segment, or handed on by one re-run as a hole (bound by the replay after this)
 	// still current: the BDA page table's
 	// generation theirs, their images the ones they were built with. One not stops the segment.
@@ -2440,7 +2440,7 @@ void Speculation::Before(Result& result, size_t index) {
 	// nothing once a check before it failed, t_checks_failed.) Then what the proposals make at their commit (a capture's
 	// colour targets no image existed for: their images made, ProposedSet::resolve), only once every check passed, up to
 	// the first that cannot (the segment stops: nothing more made).
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
 		Spec::t_check_segment = index;
 		for (const auto& proposed: state.proposed_sets)
 			if (proposed.segment == index && proposed.check) {
@@ -2590,7 +2590,7 @@ void Speculation::Before(Result& result, size_t index) {
 	//   not a depth one's), `found` in that layout (whole, or at every found subresource; RestoreState makes it `found`
 	//   whatever the state now) and every access of the segment a shader read in it (not_sampled clear); else the segment
 	//   stops before the splice (target_failed), its restore not made.
-	// ARCH_SPEC_COMPLETED_SNAPSHOT (spec_completed_snapshot, mode 4): the first form's test is instead the image's state
+	// KYTY_SPEC_COMPLETED_SNAPSHOT (spec_completed_snapshot, mode 4): the first form's test is instead the image's state
 	// now equal to the snapshot its completion took (ProposedSet::Completed::state and subresources: layout, access,
 	// stages and guest, the whole state and every subresource), so a completion that transited only the slot's
 	// subresources (a part-transited image) keeps too. Exact as the whole form: TableCompletePendingImages made the
@@ -2734,7 +2734,7 @@ void Speculation::Before(Result& result, size_t index) {
 	}
 }
 
-// ARCH_SPECULATE=4 with ARCH_WRITE_GUARD_SPEC: a commit's processor copy (a linear copy made on the CPU, between memory no
+// KYTY_SPECULATE=4 with KYTY_WRITE_GUARD_SPEC: a commit's processor copy (a linear copy made on the CPU, between memory no
 // GPU work wrote) made as the commit's labels are instead of behind the whole upload queue. The copy's destination is a
 // release the game reads: the full drain made every upload job pushed before it read guest memory before the
 // destination's new bytes could be seen (issue #196). Here each run of destination pages whose bytes differ
@@ -2849,9 +2849,9 @@ void Speculation::After(Result& result, size_t index) {
 		use.image->backing.state              = use.left;
 		use.image->backing.subresource_states = std::move(use.left_subresources);
 		use.image->transit_group              = use.left_group;
-		MoveImageStateEpoch(use.image); // (ARCH_TABLE_SERIALS: the image's serial moves, and the epoch)
+		MoveImageStateEpoch(use.image); // (KYTY_TABLE_SERIALS: the image's serial moves, and the epoch)
 	}
-	// ARCH_SPEC_TOUCH_BATCH (live spec_touch_batch, default on): one lock for the segment's images (~0.4 ms a frame of
+	// KYTY_SPEC_TOUCH_BATCH (live spec_touch_batch, default on): one lock for the segment's images (~0.4 ms a frame of
 	// LRU touches at 1-1 were taken image by image); 0: one by one, as before.
 	static auto& touch_batch = LiveSwitch::Find("spec_touch_batch", 1);
 	if (touch_batch.load(std::memory_order_relaxed) == 0) {
@@ -2865,7 +2865,7 @@ void Speculation::After(Result& result, size_t index) {
 	// segments' buffers held for one submission go first. (Labels written while that work was held made ~1.5 frames
 	// in 1,000 lose whole passes at the stone arch: speculate_batch_submits.) The buffer copies recorded before a label
 	// are made first, as WriteGuestMemory does: issue #196.
-	// (ARCH_WRITE_GUARD_SPEC: a label lands at once, guarded until the copies pushed before it are made, as on the normal
+	// (KYTY_WRITE_GUARD_SPEC: a label lands at once, guarded until the copies pushed before it are made, as on the normal
 	// path; a copy, or a write the guard does not take, drains first as before.)
 	const bool guard   = WriteGuard::InSpeculation();
 	bool       drained = false;
@@ -2878,9 +2878,9 @@ void Speculation::After(Result& result, size_t index) {
 		m_renderer.GetCommandScheduler().FlushRecorded();
 		if (!guard) drain();
 	}
-	// after_guard_batch (under ARCH_SPECULATE=4 only): a run of labels on one guard page, guarded once for the page
+	// after_guard_batch (under KYTY_SPECULATE=4 only): a run of labels on one guard page, guarded once for the page
 	// (graphicsRun.cpp).
-	const int64_t batch = ::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 ? 1 : 0;
+	const int64_t batch = ::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 ? 1 : 0;
 	for (size_t i = from.writes; i < to.writes; ++i) {
 		const auto& write = state.writes[i];
 		if (batch != 0 && guard && !write.copy) {
@@ -2903,7 +2903,7 @@ void Speculation::After(Result& result, size_t index) {
 					const auto& w = state.writes[k];
 					if (k >= i + done && !CommitGuardedWrite(reinterpret_cast<void*>(w.address), &w.value, w.size)) {
 						drain();
-						// (ARCH_SPEC_LABEL_KNOWN_WRITER: into watched pages through the backing view, the watch kept.)
+						// (KYTY_SPEC_LABEL_KNOWN_WRITER: into watched pages through the backing view, the watch kept.)
 						if (!buffers.WriteGuestKnownWriter(w.address, &w.value, w.size))
 							std::memcpy(reinterpret_cast<void*>(w.address), &w.value, w.size);
 					}
@@ -2925,7 +2925,7 @@ void Speculation::After(Result& result, size_t index) {
 			continue;
 		}
 		if (write.copy) {
-			// (Under ARCH_SPECULATE=4, the guard on and no full drain yet: the copy made as guarded writes of its
+			// (Under KYTY_SPECULATE=4, the guard on and no full drain yet: the copy made as guarded writes of its
 			// differing destination pages, GuardedCopy above; else, or for what it did not write, the drain and
 			// CopyGuestMemory as before.)
 			uint64_t done = 0;
@@ -2935,7 +2935,7 @@ void Speculation::After(Result& result, size_t index) {
 		} else {
 			if (!guard || !CommitGuardedWrite(reinterpret_cast<void*>(write.address), &write.value, write.size)) {
 				drain();
-				// (ARCH_SPEC_LABEL_KNOWN_WRITER: into watched pages through the backing view, the watch kept,
+				// (KYTY_SPEC_LABEL_KNOWN_WRITER: into watched pages through the backing view, the watch kept,
 				// BufferCache::WriteGuestKnownWriter; else, and with it off, through the guest's view.)
 				if (!buffers.WriteGuestKnownWriter(write.address, &write.value, write.size))
 					std::memcpy(reinterpret_cast<void*>(write.address), &write.value, write.size);
@@ -2975,7 +2975,7 @@ Speculation::HoleRun Speculation::RunHole(Result& result, CommandProcessor& cp, 
 	}
 	++m_holes_run;
 	// (spec_pair_refused_holes_n: the lab's 'table: pair refused' hole kind (its holes table's rows by Hole::reason), a hole
-	// run whose refusal is the pair's; whatever ARCH_SPEC_PAIR_PUSH_FIT / _DENSE_INDIRECT say.)
+	// run whose refusal is the pair's; whatever KYTY_SPEC_PAIR_PUSH_FIT / _DENSE_INDIRECT say.)
 	if (hole.reason == Spec::TablePairRefusedText) LiveCounters::Add(LiveCounters::SpecPairRefusedHolesN);
 	// The work after it assumed it changed no processor state but its registers' (they are the same). (What it wrote
 	// and retired: Spec::Effects, checked before each segment.)
@@ -2992,8 +2992,8 @@ Speculation::AsHole Speculation::SegmentAsHole(Result& result, CommandProcessor&
 		execution = std::move(*result.resume_at);
 		result.resume_at.reset();
 	} else {
-		// (Under ARCH_SPECULATE=4 only; otherwise the stop stands.)
-		if (arch_local_speculate_mode.load(std::memory_order_relaxed) != 4) return AsHole::NotTaken;
+		// (Under KYTY_SPECULATE=4 only; otherwise the stop stands.)
+		if (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 4) return AsHole::NotTaken;
 		// (The chunk's last segment: no hole packet after it to run to. Its stop leaves the in-order path exactly its own
 		// packets, the run a hole of it would make.)
 		if (index >= result.holes.size()) return m_not_taken = "(last segment)", AsHole::NotTaken;
@@ -3068,7 +3068,7 @@ static bool ReadGuestNow(void* out, uint64_t address, uint64_t bytes) {
 	return Common::GuardedCopy(out, reinterpret_cast<const void*>(address), bytes) == 0;
 }
 
-// ARCH_SPECULATE=4: the words segment `index` read from the speculation's own journal that a write of an earlier
+// KYTY_SPECULATE=4: the words segment `index` read from the speculation's own journal that a write of an earlier
 // segment gave (Spec::State::journal_reads with `entry` before the segment's own writes), checked at its commit as the
 // chain reads are: such a word notes nothing else the commit checks (a wait over it pushes no WaitCheck). It runs among
 // the checks before the segment's Before. Memory then is what the in-order path reads at the segment's start: the
@@ -3125,7 +3125,7 @@ void Speculation::Finish(std::unique_ptr<Result> result, size_t first) {
 	// while that is not done, else memory.)
 	Unlink(&r.state, RecordOf(r.serial, r.chunk));
 	// (Its commands are submitted or discarded: none of them binds a pipeline later.)
-	arch_local_speculations_live.fetch_sub(1, std::memory_order_seq_cst);
+	kyty_local_speculations_live.fetch_sub(1, std::memory_order_seq_cst);
 	r.retired = ++m_clock;
 	owner.free.push_back(std::move(result));
 }

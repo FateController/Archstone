@@ -1,9 +1,9 @@
-# [greffe2] Claude 23/12 : moteur ArchGPU-DSW v20261221 tel quel, compile seul avec notre compilateur. Rien n'est lie au jeu.
+# [greffe2] Claude 23/12 : moteur KytyPS5-DSW v20261221 tel quel, compile seul avec notre compilateur. Rien n'est lie au jeu.
 cmake_minimum_required(VERSION 3.25)
 project(Greffe2 LANGUAGES C CXX)
-set(ARCHPC_SOURCE_DIR "" CACHE PATH "Archstone-Sources")
-set(ARCH_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-set(TP "${ARCHPC_SOURCE_DIR}/3rdparty")
+set(ANYPS5_SOURCE_DIR "" CACHE PATH "Archstone-Sources")
+set(KYTY_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+set(TP "${ANYPS5_SOURCE_DIR}/3rdparty")
 set(TP2 "${CMAKE_CURRENT_SOURCE_DIR}/../tp")
 set(VK_ENTETES "${TP2}/Vulkan-Headers/include")
 set(VK_REGISTRE "${TP2}/Vulkan-Headers/registry/vk.xml")
@@ -44,27 +44,27 @@ set(ZSTD_BUILD_TESTS OFF)
 set(ZSTD_BUILD_SHARED OFF)
 set(ZSTD_BUILD_STATIC ON)
 add_subdirectory("${TP}/zstd/build/cmake" "${CMAKE_BINARY_DIR}/tp/zstd" EXCLUDE_FROM_ALL)
-set(ARCH_GLSLANG_VALIDATOR "$<TARGET_FILE:glslang-standalone>")
-set(ARCH_VERSION "0.3.0")
-set(ARCH_PLATFORM ARCH_PLATFORM_WINDOWS)
-set(ARCH_ENDIAN ARCH_ENDIAN_LITTLE)
-set(ARCH_COMPILER CLANG)
-set(ARCH_COMPILER_ID clang)
-set(ARCH_LINKER LLD)
-set(ARCH_LINKER_ID lld)
-set(ARCH_BUILD ARCH_BUILD_RELEASE)
-set(ARCH_GIT_VERSION "v20261221")
-set(ARCH_GIT_HASH "342b776")
-set(ARCH_GIT_REVISION "342b776c619771e1db5b3a21e6186b3709e94668")
-configure_file("${ARCH_SOURCE_DIR}/cmake/cmake_config.h.in" "${PROJECT_BINARY_DIR}/cmake_config.h")
-configure_file("${ARCH_SOURCE_DIR}/cmake/archGitVersion.h.in" "${PROJECT_BINARY_DIR}/archGitVersion.h")
-file(COPY "${ARCH_SOURCE_DIR}/cmake/embed_spirv.cmake" DESTINATION "${PROJECT_BINARY_DIR}")
-file(GLOB_RECURSE arch_emulator_src "${ARCH_SOURCE_DIR}/graphics/*.cpp" "${ARCH_SOURCE_DIR}/common/*.cpp")
-set(gpu_tiler_shader_dir "${ARCH_SOURCE_DIR}/graphics/host_gpu/shaders")
+set(KYTY_GLSLANG_VALIDATOR "$<TARGET_FILE:glslang-standalone>")
+set(KYTY_VERSION "0.3.0")
+set(KYTY_PLATFORM KYTY_PLATFORM_WINDOWS)
+set(KYTY_ENDIAN KYTY_ENDIAN_LITTLE)
+set(KYTY_COMPILER CLANG)
+set(KYTY_COMPILER_ID clang)
+set(KYTY_LINKER LLD)
+set(KYTY_LINKER_ID lld)
+set(KYTY_BUILD KYTY_BUILD_RELEASE)
+set(KYTY_GIT_VERSION "v20261221")
+set(KYTY_GIT_HASH "342b776")
+set(KYTY_GIT_REVISION "342b776c619771e1db5b3a21e6186b3709e94668")
+configure_file("${KYTY_SOURCE_DIR}/cmake/cmake_config.h.in" "${PROJECT_BINARY_DIR}/cmake_config.h")
+configure_file("${KYTY_SOURCE_DIR}/cmake/kytyGitVersion.h.in" "${PROJECT_BINARY_DIR}/kytyGitVersion.h")
+file(COPY "${KYTY_SOURCE_DIR}/cmake/embed_spirv.cmake" DESTINATION "${PROJECT_BINARY_DIR}")
+file(GLOB_RECURSE kyty_emulator_src "${KYTY_SOURCE_DIR}/graphics/*.cpp" "${KYTY_SOURCE_DIR}/common/*.cpp")
+set(gpu_tiler_shader_dir "${KYTY_SOURCE_DIR}/graphics/host_gpu/shaders")
 set(gpu_tiler_generated_dir "${PROJECT_BINARY_DIR}/gpu_tiler_shaders")
 file(GLOB gpu_tiler_shader_includes CONFIGURE_DEPENDS "${gpu_tiler_shader_dir}/gpu_tiler_*.inc")
 # A SPIR-V module of gpu_tiler_<source>.comp compiled with the defines that follow, embedded as GPU_TILER_<NAME>_SPV.
-function(arch_gpu_tiler_shader name source)
+function(kyty_gpu_tiler_shader name source)
 	set(shader_source "${gpu_tiler_shader_dir}/gpu_tiler_${source}.comp")
 	set(shader_spv "${gpu_tiler_generated_dir}/gpu_tiler_${name}.spv")
 	set(shader_header "${gpu_tiler_generated_dir}/gpu_tiler_${name}_spv.h")
@@ -75,7 +75,7 @@ function(arch_gpu_tiler_shader name source)
 		COMMAND "$<TARGET_FILE:glslang-standalone>" -V --target-env vulkan1.3 -Os ${ARGN}
 		        "-I${gpu_tiler_shader_dir}" -o "${shader_spv}" "${shader_source}"
 		COMMAND ${CMAKE_COMMAND} -DINPUT=${shader_spv} -DOUTPUT=${shader_header}
-		        -DSYMBOL=${shader_symbol} -P "${ARCH_SOURCE_DIR}/cmake/embed_spirv.cmake"
+		        -DSYMBOL=${shader_symbol} -P "${KYTY_SOURCE_DIR}/cmake/embed_spirv.cmake"
 		DEPENDS "${shader_source}" ${gpu_tiler_shader_includes}
 		VERBATIM
 	)
@@ -90,7 +90,7 @@ foreach(tile 0 1)
 	foreach(family IN LISTS gpu_tiler_families)
 		foreach(element 1 2 4 8 16)
 			set(variant "${family}_e${element}_t${tile}")
-			arch_gpu_tiler_shader(${variant} ${family} -DTILER_ELEMENT_BYTES=${element}u -DTILER_TILE=${tile}u)
+			kyty_gpu_tiler_shader(${variant} ${family} -DTILER_ELEMENT_BYTES=${element}u -DTILER_TILE=${tile}u)
 			string(TOUPPER "GPU_TILER_${variant}_SPV" variant_symbol)
 			string(APPEND gpu_tiler_variant_includes "#include \"gpu_tiler_shaders/gpu_tiler_${variant}_spv.h\"\n")
 			string(APPEND gpu_tiler_variant_entries "\t{${variant_symbol}, std::size(${variant_symbol})},\n")
@@ -112,11 +112,11 @@ struct GpuTilerModule {
 inline constexpr GpuTilerModule GPU_TILER_VARIANTS[] = {
 ${gpu_tiler_variant_entries}};
 ")
-arch_gpu_tiler_shader(promote_d16_to_d24 promote_d16 -DTILER_D32=0u)
-arch_gpu_tiler_shader(promote_d16_to_d32 promote_d16 -DTILER_D32=1u)
-arch_gpu_tiler_shader(demote_d24_to_d16 demote_d16 -DTILER_D32=0u)
-arch_gpu_tiler_shader(demote_d32_to_d16 demote_d16 -DTILER_D32=1u)
-arch_gpu_tiler_shader(swap_bgra16 swap_bgra16)
+kyty_gpu_tiler_shader(promote_d16_to_d24 promote_d16 -DTILER_D32=0u)
+kyty_gpu_tiler_shader(promote_d16_to_d32 promote_d16 -DTILER_D32=1u)
+kyty_gpu_tiler_shader(demote_d24_to_d16 demote_d16 -DTILER_D32=0u)
+kyty_gpu_tiler_shader(demote_d32_to_d16 demote_d16 -DTILER_D32=1u)
+kyty_gpu_tiler_shader(swap_bgra16 swap_bgra16)
 
 set(fault_buffer_shader_source "${gpu_tiler_shader_dir}/fault_buffer_process.comp")
 set(fault_buffer_shader_spv "${gpu_tiler_generated_dir}/fault_buffer_process.spv")
@@ -128,15 +128,15 @@ add_custom_command(
 	        -DCACHING_PAGEBITS=14 -DMAX_PAGE_FAULTS=1024 -DFAULT_WORDS_PER_INVOCATION=16u
 	        -o "${fault_buffer_shader_spv}" "${fault_buffer_shader_source}"
 	COMMAND ${CMAKE_COMMAND} -DINPUT=${fault_buffer_shader_spv} -DOUTPUT=${fault_buffer_shader_header}
-	        -DSYMBOL=FAULT_BUFFER_PROCESS_SPV -P "${ARCH_SOURCE_DIR}/cmake/embed_spirv.cmake"
+	        -DSYMBOL=FAULT_BUFFER_PROCESS_SPV -P "${KYTY_SOURCE_DIR}/cmake/embed_spirv.cmake"
 	DEPENDS "${fault_buffer_shader_source}"
 	VERBATIM
 )
-list(APPEND arch_emulator_src "${fault_buffer_shader_header}")
-list(APPEND arch_emulator_src ${gpu_tiler_shader_headers})
+list(APPEND kyty_emulator_src "${fault_buffer_shader_header}")
+list(APPEND kyty_emulator_src ${gpu_tiler_shader_headers})
 
 # Packed LOD report shader used by the buffer cache's report path.
-set(lod_stats_pack_source "${ARCH_SOURCE_DIR}/local/lod-stats-pack.comp")
+set(lod_stats_pack_source "${KYTY_SOURCE_DIR}/local/lod-stats-pack.comp")
 set(lod_stats_pack_spv "${gpu_tiler_generated_dir}/lod_stats_pack.spv")
 set(lod_stats_pack_header "${gpu_tiler_generated_dir}/lod_stats_pack_spv.h")
 add_custom_command(
@@ -145,14 +145,14 @@ add_custom_command(
 	COMMAND "$<TARGET_FILE:glslang-standalone>" -V --target-env vulkan1.3 -Os
 	        -o "${lod_stats_pack_spv}" "${lod_stats_pack_source}"
 	COMMAND ${CMAKE_COMMAND} -DINPUT=${lod_stats_pack_spv} -DOUTPUT=${lod_stats_pack_header}
-	        -DSYMBOL=LOD_STATS_PACK_SPV -P "${ARCH_SOURCE_DIR}/cmake/embed_spirv.cmake"
-	DEPENDS "${lod_stats_pack_source}" "${ARCH_SOURCE_DIR}/cmake/embed_spirv.cmake"
+	        -DSYMBOL=LOD_STATS_PACK_SPV -P "${KYTY_SOURCE_DIR}/cmake/embed_spirv.cmake"
+	DEPENDS "${lod_stats_pack_source}" "${KYTY_SOURCE_DIR}/cmake/embed_spirv.cmake"
 	VERBATIM
 )
-list(APPEND arch_emulator_src "${lod_stats_pack_header}")
+list(APPEND kyty_emulator_src "${lod_stats_pack_header}")
 
 # The game's exposure on the upscaled image of its super resolution path (renderSuperResolution.cpp).
-set(sr_exposure_source "${ARCH_SOURCE_DIR}/local/sr-exposure.comp")
+set(sr_exposure_source "${KYTY_SOURCE_DIR}/local/sr-exposure.comp")
 set(sr_exposure_spv "${gpu_tiler_generated_dir}/sr_exposure.spv")
 set(sr_exposure_header "${gpu_tiler_generated_dir}/sr_exposure_spv.h")
 add_custom_command(
@@ -161,13 +161,13 @@ add_custom_command(
 	COMMAND "$<TARGET_FILE:glslang-standalone>" -V --target-env vulkan1.3 -Os
 	        -o "${sr_exposure_spv}" "${sr_exposure_source}"
 	COMMAND ${CMAKE_COMMAND} -DINPUT=${sr_exposure_spv} -DOUTPUT=${sr_exposure_header}
-	        -DSYMBOL=SR_EXPOSURE_SPV -P "${ARCH_SOURCE_DIR}/cmake/embed_spirv.cmake"
-	DEPENDS "${sr_exposure_source}" "${ARCH_SOURCE_DIR}/cmake/embed_spirv.cmake"
+	        -DSYMBOL=SR_EXPOSURE_SPV -P "${KYTY_SOURCE_DIR}/cmake/embed_spirv.cmake"
+	DEPENDS "${sr_exposure_source}" "${KYTY_SOURCE_DIR}/cmake/embed_spirv.cmake"
 	VERBATIM
 )
-list(APPEND arch_emulator_src "${sr_exposure_header}")
-# ... and with DLSS's sharpening (ARCH_DLSS_SHARPNESS, sr-sharpen.comp).
-set(sr_sharpen_source "${ARCH_SOURCE_DIR}/local/sr-sharpen.comp")
+list(APPEND kyty_emulator_src "${sr_exposure_header}")
+# ... and with DLSS's sharpening (KYTY_DLSS_SHARPNESS, sr-sharpen.comp).
+set(sr_sharpen_source "${KYTY_SOURCE_DIR}/local/sr-sharpen.comp")
 set(sr_sharpen_spv "${gpu_tiler_generated_dir}/sr_sharpen.spv")
 set(sr_sharpen_header "${gpu_tiler_generated_dir}/sr_sharpen_spv.h")
 add_custom_command(
@@ -176,11 +176,11 @@ add_custom_command(
 	COMMAND "$<TARGET_FILE:glslang-standalone>" -V --target-env vulkan1.3 -Os
 	        -o "${sr_sharpen_spv}" "${sr_sharpen_source}"
 	COMMAND ${CMAKE_COMMAND} -DINPUT=${sr_sharpen_spv} -DOUTPUT=${sr_sharpen_header}
-	        -DSYMBOL=SR_SHARPEN_SPV -P "${ARCH_SOURCE_DIR}/cmake/embed_spirv.cmake"
-	DEPENDS "${sr_sharpen_source}" "${ARCH_SOURCE_DIR}/cmake/embed_spirv.cmake"
+	        -DSYMBOL=SR_SHARPEN_SPV -P "${KYTY_SOURCE_DIR}/cmake/embed_spirv.cmake"
+	DEPENDS "${sr_sharpen_source}" "${KYTY_SOURCE_DIR}/cmake/embed_spirv.cmake"
 	VERBATIM
 )
-list(APPEND arch_emulator_src "${sr_sharpen_header}")
+list(APPEND kyty_emulator_src "${sr_sharpen_header}")
 
 set(gpu_blit_generated_dir "${PROJECT_BINARY_DIR}/gpu_blit_shaders")
 set(gpu_blit_shader_sources
@@ -202,44 +202,59 @@ foreach(shader_source IN LISTS gpu_blit_shader_sources)
 		COMMAND "$<TARGET_FILE:glslang-standalone>" -V --target-env vulkan1.3 -Os
 		        "-I${gpu_tiler_shader_dir}" -o "${shader_spv}" "${shader_source}"
 		COMMAND ${CMAKE_COMMAND} -DINPUT=${shader_spv} -DOUTPUT=${shader_header}
-		        -DSYMBOL=${shader_symbol} -P "${ARCH_SOURCE_DIR}/cmake/embed_spirv.cmake"
+		        -DSYMBOL=${shader_symbol} -P "${KYTY_SOURCE_DIR}/cmake/embed_spirv.cmake"
 		DEPENDS "${shader_source}"
 		VERBATIM
 	)
 	list(APPEND gpu_blit_shader_headers "${shader_header}")
 endforeach()
-list(APPEND arch_emulator_src ${gpu_blit_shader_headers})
+list(APPEND kyty_emulator_src ${gpu_blit_shader_headers})
 foreach(f local-platform plan-heap frame-gen frame-gen-hudless screenshot anti-lag fsr-native perf-overlay resource-plan-serial jit-arena weave vulkan-recording)
-	list(APPEND arch_emulator_src "${ARCH_SOURCE_DIR}/local/${f}.cpp")
+	list(APPEND kyty_emulator_src "${KYTY_SOURCE_DIR}/local/${f}.cpp")
 endforeach()
-list(REMOVE_DUPLICATES arch_emulator_src)
+list(REMOVE_DUPLICATES kyty_emulator_src)
 # [greffe2] fenetre, demandes d'image, entrees et panneaux : fournis par le pont
-list(FILTER arch_emulator_src EXCLUDE REGEX "presentation/(videoOut|systemOverlay|window/(window|hostInput|startupProgress))\\.cpp$|common/(archive|logging/log)\\.cpp$")
+list(FILTER kyty_emulator_src EXCLUDE REGEX "presentation/(videoOut|systemOverlay|window/(window|hostInput|startupProgress))\\.cpp$|common/(archive|logging/log)\\.cpp$")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(enregistrement "${PROJECT_BINARY_DIR}/local-vulkan-recording.inc")
 add_custom_command(OUTPUT "${enregistrement}"
-	COMMAND "${Python3_EXECUTABLE}" "${ARCH_SOURCE_DIR}/local/generate-vulkan-recording.py" "${VK_REGISTRE}" "${VK_ENTETES}/vulkan/vulkan.hpp" "${enregistrement}"
-	DEPENDS "${ARCH_SOURCE_DIR}/local/generate-vulkan-recording.py" VERBATIM)
-add_library(moteur STATIC ${arch_emulator_src} "${enregistrement}")
+	COMMAND "${Python3_EXECUTABLE}" "${KYTY_SOURCE_DIR}/local/generate-vulkan-recording.py" "${VK_REGISTRE}" "${VK_ENTETES}/vulkan/vulkan.hpp" "${enregistrement}"
+	DEPENDS "${KYTY_SOURCE_DIR}/local/generate-vulkan-recording.py" VERBATIM)
+add_library(moteur STATIC ${kyty_emulator_src} "${enregistrement}")
 add_dependencies(moteur glslang-standalone)
-# [greffe2] FSR 3 d'AMD (FidelityFX SDK 1.1.4, MIT), tel que ArchGPU-DSW le construit
+# [greffe2] FSR 3 d'AMD (FidelityFX SDK 1.1.4, MIT), tel que KytyPS5-DSW le construit
 set(FFX "${TP2}/fidelityfx")
 file(GLOB_RECURSE ffx_glsl CONFIGURE_DEPENDS "${FFX}/src/backends/vk/shaders/*.glsl" "${FFX}/include/FidelityFX/gpu/*.h")
 set(ffx_blobs "${CMAKE_BINARY_DIR}/ffx_shaderblobs_vk.cpp")
 add_custom_command(OUTPUT "${ffx_blobs}" COMMAND "${Python3_EXECUTABLE}" -I "${FFX}/gen_shaderblobs.py" "$<TARGET_FILE:glslang-standalone>" "${FFX}" "${ffx_blobs}" DEPENDS "${FFX}/gen_shaderblobs.py" ${ffx_glsl} glslang-standalone VERBATIM)
-add_library(ffx STATIC "${FFX}/src/backends/vk/ffx_vk.cpp" "${FFX}/src/backends/vk/arch_swapchain_stub.cpp" "${FFX}/src/backends/shared/ffx_shader_blobs.cpp"
+add_library(ffx STATIC "${FFX}/src/backends/vk/ffx_vk.cpp" "${FFX}/src/backends/vk/kyty_swapchain_stub.cpp" "${FFX}/src/backends/shared/ffx_shader_blobs.cpp"
 	"${FFX}/src/components/frameinterpolation/ffx_frameinterpolation.cpp" "${FFX}/src/components/opticalflow/ffx_opticalflow.cpp" "${FFX}/src/components/fsr3upscaler/ffx_fsr3upscaler.cpp"
 	"${FFX}/src/shared/ffx_assert.cpp" "${FFX}/src/shared/ffx_breadcrumbs_list.cpp" "${FFX}/src/shared/ffx_message.cpp" "${FFX}/src/shared/ffx_object_management.cpp" "${ffx_blobs}")
 target_include_directories(ffx PRIVATE "${FFX}/include" "${FFX}/src" "${FFX}/src/backends/shared" "${FFX}/src/components" "${FFX}/src/shared")
 target_include_directories(ffx SYSTEM PRIVATE "${VK_ENTETES}")
 target_compile_definitions(ffx PRIVATE FFX_FI FFX_OF FFX_FSR3UPSCALER NOMINMAX)
-target_compile_options(ffx PRIVATE "SHELL:-include \"${ARCH_SOURCE_DIR}/contrat/FfxMingw.hpp\"" "SHELL:-include \"${FFX}/src/ffx_linux_compat.h\"" -w)
+target_compile_options(ffx PRIVATE "SHELL:-include \"${KYTY_SOURCE_DIR}/contrat/FfxMingw.hpp\"" "SHELL:-include \"${FFX}/src/ffx_linux_compat.h\"" -w)
 add_dependencies(moteur ffx)
-# [greffe2] profil d'optimisation de ArchGPU-DSW (tools/pgo/arch-linux.profdata) et verrous de Windows
-target_compile_options(moteur PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-include;${CMAKE_CURRENT_SOURCE_DIR}/contrat/VerrousWindows.hpp;-fprofile-instr-use=${CMAKE_CURRENT_SOURCE_DIR}/../pgo/arch-linux.profdata;-fprofile-remapping-file=${CMAKE_CURRENT_SOURCE_DIR}/../pgo/remap.txt;-Wno-profile-instr-unprofiled;-Wno-profile-instr-out-of-date;-Wno-profile-instr-missing;-Wno-backend-plugin>)
-target_compile_options(moteur PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-mllvm -profile-guided-section-prefix=false>")
-target_compile_definitions(moteur PRIVATE NOMINMAX ARCH_LOCAL_VULKAN_RECORDING=1 ARCH_LOCAL_NATIVE_RESOURCES=1 ARCH_FRAMEGEN_NGX=1 TRACY_ENABLE TRACY_ON_DEMAND TRACY_DELAYED_INIT TRACY_MANUAL_LIFETIME TRACY_NO_CRASH_HANDLER)
-target_include_directories(moteur PRIVATE "${ARCH_SOURCE_DIR}" "${ARCH_SOURCE_DIR}/local" "${ARCH_SOURCE_DIR}/contrat" "${PROJECT_BINARY_DIR}")
+# [greffe2] PGO (Windows natif ou Linux) + ThinLTO optionnel + verrous de Windows
+set(ARCHSTONE_PGO_MODE "USE" CACHE STRING "PGO mode: USE, GEN, OFF")
+set(ARCHSTONE_PGO_FILE "D:/Games/DS-Remake-Recomp/Archstone-Essais/greffe2/pgo/kyty-linux.profdata" CACHE FILEPATH "PGO profdata")
+option(ARCHSTONE_THINLTO "Enable ThinLTO on moteur" OFF)
+target_compile_options(moteur PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-include;D:/Games/DS-Remake-Recomp/Archstone-Essais/greffe2/moteur/contrat/VerrousWindows.hpp>)
+if(ARCHSTONE_PGO_MODE STREQUAL "GEN")
+	target_compile_options(moteur PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fprofile-instr-generate>)
+	target_compile_definitions(moteur PRIVATE ARCHSTONE_PGO_GEN=1)
+elseif(ARCHSTONE_PGO_MODE STREQUAL "USE" AND EXISTS "${ARCHSTONE_PGO_FILE}")
+	target_compile_options(moteur PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fprofile-instr-use=${ARCHSTONE_PGO_FILE};-Wno-profile-instr-unprofiled;-Wno-profile-instr-out-of-date;-Wno-profile-instr-missing;-Wno-backend-plugin>)
+	if(ARCHSTONE_PGO_FILE MATCHES "kyty-linux\\.profdata$")
+		target_compile_options(moteur PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fprofile-remapping-file=D:/Games/DS-Remake-Recomp/Archstone-Essais/greffe2/pgo/remap.txt>)
+	endif()
+	target_compile_options(moteur PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-mllvm -profile-guided-section-prefix=false>")
+endif()
+if(ARCHSTONE_THINLTO)
+	target_compile_options(moteur PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-flto=thin>)
+endif()
+target_compile_definitions(moteur PRIVATE NOMINMAX KYTY_LOCAL_VULKAN_RECORDING=1 KYTY_LOCAL_NATIVE_RESOURCES=1 KYTY_FRAMEGEN_NGX=1 TRACY_ENABLE TRACY_ON_DEMAND TRACY_DELAYED_INIT TRACY_MANUAL_LIFETIME TRACY_NO_CRASH_HANDLER)
+target_include_directories(moteur PRIVATE "${KYTY_SOURCE_DIR}" "${KYTY_SOURCE_DIR}/local" "${KYTY_SOURCE_DIR}/contrat" "${PROJECT_BINARY_DIR}")
 target_include_directories(moteur SYSTEM PRIVATE "${VK_ENTETES}" "${TP2}/VulkanMemoryAllocator/include" "${TP2}/SPIRV-Headers/include" "${TP}/SPIRV-Tools/include"
 	"${TP}/magic_enum/include/magic_enum" "${TP}/magic_enum/include" "${TP}/SDL2/include" "${TP2}/stb" "${TP2}/imgui" "${TP2}/imgui/backends" "${TP}/zstd/lib" "${TP}/ZArchive/include" "${TP2}/cpuinfo/include" "${TP2}/renderdoc" "${TP2}/fidelityfx/include" "${TP}/tracy/public")
 target_link_libraries(moteur PRIVATE fmt::fmt xxhash xbyak::xbyak libzstd_static)

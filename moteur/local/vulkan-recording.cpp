@@ -28,26 +28,26 @@
 
 extern "C" {
 // 1: record Vulkan commands for the worker thread, draws and descriptor
-// encoding as whole packets (ARCH_VULKAN_RECORDING).
-volatile std::atomic<uint32_t> arch_local_vulkan_recording_mode {1};
+// encoding as whole packets (KYTY_VULKAN_RECORDING).
+volatile std::atomic<uint32_t> kyty_local_vulkan_recording_mode {1};
 // 1: queue command-buffer begin/end/submit instead of draining (DeferredSubmitEnabled).
-volatile std::atomic<uint32_t> arch_local_deferred_submit_mode {1};
+volatile std::atomic<uint32_t> kyty_local_deferred_submit_mode {1};
 // Pauses the idle worker spins before it blocks (a blocked worker costs the render thread a
-// wake-up system call per publish on Windows; Linux the same unless ARCH_LINUX_FAST_LOCKS=0).
+// wake-up system call per publish on Windows; Linux the same unless KYTY_LINUX_FAST_LOCKS=0).
 #if defined(_WIN32)
-volatile std::atomic<uint32_t> arch_local_recording_spin {4000};
+volatile std::atomic<uint32_t> kyty_local_recording_spin {4000};
 #elif defined(__linux__)
-volatile std::atomic<uint32_t> arch_local_recording_spin {[] {
-    const char* value = std::getenv("ARCH_LINUX_FAST_LOCKS");
+volatile std::atomic<uint32_t> kyty_local_recording_spin {[] {
+    const char* value = std::getenv("KYTY_LINUX_FAST_LOCKS");
     return value == nullptr || value[0] != '0' ? 4000u : 0u;
 }()};
 #else
-volatile std::atomic<uint32_t> arch_local_recording_spin {0};
+volatile std::atomic<uint32_t> kyty_local_recording_spin {0};
 #endif
 }
 
 extern "C" {
-extern volatile std::atomic_uint32_t arch_local_speculate_mode; // ARCH_SPECULATE (graphics/guest_gpu/speculation.cpp)
+extern volatile std::atomic_uint32_t kyty_local_speculate_mode; // KYTY_SPECULATE (graphics/guest_gpu/speculation.cpp)
 }
 
 namespace LocalVulkanRecording {
@@ -291,7 +291,7 @@ public:
             return;
         }
         Drain();
-        const bool active = arch_local_vulkan_recording_mode.load(std::memory_order_relaxed) != 0;
+        const bool active = kyty_local_vulkan_recording_mode.load(std::memory_order_relaxed) != 0;
         if (active || was_recording) state_epoch.fetch_add(1, std::memory_order_relaxed);
         was_recording = active;
     }
@@ -366,10 +366,10 @@ public:
         const RecordWait waiting;
 #if defined(__linux__)
         static const bool fast_locks = [] {
-            const char* value = std::getenv("ARCH_LINUX_FAST_LOCKS");
+            const char* value = std::getenv("KYTY_LINUX_FAST_LOCKS");
             return value == nullptr || value[0] != '0';
         }();
-        // Linux: a short spin first, the same as the worker's (ARCH_LINUX_FAST_LOCKS=0: waits at once).
+        // Linux: a short spin first, the same as the worker's (KYTY_LINUX_FAST_LOCKS=0: waits at once).
         if (fast_locks) {
             for (uint32_t spin = 0; spin < 4000; ++spin) {
                 if (completed.load(std::memory_order_acquire) == sequence) return;
@@ -378,7 +378,12 @@ public:
         }
 #endif
         for (auto done = completed.load(std::memory_order_acquire); done != sequence;
-             done = completed.load(std::memory_order_acquire)) completed.wait(done, std::memory_order_acquire);
+             done = completed.load(std::memory_order_acquire)) {
+            waiting_completed.store(true, std::memory_order_seq_cst);
+            done = completed.load(std::memory_order_seq_cst);
+            if (done != sequence) completed.wait(done, std::memory_order_seq_cst);
+            waiting_completed.store(false, std::memory_order_relaxed);
+        }
     }
 private:
     // Producer and consumer only touch a slot while they own it. Release /
@@ -390,6 +395,7 @@ private:
     alignas(64) std::atomic<uint64_t> published {0};
     alignas(64) std::atomic<uint64_t> completed {0};
     alignas(64) std::atomic<bool> sleeping {false};
+    alignas(64) std::atomic<bool> waiting_completed {false};
     std::atomic<bool> stopping {false};
     std::thread worker;
     // A passive producer's state: the open chunk, the segment's closed chunks.
@@ -436,8 +442,12 @@ private:
         auto done = completed.load(std::memory_order_acquire);
         if (sequence - done < ChunkCount) return;
         const RecordWait waiting;
-        for (; sequence - done >= ChunkCount; done = completed.load(std::memory_order_acquire))
-            completed.wait(done, std::memory_order_acquire);
+        for (; sequence - done >= ChunkCount; done = completed.load(std::memory_order_acquire)) {
+            waiting_completed.store(true, std::memory_order_seq_cst);
+            done = completed.load(std::memory_order_seq_cst);
+            if (sequence - done >= ChunkCount) completed.wait(done, std::memory_order_seq_cst);
+            waiting_completed.store(false, std::memory_order_relaxed);
+        }
     }
     void Publish() {
         WaitForRoom();
@@ -449,22 +459,22 @@ private:
         if (sleeping.load(std::memory_order_seq_cst)) published.notify_one();
     }
     // The replay thread must not land on an efficiency core: every GPU wait includes its
-    // latency.  ARCH_RECORDING_CPUS (e.g. "1,2,3,6,7") restricts it; re-applied now and
+    // latency.  KYTY_RECORDING_CPUS (e.g. "1,2,3,6,7") restricts it; re-applied now and
     // then because the launcher assigns one mask to every game thread at startup.
     static void KeepAffinity() {
-        static const char* const list = std::getenv("ARCH_RECORDING_CPUS");
+        static const char* const list = std::getenv("KYTY_RECORDING_CPUS");
         if (list) LocalPlatform::PinThreadToCpuList(list);
     }
     void Run() {
         executing = this;
-        LocalPlatform::SetThreadName("Arch.Record");
+        LocalPlatform::SetThreadName("Kyty.Record");
         KeepAffinity();
         uint64_t current = 0;
         for (;;) {
             if ((current & 4095u) == 0) KeepAffinity();
             for (auto ready = published.load(std::memory_order_acquire); current == ready;
                  ready = published.load(std::memory_order_acquire)) {
-                const uint32_t spins = SpinGate::Open(true) ? arch_local_recording_spin.load(std::memory_order_relaxed) : 0;
+                const uint32_t spins = SpinGate::Open(true) ? kyty_local_recording_spin.load(std::memory_order_relaxed) : 0;
                 for (uint32_t spin = 0; spin < spins && ready == current; ++spin) {
                     _mm_pause();
                     ready = published.load(std::memory_order_acquire);
@@ -495,8 +505,8 @@ private:
                 chunk.count = 0;
                 chunk.first = chunk.last = End;
             }
-            completed.store(++current, std::memory_order_release);
-            completed.notify_one();
+            completed.store(++current, std::memory_order_seq_cst);
+            if (waiting_completed.load(std::memory_order_seq_cst)) completed.notify_one();
         }
     }
 };
@@ -504,7 +514,7 @@ private:
 thread_local std::unique_ptr<Stream> producer;
 thread_local std::unique_ptr<Stream> passive_producer; // (PassiveProducerScope)
 Stream* RecordingStream() {
-    if (producer && arch_local_vulkan_recording_mode.load(std::memory_order_relaxed) != 0) {
+    if (producer && kyty_local_vulkan_recording_mode.load(std::memory_order_relaxed) != 0) {
         producer->was_recording = true;
         return producer.get();
     }
@@ -523,7 +533,7 @@ void InvalidateRawState() {
 [[gnu::noinline]] void BeforeDirect() {
     if (producer) {
         // Diagnostic (live timecensus, source DirectDrain): direct calls made while packets are pending.
-        if (producer->Pending()) ARCH_TIME_CENSUS(DirectDrain, 0);
+        if (producer->Pending()) KYTY_TIME_CENSUS(DirectDrain, 0);
         producer->BeforeDirect();
     } else if (t_passive) {
         passive_producer->BeforeDirect();
@@ -610,7 +620,7 @@ uint64_t RecordedWork() { return g_writing_calls + g_sync_calls + g_packets; }
 uint64_t RecordedWrites() { return g_writing_calls + g_packets; }
 void Drain() { if (producer) producer->Drain(); }
 bool PacketsEnabled() {
-    return (producer && arch_local_vulkan_recording_mode.load(std::memory_order_relaxed) != 0) || t_passive;
+    return (producer && kyty_local_vulkan_recording_mode.load(std::memory_order_relaxed) != 0) || t_passive;
 }
 uint64_t StateEpoch() {
     return executing ? executing->state_epoch.load(std::memory_order_relaxed) : UINT64_MAX;
@@ -644,8 +654,8 @@ bool EnqueuePacketCopy(ReplayPacket replay, const Segment& segment, void** copy)
 }
 bool DeferredSubmitEnabled() {
     // (Never on a passive producer: a worker does not submit.)
-    return producer && !t_passive && arch_local_vulkan_recording_mode.load(std::memory_order_relaxed) != 0 &&
-        arch_local_deferred_submit_mode.load(std::memory_order_relaxed) != 0;
+    return producer && !t_passive && kyty_local_vulkan_recording_mode.load(std::memory_order_relaxed) != 0 &&
+        kyty_local_deferred_submit_mode.load(std::memory_order_relaxed) != 0;
 }
 bool EnqueueDeferred(ReplayPacket replay, std::span<const Segment> segments, bool publish) {
     if (!DeferredSubmitEnabled() || !replay || segments.size() > 8) return false;

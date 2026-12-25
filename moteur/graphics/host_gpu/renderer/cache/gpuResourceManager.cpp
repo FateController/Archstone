@@ -28,10 +28,10 @@
 #include "weave.h"
 
 extern "C" {
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_bda_dirty_regions_mode {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_bda_dirty_regions_mode {1};
 // 1: watchers removed while memory is released skip the host protection change there
 // (PageManager::SetUnmappingRange); a write fault on a page nothing watches unprotects it.
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_unmap_protect_skip_mode {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_unmap_protect_skip_mode {1};
 }
 
 namespace Libs::Graphics {
@@ -305,7 +305,7 @@ void GpuResourceManager::UnmapOnGpuThread(uint64_t vaddr, uint64_t size, bool re
 		~UnmappingRange() { PageManager::SetUnmappingRange(0, 0); }
 	};
 	std::optional<UnmappingRange> unmapping;
-	if (releasing && arch_local_unmap_protect_skip_mode.load(std::memory_order_relaxed) != 0) {
+	if (releasing && kyty_local_unmap_protect_skip_mode.load(std::memory_order_relaxed) != 0) {
 		unmapping.emplace(vaddr, vaddr + size);
 	}
 	// Readbacks write guest memory when they finish: the ones into the range finish first
@@ -314,7 +314,7 @@ void GpuResourceManager::UnmapOnGpuThread(uint64_t vaddr, uint64_t size, bool re
 	// Pending upload jobs on the range read its backing (or change its protection): they finish before
 	// it changes owner. Jobs elsewhere keep running.
 	AsyncUpload::DrainRange(vaddr, size);
-	// Guards of pending guest writes on the range (ARCH_WRITE_GUARD) dropped: a lift after the unmap would protect
+	// Guards of pending guest writes on the range (KYTY_WRITE_GUARD) dropped: a lift after the unmap would protect
 	// whatever is mapped there next (its lift job then finds none).
 	WriteGuard::Drop(vaddr, size);
 	// The GPU only works on the caches' own buffers and images, which are freed after the
@@ -336,7 +336,7 @@ void GpuResourceManager::UnmapOnGpuThread(uint64_t vaddr, uint64_t size, bool re
 	}
 	FreshUnwatch(vaddr, size, !releasing);
 	const bool registered = size != 0 && m_buffer_cache.IsRegionRegistered(vaddr, size);
-	m_buffer_cache.TableUploadForget(vaddr, size); // (ARCH_TABLE_UPLOAD: a buffer over it or not)
+	m_buffer_cache.TableUploadForget(vaddr, size); // (KYTY_TABLE_UPLOAD: a buffer over it or not)
 	m_buffer_cache.InvalidateMemory(vaddr, size);
 	if (registered) {
 		m_buffer_cache.DeleteUnmappedBuffers(vaddr, size);
@@ -351,10 +351,10 @@ void GpuResourceManager::UnmapOnGpuThread(uint64_t vaddr, uint64_t size, bool re
 	m_unmap_latest = epoch;
 	// (While the weave is enabled, the unmap by its epoch: UnmappedSinceLogged.)
 	if (Weave::Enabled()) g_weave_unmap_log[g_weave_unmap_logged++ % WeaveLogEntries] = {epoch, vaddr, size};
-	{ // (spec_unmap_list, under ARCH_SPECULATE=4: the unmap in the log, rounded out to granules, the granule walk's grain;
+	{ // (spec_unmap_list, under KYTY_SPECULATE=4: the unmap in the log, rounded out to granules, the granule walk's grain;
 	  // otherwise nothing logged and the log marked incomplete up to here, so a list after a flip to mode 4 answers only
 	  // what it saw)
-		if (arch_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
+		if (kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
 			constexpr uint64_t granule = uint64_t {1} << UnmapGranuleBits;
 			m_unmap_log.push_back({epoch, vaddr & ~(granule - 1), (vaddr + size + granule - 1) & ~(granule - 1)});
 			while (m_unmap_log.size() > 65536) m_unmap_log_dropped = m_unmap_log.front().epoch, m_unmap_log.pop_front();
@@ -400,7 +400,7 @@ uint64_t NsSince(std::chrono::steady_clock::time_point start) {
 
 void GpuResourceManager::FreedByGame(uint64_t vaddr, uint64_t size) {
 	static const uint32_t mode = [] {
-		const char* value = std::getenv("ARCH_ENGINE_FREE_BUFFERS");
+		const char* value = std::getenv("KYTY_ENGINE_FREE_BUFFERS");
 		return value != nullptr && (value[0] == '0' || value[0] == '2') ? static_cast<uint32_t>(value[0] - '0') : 1u;
 	}();
 	if (mode == 0 || m_gpu == nullptr || !GuestRange {vaddr, size}.Valid()) return;
@@ -428,7 +428,7 @@ void GpuResourceManager::FreedByGame(uint64_t vaddr, uint64_t size) {
 		const auto counts = m_buffer_cache.TakeFreedReadbackCounts();
 		std::printf("Engine frees: %llu freed blocks (%.0f MiB) had buffers over them: %.0f MiB of buffers let go (%.0f MiB cut off "
 		            "buffers over other free blocks too, the allocator's lists read %llu times), %.1f ms on the GPU thread (at most "
-		            "%.2f ms a block); BDA reads of unbuffered pages so far %llu (ARCH_ENGINE_FREE_BUFFERS); read back later %llu "
+		            "%.2f ms a block); BDA reads of unbuffered pages so far %llu (KYTY_ENGINE_FREE_BUFFERS); read back later %llu "
 		            "(%.1f MiB; %llu at the free), %llu done in %.1f ms of the idle GPU thread (at most %.2f ms), %llu kept "
 		            "(written again), %.2f MiB not written back (written since), %.2f MiB written back, %.2f MiB refused "
 		            "(CPU-owned since the free), %.2f MiB written back already (an older freed range's)\n",
@@ -479,7 +479,7 @@ bool GpuResourceManager::UnmappedSince(uint64_t epoch, uint64_t vaddr, uint64_t 
 		}
 		return false;
 	};
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 && t_unmap_list_site) { // (the global first: mode 0 reads no thread-local)
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 && t_unmap_list_site) { // (the global first: mode 0 reads no thread-local)
 		if (const int answer = UnmappedSinceByList(epoch, vaddr, size); answer >= 0) return answer != 0;
 	}
 	return by_granule();
@@ -581,14 +581,14 @@ int GpuResourceManager::UnmappedSinceLogged(uint64_t epoch, uint64_t vaddr, uint
 	return 2; // (no entry as old as `epoch`: UnmappedSince's walk answers)
 }
 
-// ARCH_BDA_SPAN_CAP (live bda_span_cap; -1, the default: 4096 under ARCH_SPECULATE=4, else 0; 0: 256 as before; N: N): the
+// KYTY_BDA_SPAN_CAP (live bda_span_cap; -1, the default: 4096 under KYTY_SPECULATE=4, else 0; 0: 256 as before; N: N): the
 // registration spans one refresh takes incrementally; past them it rebuilds the requests over the whole address space
 // (a commit's batch of registrations in an area's first frame passed 64 / 256 and paid the full rebuild, ~1 ms).
 static size_t BdaSpanCap() {
 	static auto& span_cap = LiveSwitch::Find("bda_span_cap", -1);
 	const auto   cap      = span_cap.load(std::memory_order_relaxed);
 	if (cap >= 0) return cap > 0 ? static_cast<size_t>(cap) : 256u;
-	return arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 ? 4096u : 256u;
+	return kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 ? 4096u : 256u;
 }
 
 void GpuResourceManager::NoteBdaSpan(uint64_t vaddr, uint64_t size) {
@@ -662,15 +662,15 @@ bool GpuResourceManager::PrepareBdaReadRanges(std::span<const GuestRange> ranges
 		// Prepared when it is committed (and its guest memory writes made after its work).
 		if (std::ranges::any_of(ranges, [&](const auto& range) { return spec->open_journal_set.Intersects(range.address, range.size); }))
 			Spec::Refuse("memory the processor writes");
-		for (const auto& range: ranges) spec->NoteBda(range); // (ARCH_SPECULATE=4: a repeat in its segment not again)
+		for (const auto& range: ranges) spec->NoteBda(range); // (KYTY_SPECULATE=4: a repeat in its segment not again)
 		return true;
 	}
 	// (Before the lock: making buffers asks for it.)
-	// ARCH_SPECULATE=4: a range whose head pages this thread found all held by registered buffers at the registration
+	// KYTY_SPECULATE=4: a range whose head pages this thread found all held by registered buffers at the registration
 	// epoch that still stands is not walked again (EnsureBdaReadableMemo): EnsureBdaReadable acts only on pages no buffer
 	// holds, and a page's owner changes only in BufferCache::ChangeRegister, which moves the epoch (the page table's one
 	// writer). The dirty-region syncs below run as before.
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) == 4) [[unlikely]]
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4) [[unlikely]]
 		EnsureBdaReadableMemo(ranges);
 	else
 		m_buffer_cache.EnsureBdaReadable(ranges);
@@ -679,11 +679,11 @@ bool GpuResourceManager::PrepareBdaReadRanges(std::span<const GuestRange> ranges
 	LiveCounters::Add(LiveCounters::BdaRangeCalls);
 	LiveCounters::Add(LiveCounters::BdaRanges, ranges.size());
 	for (const auto range : ranges) LiveCounters::Add(LiveCounters::BdaRangeMiB, range.size >> 20u);
-	// ARCH_HOT_CONSTANTS (live hot_constants; src/local/hot-constants.h): the ranges' heads banned from the hot pages, and
+	// KYTY_HOT_CONSTANTS (live hot_constants; src/local/hot-constants.h): the ranges' heads banned from the hot pages, and
 	// the syncs below leave hot pages dirty (value 1) or count them (2).
 	const bool hot = m_buffer_cache.HotOpen(ranges);
-	if (arch_local_bda_dirty_regions_mode.load(std::memory_order_relaxed) != 0) {
-		// ARCH_BDA_DIRTY_REGIONS: only regions whose bit is set can hold a stale request.
+	if (kyty_local_bda_dirty_regions_mode.load(std::memory_order_relaxed) != 0) {
+		// KYTY_BDA_DIRTY_REGIONS: only regions whose bit is set can hold a stale request.
 		for (const auto range : ranges) SynchronizeDirtyBdaRegions(range);
 		if (hot) m_buffer_cache.HotClose();
 		m_fault_process_pending = true;
@@ -702,7 +702,7 @@ bool GpuResourceManager::PrepareBdaReadRanges(std::span<const GuestRange> ranges
 	return true;
 }
 
-// ARCH_SPECULATE=4: EnsureBdaReadable for the ranges not known all held at the current registration epoch; those found
+// KYTY_SPECULATE=4: EnsureBdaReadable for the ranges not known all held at the current registration epoch; those found
 // all held after it, at an epoch read before and after the look, remembered (this thread's, cleared when the epoch
 // moves).
 void GpuResourceManager::EnsureBdaReadableMemo(std::span<const GuestRange> ranges) {
@@ -741,7 +741,7 @@ void GpuResourceManager::SynchronizeDirtyBdaRegions(GuestRange range) {
 	const auto first = range.address / TRACKER_REGION_SIZE;
 	if (first >= BdaDirtyRegions::Regions) return;
 	const auto last = std::min((range.End() - 1) / TRACKER_REGION_SIZE, BdaDirtyRegions::Regions - 1);
-	// ARCH_SPEC_BDA_CLEAN_SKIP (live spec_bda_clean_skip; on under ARCH_SPECULATE=4, 0 otherwise: mode-toggle.h; set, it
+	// KYTY_SPEC_BDA_CLEAN_SKIP (live spec_bda_clean_skip; on under KYTY_SPECULATE=4, 0 otherwise: mode-toggle.h; set, it
 	// acts in either mode): in a region synced, a request with no page CPU-dirty is not visited (below).
 	static auto& clean_skip_switch = LiveSwitch::Find("spec_bda_clean_skip", ModeToggle::Default("spec_bda_clean_skip"));
 	const bool   clean_skip        = clean_skip_switch.load(std::memory_order_relaxed) != 0;
@@ -759,7 +759,7 @@ void GpuResourceManager::SynchronizeDirtyBdaRegions(GuestRange range) {
 			    [](const auto& request, uint64_t begin) { return request.address + request.size <= begin; });
 			bool unproven = false;
 			for (; it != m_bda_region_requests.end() && it->address < region_begin + TRACKER_REGION_SIZE; ++it) {
-				// ARCH_SPEC_BDA_CLEAN_SKIP: a request proven before (not new, not unproven: cpu_epoch set), its region's
+				// KYTY_SPEC_BDA_CLEAN_SKIP: a request proven before (not new, not unproven: cpu_epoch set), its region's
 				// registrations unchanged since, whose visit would sync (its region's CPU epoch moved), and no page of which
 				// is CPU-dirty under the region's lock: its visit would copy nothing (SynchronizeBuffer's read-only sync
 				// uploads only what IsRegionCpuModified finds; DrainGuestReadback returns at once for it; a sync stamp left
@@ -796,7 +796,7 @@ void GpuResourceManager::PrepareBda() {
 	// Unknown shader addresses cannot prove disjointness from an in-flight readback.
 	LiveCounters::Add(LiveCounters::BdaFullSyncs);
 	m_buffer_cache.DrainGuestReadback();
-	m_buffer_cache.HotFull(); // (ARCH_HOT_CONSTANTS: regions with skipped pages given back; no bases, so nothing skipped)
+	m_buffer_cache.HotFull(); // (KYTY_HOT_CONSTANTS: regions with skipped pages given back; no bases, so nothing skipped)
 	std::shared_lock lock(m_mapped_ranges_mutex);
 	RefreshBdaRanges();
 	for (auto& request : m_bda_region_requests) m_buffer_cache.SynchronizeRegionRequest(request);

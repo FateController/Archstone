@@ -1,7 +1,7 @@
 #include "common/common.h"
 
-#if ARCH_PLATFORM != ARCH_PLATFORM_LINUX
-// #error "ARCH_PLATFORM != ARCH_PLATFORM_LINUX"
+#if KYTY_PLATFORM != KYTY_PLATFORM_LINUX
+// #error "KYTY_PLATFORM != KYTY_PLATFORM_LINUX"
 #else
 
 #include "common/platform/sysDbg.h"

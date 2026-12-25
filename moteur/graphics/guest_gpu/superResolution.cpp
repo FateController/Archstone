@@ -12,7 +12,7 @@
 
 namespace Libs::Graphics {
 
-// ARCH_SR_LOG=1: what the game handed Sony's upscaler (its first packets, then one a minute at 60 fps).
+// KYTY_SR_LOG=1: what the game handed Sony's upscaler (its first packets, then one a minute at 60 fps).
 static void LogPacket(const SuperResolution::Packet& sr) {
 	static std::atomic<uint32_t> seen {0};
 	const auto                   count = seen.fetch_add(1, std::memory_order_relaxed);
@@ -47,7 +47,7 @@ void CommandProcessor::SuperResolution(const uint32_t* packet, uint32_t dwords) 
 	SuperResolution::Packet sr {};
 	if (dwords * 4u < sizeof(sr)) return;
 	std::memcpy(&sr, packet, sizeof(sr));
-	static const bool log = std::getenv("ARCH_SR_LOG") != nullptr;
+	static const bool log = std::getenv("KYTY_SR_LOG") != nullptr;
 	if (log) LogPacket(sr);
 	CheckBuffer();
 	m_renderer.GetComputeRenderExecutor().RunSuperResolution(CurrentBuffer(), sr);

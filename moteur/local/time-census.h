@@ -64,4 +64,4 @@ inline void Add(Source source, const void* caller, uint64_t arg = 0) {
 } // namespace TimeCensus
 
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define ARCH_TIME_CENSUS(source, arg) TimeCensus::Add(TimeCensus::source, __builtin_return_address(0), (arg))
+#define KYTY_TIME_CENSUS(source, arg) TimeCensus::Add(TimeCensus::source, __builtin_return_address(0), (arg))

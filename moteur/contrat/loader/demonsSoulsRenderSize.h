@@ -6,18 +6,18 @@
 
 namespace Loader {
 struct Program;
-// ARCH_RENDER_HEIGHT=<360..2160> (run-windows.ps1 -RenderHeight, the launcher's "Render resolution"): Demon's Souls'
+// KYTY_RENDER_HEIGHT=<360..2160> (run-windows.ps1 -RenderHeight, the launcher's "Render resolution"): Demon's Souls'
 // performance mode - the PS5's default, its 3D rendered at 2560x1440 and upscaled by the game to a 3840x2160 output -
 // renders its 3D at that height (16:9) instead. The output, the UI and what the game draws at output size stay 4K;
 // GPU-bound PCs (a laptop's RTX 3080: 1-1 standing 20.7 -> 24.5 fps at 1080) trade sharpness for frame rate, and 2160
 // renders the 3D at the output's own 3840x2160 (an RTX 5090 at 1-1 standing: 68 -> 55 fps, GPU-bound).
 // Unset or 1440: the game as it is. The game's own 1080p output modes (r_Wants4K 1 and 2) taken alone keep their UI in
-// the 4K layout (off screen); ARCH_HD_OUTPUT (loader/demonsSoulsHdOutput.h) runs them whole, the height then sizing
-// their 3D (at most 1080; the aspect as here, squeezed into the 1920x1080 output). With the game's super resolution path on (ARCH_UPSCALER,
+// the 4K layout (off screen); KYTY_HD_OUTPUT (loader/demonsSoulsHdOutput.h) runs them whole, the height then sizing
+// their 3D (at most 1080; the aspect as here, squeezed into the 1920x1080 output). With the game's super resolution path on (KYTY_UPSCALER,
 // loader/demonsSoulsSuperResolution.h) the performance mode is display mode 5: the height sizes its 3D instead
 // (unset: the PS5 Pro's 2688x1512; 1080 and up, or 720 for DLSS's ultra performance), the upscaler making the
 // 3840x2160 image from it.
-// ARCH_RENDER_ASPECT=<w>:<h> (run-windows.ps1 -Aspect, the launcher's "Aspect ratio"; 21:9 is taken as 64:27): the 3D
+// KYTY_RENDER_ASPECT=<w>:<h> (run-windows.ps1 -Aspect, the launcher's "Aspect ratio"; 21:9 is taken as 64:27): the 3D
 // rendered wider than 16:9, up to 32:9, at the render height - 3416x1440 for 21:9 - and its projection's aspect (the
 // render setup's 16:9, AspectStore) to match: more of the world to the sides, not a stretched 16:9 view. The game's
 // output stays 3840x2160: the wider picture is squeezed into it, the HUD drawn over it as at 16:9, and the presenter
@@ -26,20 +26,20 @@ struct Program;
 // markers over the world (lock-on, enemy health, on their targets) are as much wider. (The game's output made as wide,
 // 5120x2160, laid its HUD and menus out at 16:9 against its left edge.)
 // With the super resolution path (DLSS) and a wider aspect the game's output is as wide too, at 2160 - 5120x2160 at 21:9
-// - and its upscaler makes that (ARCH_WIDE_OUTPUT=0: the 3840x2160 output, the 3D squeezed into it, as without DLSS).
+// - and its upscaler makes that (KYTY_WIDE_OUTPUT=0: the 3840x2160 output, the 3D squeezed into it, as without DLSS).
 // The game finishes its frame at that size (bloom, depth of field, the HUD); it lays its interface out at 3840x2160
 // against the left edge, which src/local/hud-anchor.h places (the HUD at its sides, the rest widened as before).
-// ARCH_RENDER_HEIGHT unset or "auto" (the default): the height follows the window (Libs::Graphics::WindowOutputSize, the
+// KYTY_RENDER_HEIGHT unset or "auto" (the default): the height follows the window (Libs::Graphics::WindowOutputSize, the
 // display's in full screen) so that the 3D is rendered at the window's own pixels: its height, 720 to the game's own
-// 1440 (a larger window keeps 1440; 2160, the game's whole 4K picture, is a choice). Up to 1080 lines ARCH_HD_OUTPUT=auto adds the game's HD output
+// 1440 (a larger window keeps 1440; 2160, the game's whole 4K picture, is a choice). Up to 1080 lines KYTY_HD_OUTPUT=auto adds the game's HD output
 // (output, post-processing and HUD at 1920x1080, so a 1080p window is pixel-exact too; off by default, see
-// demonsSoulsHdOutput.cpp). With an upscaler (ARCH_UPSCALER) the window's height / 1.5, at least 1080 (its quality
+// demonsSoulsHdOutput.cpp). With an upscaler (KYTY_UPSCALER) the window's height / 1.5, at least 1080 (its quality
 // mode; the output is the PS5 Pro path's 4K, scaled to the window). A number overrides it.
 namespace DemonsSoulsRenderSize {
-// The automatic height (above), or 0: ARCH_RENDER_HEIGHT set to a number, or no window size known.
+// The automatic height (above), or 0: KYTY_RENDER_HEIGHT set to a number, or no window size known.
 [[nodiscard]] uint32_t AutoHeight(bool upscaler);
 void Install(Program* program);
-// The aspect the 3D is rendered at when ARCH_RENDER_ASPECT took effect (Install), else 0 (the game's 16:9).
+// The aspect the 3D is rendered at when KYTY_RENDER_ASPECT took effect (Install), else 0 (the game's 16:9).
 [[nodiscard]] double WideAspect();
 // The game's output's width when the wide output took effect (Install), else 0 (the game's 3840).
 [[nodiscard]] uint32_t WideOutputWidth();
@@ -136,7 +136,7 @@ inline uint32_t MaxRenderHeight(double aspect) {
 	return 720;
 }
 
-// ARCH_RENDER_ASPECT's value: "<w>:<h>" or a number; 21:9 is the displays' 64:27. 0 when unset, at most 16:9 or wider
+// KYTY_RENDER_ASPECT's value: "<w>:<h>" or a number; 21:9 is the displays' 64:27. 0 when unset, at most 16:9 or wider
 // than 32:9 (wider is untested: the game's targets were made for 3840 at most).
 inline double ParseAspect(std::string_view text) {
 	if (text == "21:9") return 64.0 / 27.0;

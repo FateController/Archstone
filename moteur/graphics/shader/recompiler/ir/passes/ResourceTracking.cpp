@@ -186,8 +186,8 @@ private:
 		const auto message =
 		    fmt::format("shader resource tracking: hash=0x{:016x} stage={} pc=0x{:08x} {}",
 		                m_program.shader_hash, StageName(m_program.stage), pc, reason);
-		// ARCH_TRACKING_FAIL_IR=1: the program's IR as tracking saw it (a refused shader's structure).
-		if (const char* ir = std::getenv("ARCH_TRACKING_FAIL_IR"); ir != nullptr && ir[0] == '1') {
+		// KYTY_TRACKING_FAIL_IR=1: the program's IR as tracking saw it (a refused shader's structure).
+		if (const char* ir = std::getenv("KYTY_TRACKING_FAIL_IR"); ir != nullptr && ir[0] == '1') {
 			std::printf("%s\n%s\n", message.c_str(), ProgramToString(m_program).c_str());
 			std::fflush(stdout);
 		}
@@ -2135,7 +2135,7 @@ private:
 	std::unordered_map<const Inst*, bool>      m_lanes_imply;
 	std::unordered_map<const Inst*, bool>      m_lanes_exclude;
 	std::unordered_map<const Block*, size_t>   m_block_order;
-	PlanVector<DescriptorSource>   m_sources; // (the program's descriptor_sources: ARCH_PLAN_HEAP, Value.h)
+	PlanVector<DescriptorSource>   m_sources; // (the program's descriptor_sources: KYTY_PLAN_HEAP, Value.h)
 	std::vector<HandlePatch>       m_handle_patches;
 	std::vector<MemoryPatch>       m_memory_patches;
 	std::vector<ImageUse>          m_image_uses;

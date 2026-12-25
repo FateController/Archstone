@@ -15,7 +15,7 @@ struct Program;
 // texture streamer fills the memory to its 400 MiB floor). On a PS5 that is free memory; here it is RAM the emulator
 // holds. The engine frees and takes 1.5-7.5 GB of blocks every 30 s (textures streamed in and out, 0.5-8 MiB each), so
 // most free blocks are taken again within seconds: a free block's pages are worth giving back only once it stays free.
-// ARCH_ENGINE_FREE=giveback (default with 16 GiB or less for the emulator, Windows and Linux): a thread of the emulator's
+// KYTY_ENGINE_FREE=giveback (default with 16 GiB or less for the emulator, Windows and Linux): a thread of the emulator's
 // takes the allocator's lock every 2 s, walks the free lists, and gives the pages of blocks free for ~30 s back to the
 // system (a chunk at a time, each under the lock after a check that the block is still free: no allocation can take it
 // meanwhile; its bytes become zeros, a free block's bytes being no one's; Linux: a hole punched in the guest memory's

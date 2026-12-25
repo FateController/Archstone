@@ -1,5 +1,5 @@
-#ifndef CORE_LIBS_PRX_LIBSCEAGCDRIVER_ARCHSHIM_SRC_ENTRYPURE_HPP
-#define CORE_LIBS_PRX_LIBSCEAGCDRIVER_ARCHSHIM_SRC_ENTRYPURE_HPP
+#ifndef CORE_LIBS_PRX_LIBSCEAGCDRIVER_KYTYSHIM_SRC_ENTRYPURE_HPP
+#define CORE_LIBS_PRX_LIBSCEAGCDRIVER_KYTYSHIM_SRC_ENTRYPURE_HPP
 
 #include "prx/libSceAgcDriver/Execution/include/DisplayBuffer.hpp"
 #include "prx/libSceAgcDriver/Execution/include/VideoOutput.hpp"
@@ -10,7 +10,7 @@
 #include <span>
 #include <vector>
 
-namespace ArchShim::Entry {
+namespace KytyShim::Entry {
 
 inline constexpr std::uint32_t FlipCustomCode = (AgcDriver::FlipPacketHeader >> 2u) & 0x3fu;
 inline constexpr std::uint32_t RenderingWaitCustomCode = (AgcDriver::RenderingWaitPacketHeader >> 2u) & 0x3fu;

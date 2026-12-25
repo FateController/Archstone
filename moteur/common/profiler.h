@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_PROFILER_H_
-#define ARCH_COMMON_PROFILER_H_
+#ifndef KYTY_COMMON_PROFILER_H_
+#define KYTY_COMMON_PROFILER_H_
 
 #include "common/common.h"
 
@@ -68,33 +68,40 @@ struct Lifecycle {
 
 } // namespace Profiler
 
-#define ARCH_PROFILER_CONCAT_IMPL(a, b) a##b
-#define ARCH_PROFILER_CONCAT(a, b)      ARCH_PROFILER_CONCAT_IMPL(a, b)
-#define ARCH_PROFILER_COLOR_OR_DEFAULT(default_color, ...)                                         \
-	ARCH_PROFILER_COLOR_OR_DEFAULT_IMPL(default_color __VA_OPT__(, ) __VA_ARGS__, default_color)
-#define ARCH_PROFILER_COLOR_OR_DEFAULT_IMPL(default_color, color, ...) color
+#define KYTY_PROFILER_CONCAT_IMPL(a, b) a##b
+#define KYTY_PROFILER_CONCAT(a, b)      KYTY_PROFILER_CONCAT_IMPL(a, b)
+#define KYTY_PROFILER_COLOR_OR_DEFAULT(default_color, ...)                                         \
+	KYTY_PROFILER_COLOR_OR_DEFAULT_IMPL(default_color __VA_OPT__(, ) __VA_ARGS__, default_color)
+#define KYTY_PROFILER_COLOR_OR_DEFAULT_IMPL(default_color, color, ...) color
 
-#define ARCH_PROFILER_BLOCK(name, ...)                                                             \
-	ARCH_PROFILER_BLOCK_IMPL(__LINE__, name __VA_OPT__(, ) __VA_ARGS__)
-#define ARCH_PROFILER_BLOCK_IMPL(line, name, ...)                                                  \
-	static constexpr tracy::SourceLocationData ARCH_PROFILER_CONCAT(                               \
-	    arch_profiler_source_location_, line) {name, TracyFunction, TracyFile,                     \
+#if defined(ARCHSTONE_TRACY)
+#define KYTY_PROFILER_BLOCK(name, ...)                                                             \
+	KYTY_PROFILER_BLOCK_IMPL(__LINE__, name __VA_OPT__(, ) __VA_ARGS__)
+#define KYTY_PROFILER_BLOCK_IMPL(line, name, ...)                                                  \
+	static constexpr tracy::SourceLocationData KYTY_PROFILER_CONCAT(                               \
+	    kyty_profiler_source_location_, line) {name, TracyFunction, TracyFile,                     \
 	                                           static_cast<uint32_t>(line),                        \
-	                                           ARCH_PROFILER_COLOR_OR_DEFAULT(0, __VA_ARGS__)};    \
-	Profiler::ScopedBlock ARCH_PROFILER_CONCAT(arch_profiler_block_, line)(                        \
-	    &ARCH_PROFILER_CONCAT(arch_profiler_source_location_, line))
+	                                           KYTY_PROFILER_COLOR_OR_DEFAULT(0, __VA_ARGS__)};    \
+	Profiler::ScopedBlock KYTY_PROFILER_CONCAT(kyty_profiler_block_, line)(                        \
+	    &KYTY_PROFILER_CONCAT(kyty_profiler_source_location_, line))
 
-#define ARCH_PROFILER_FUNCTION(...) ARCH_PROFILER_FUNCTION_IMPL(__LINE__ __VA_OPT__(, ) __VA_ARGS__)
-#define ARCH_PROFILER_FUNCTION_IMPL(line, ...)                                                     \
-	static constexpr tracy::SourceLocationData ARCH_PROFILER_CONCAT(                               \
-	    arch_profiler_source_location_, line) {nullptr, TracyFunction, TracyFile,                  \
+#define KYTY_PROFILER_FUNCTION(...) KYTY_PROFILER_FUNCTION_IMPL(__LINE__ __VA_OPT__(, ) __VA_ARGS__)
+#define KYTY_PROFILER_FUNCTION_IMPL(line, ...)                                                     \
+	static constexpr tracy::SourceLocationData KYTY_PROFILER_CONCAT(                               \
+	    kyty_profiler_source_location_, line) {nullptr, TracyFunction, TracyFile,                  \
 	                                           static_cast<uint32_t>(line),                        \
-	                                           ARCH_PROFILER_COLOR_OR_DEFAULT(0, __VA_ARGS__)};    \
-	Profiler::ScopedBlock ARCH_PROFILER_CONCAT(arch_profiler_block_, line)(                        \
-	    &ARCH_PROFILER_CONCAT(arch_profiler_source_location_, line))
+	                                           KYTY_PROFILER_COLOR_OR_DEFAULT(0, __VA_ARGS__)};    \
+	Profiler::ScopedBlock KYTY_PROFILER_CONCAT(kyty_profiler_block_, line)(                        \
+	    &KYTY_PROFILER_CONCAT(kyty_profiler_source_location_, line))
 
-#define ARCH_PROFILER_END_BLOCK Profiler::EndBlock()
+#define KYTY_PROFILER_END_BLOCK Profiler::EndBlock()
+#else
+// [Archstone vitesse] Supprime std::optional<tracy::ScopedZone> + EH frames sur tous les chemins chauds hors profilage Tracy.
+#define KYTY_PROFILER_BLOCK(name, ...) ((void)0)
+#define KYTY_PROFILER_FUNCTION(...)    ((void)0)
+#define KYTY_PROFILER_END_BLOCK        ((void)0)
+#endif
 
-#define ARCH_PROFILER_THREAD(name) Profiler::SetThreadName(name)
+#define KYTY_PROFILER_THREAD(name) Profiler::SetThreadName(name)
 
-#endif /* ARCH_COMMON_PROFILER_H_ */
+#endif /* KYTY_COMMON_PROFILER_H_ */

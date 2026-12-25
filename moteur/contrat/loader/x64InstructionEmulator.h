@@ -1,5 +1,5 @@
-#ifndef ARCH_LOADER_X64_INSTRUCTION_EMULATOR_H_
-#define ARCH_LOADER_X64_INSTRUCTION_EMULATOR_H_
+#ifndef KYTY_LOADER_X64_INSTRUCTION_EMULATOR_H_
+#define KYTY_LOADER_X64_INSTRUCTION_EMULATOR_H_
 
 namespace Loader::X64InstructionEmulator {
 
@@ -12,4 +12,4 @@ namespace Loader::X64InstructionEmulator {
 
 } // namespace Loader::X64InstructionEmulator
 
-#endif /* ARCH_LOADER_X64_INSTRUCTION_EMULATOR_H_ */
+#endif /* KYTY_LOADER_X64_INSTRUCTION_EMULATOR_H_ */

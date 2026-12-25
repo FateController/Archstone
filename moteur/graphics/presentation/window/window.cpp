@@ -45,7 +45,7 @@
 #include "graphics/presentation/window/startupProgress.h"
 #include "graphics/presentation/window/windowInternal.h"
 #include "frame-gen.h"
-#include "archGitVersion.h"
+#include "kytyGitVersion.h"
 #include "libs/controller.h"
 #include "loader/systemContent.h"
 
@@ -66,8 +66,8 @@
 
 // IWYU pragma: no_include <intrin.h>
 
-#define ARCH_ENABLE_DEBUG_PRINTF
-#define ARCH_DBG_INPUT
+#define KYTY_ENABLE_DEBUG_PRINTF
+#define KYTY_DBG_INPUT
 
 namespace Libs::Graphics {
 
@@ -128,19 +128,19 @@ static int ControllerAxisValueFromSdl(int axis_id, int axis_value) {
 }
 
 // The sticks of a pad other than a PlayStation one, whose sticks rest a few percent off centre (more as they wear): a
-// round dead zone of ARCH_PAD_DEADZONE percent of the range (12 by default, 0 none), the rest stretched to the full
-// range, which the stick reaches at ARCH_PAD_DEADZONE_OUTER percent of it (90 by default). On an Xbox pad the character
+// round dead zone of KYTY_PAD_DEADZONE percent of the range (12 by default, 0 none), the rest stretched to the full
+// range, which the stick reaches at KYTY_PAD_DEADZONE_OUTER percent of it (90 by default). On an Xbox pad the character
 // kept walking slowly after a run let go (issue #236); with the dead zone stretched to the edge alone, a stick pushed all
 // the way (a little under its full range at some angles) lost the run more easily. PlayStation pads are passed as they
 // are, to the game's own dead zone as on a PS5; so is the Steam Deck build's pad (Steam Input has one).
 static int PadDeadZonePercent() {
 	static const int percent = [] {
-#if defined(ARCH_STEAM_DECK)
+#if defined(KYTY_STEAM_DECK)
 		const int fallback = 0;
 #else
 		const int fallback = 12;
 #endif
-		const char* value = std::getenv("ARCH_PAD_DEADZONE");
+		const char* value = std::getenv("KYTY_PAD_DEADZONE");
 		return value != nullptr && *value != '\0' ? std::clamp(std::atoi(value), 0, 50) : fallback;
 	}();
 	return percent;
@@ -148,7 +148,7 @@ static int PadDeadZonePercent() {
 
 static int PadOuterPercent() {
 	static const int percent = [] {
-		const char* value = std::getenv("ARCH_PAD_DEADZONE_OUTER");
+		const char* value = std::getenv("KYTY_PAD_DEADZONE_OUTER");
 		return value != nullptr && *value != '\0' ? std::clamp(std::atoi(value), 60, 100) : 90;
 	}();
 	return percent;
@@ -247,11 +247,11 @@ struct EventDisplay {
 	DisplayOrientation orientation;
 };
 
-constexpr uint32_t ARCH_SDL_BUTTON_LMASK  = SDL_BUTTON_LMASK;  // NOLINT(hicpp-signed-bitwise)
-constexpr uint32_t ARCH_SDL_BUTTON_MMASK  = SDL_BUTTON_MMASK;  // NOLINT(hicpp-signed-bitwise)
-constexpr uint32_t ARCH_SDL_BUTTON_RMASK  = SDL_BUTTON_RMASK;  // NOLINT(hicpp-signed-bitwise)
-constexpr uint32_t ARCH_SDL_BUTTON_X1MASK = SDL_BUTTON_X1MASK; // NOLINT(hicpp-signed-bitwise)
-constexpr uint32_t ARCH_SDL_BUTTON_X2MASK = SDL_BUTTON_X2MASK; // NOLINT(hicpp-signed-bitwise)
+constexpr uint32_t KYTY_SDL_BUTTON_LMASK  = SDL_BUTTON_LMASK;  // NOLINT(hicpp-signed-bitwise)
+constexpr uint32_t KYTY_SDL_BUTTON_MMASK  = SDL_BUTTON_MMASK;  // NOLINT(hicpp-signed-bitwise)
+constexpr uint32_t KYTY_SDL_BUTTON_RMASK  = SDL_BUTTON_RMASK;  // NOLINT(hicpp-signed-bitwise)
+constexpr uint32_t KYTY_SDL_BUTTON_X1MASK = SDL_BUTTON_X1MASK; // NOLINT(hicpp-signed-bitwise)
+constexpr uint32_t KYTY_SDL_BUTTON_X2MASK = SDL_BUTTON_X2MASK; // NOLINT(hicpp-signed-bitwise)
 
 namespace {
 
@@ -260,8 +260,8 @@ std::atomic<uint32_t>          g_output_width {0}, g_output_height {0}; // Windo
 
 } // namespace
 
-constexpr const char* ARCH_SDL_WINDOW_CAPTION = "Game";
-constexpr int ARCH_SDL_WINDOWPOS_CENTERED = SDL_WINDOWPOS_CENTERED; /*NOLINT(hicpp-signed-bitwise)*/
+constexpr const char* KYTY_SDL_WINDOW_CAPTION = "Game";
+constexpr int KYTY_SDL_WINDOWPOS_CENTERED = SDL_WINDOWPOS_CENTERED; /*NOLINT(hicpp-signed-bitwise)*/
 
 static void SetPause(WindowLoopState& game, bool flag) {
 	LOGF("Pause: %s\n", flag ? "true" : "false");
@@ -305,14 +305,14 @@ static void ToggleDesktopFullscreen() {
 static void GameEventKeyboard(WindowLoopState& game, const EventKeyboard& key) {
 	static SDL_Keycode fullscreen_key = SDLK_UNKNOWN;
 
-#ifdef ARCH_DBG_INPUT
+#ifdef KYTY_DBG_INPUT
 	LOGF("Key: time = %.04f, %s%s, %s%s, %s, scan = %d, key = %d, mod = %04" PRIx16 "\n",
 	     key.timestamp_seconds, (key.down ? "down" : ""), (key.up ? "up" : ""),
 	     (key.pressed ? "pressed" : ""), (key.released ? "released" : ""),
 	     (key.repeat ? "repeat" : ""), key.scan_code, key.key_code, key.mod);
 #endif
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS || ARCH_PLATFORM == ARCH_PLATFORM_LINUX
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS || KYTY_PLATFORM == KYTY_PLATFORM_LINUX
 	if (key.down) {
 		switch (key.key_code) {
 			// Space pauses and resumes, unless the keymap gives it to the game or the default keys do not count (the Steam
@@ -358,7 +358,7 @@ static void GameEventKeyboard(WindowLoopState& game, const EventKeyboard& key) {
 }
 
 static void GameEventMouse([[maybe_unused]] const EventMouse& mb) {
-#ifdef ARCH_DBG_INPUT
+#ifdef KYTY_DBG_INPUT
 	if (mb.wheel) {
 		LOGF("Mouse wheel: time = %.04f, %s[%d, %d]\n", mb.timestamp_seconds,
 		     (mb.touch ? "touch, " : ""), mb.x, mb.y);
@@ -396,7 +396,7 @@ static void GameEventMouse([[maybe_unused]] const EventMouse& mb) {
 }
 
 static void GameEventFinger([[maybe_unused]] const EventFinger& f) {
-#ifdef ARCH_DBG_INPUT
+#ifdef KYTY_DBG_INPUT
 	if (f.motion) {
 		LOGF("Finger motion: time = %.04f, %d, %d, (x,y) = [%f, %f], (dx,dy) = [%f, %f], pressure "
 		     "= %f\n",
@@ -412,7 +412,7 @@ static void GameEventFinger([[maybe_unused]] const EventFinger& f) {
 
 // The PS button (an Xbox pad's Guide button) held for two seconds quits, as Close Game on the PS5's home screen (issue
 // #203: pads and Steam Big Picture had no way out): the game has no use for it, and a short press does nothing. With
-// ARCH_PAD_QUIT=backstart (or both) so do Back and Start held together (an Xbox pad's View and Menu, a PlayStation pad's
+// KYTY_PAD_QUIT=backstart (or both) so do Back and Start held together (an Xbox pad's View and Menu, a PlayStation pad's
 // Create and Options), for a pad whose Guide button Steam or Windows' Game Bar takes; not by default, since some pads
 // switch their own mode (XInput, Switch) on that hold. off: neither. A pad that leaves cancels its holds.
 static SDL_TimerID g_quit_hold = 0, g_quit_combo = 0;
@@ -427,7 +427,7 @@ static uint32_t QuitAfterHold(uint32_t /*interval*/, void* what) {
 
 static bool PadQuits(bool combo) {
 	static const std::string_view mode = [] {
-		const char* value = std::getenv("ARCH_PAD_QUIT");
+		const char* value = std::getenv("KYTY_PAD_QUIT");
 		return std::string_view(value != nullptr ? value : "guide");
 	}();
 	return combo ? mode == "backstart" || mode == "both" : mode != "off" && mode != "backstart";
@@ -468,7 +468,7 @@ static void GameEventController([[maybe_unused]] const EventController& f) {
 		}
 	}
 
-#ifdef ARCH_DBG_INPUT
+#ifdef KYTY_DBG_INPUT
 	if (f.added || f.removed) {
 		LOGF("Controller %s: %d, time = %.04f\n", (f.added ? "added" : "removed"), f.id,
 		     f.timestamp_seconds);
@@ -645,7 +645,7 @@ void WindowContext::ProcessDisplayEvent(const SDL_DisplayEvent& display) {
 		case SDL_DISPLAYEVENT_ORIENTATION: sdl = true; [[fallthrough]];
 		case static_cast<Uint8>(DisplayOrientation::DisplayEventOrientation): {
 			LOGF("Display %" PRIu32 "[%s] changed orientation to %d - ", display.display,
-			     sdl ? "SDL" : "Arch", static_cast<int>(display.data1));
+			     sdl ? "SDL" : "Kyty", static_cast<int>(display.data1));
 
 			switch (display.data1) {
 				case SDL_ORIENTATION_UNKNOWN: LOGF("UNKNOWN\n"); break;
@@ -781,11 +781,11 @@ void WindowContext::ProcessEvent(double time_s) {
 
 			mb.down              = false;
 			mb.up                = false;
-			mb.left              = ((event->motion.state & ARCH_SDL_BUTTON_LMASK) != 0u);
-			mb.middle            = ((event->motion.state & ARCH_SDL_BUTTON_MMASK) != 0u);
-			mb.right             = ((event->motion.state & ARCH_SDL_BUTTON_RMASK) != 0u);
-			mb.x1                = ((event->motion.state & ARCH_SDL_BUTTON_X1MASK) != 0u);
-			mb.x2                = ((event->motion.state & ARCH_SDL_BUTTON_X2MASK) != 0u);
+			mb.left              = ((event->motion.state & KYTY_SDL_BUTTON_LMASK) != 0u);
+			mb.middle            = ((event->motion.state & KYTY_SDL_BUTTON_MMASK) != 0u);
+			mb.right             = ((event->motion.state & KYTY_SDL_BUTTON_RMASK) != 0u);
+			mb.x1                = ((event->motion.state & KYTY_SDL_BUTTON_X1MASK) != 0u);
+			mb.x2                = ((event->motion.state & KYTY_SDL_BUTTON_X2MASK) != 0u);
 			mb.touch             = (event->motion.which == SDL_TOUCH_MOUSEID);
 			mb.pressed           = false;
 			mb.released          = false;
@@ -1003,7 +1003,7 @@ static void WindowCreate(WindowContext& context) {
 	// was Cross; issue #262). SDL_GAMECONTROLLER_USE_BUTTON_LABELS=1 in the environment keeps the labels (the environment
 	// wins over a hint).
 	SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 	SDL_SetHint(SDL_HINT_WINDOWS_DPI_SCALING, "0");
 	// Pixel-exact windows and swapchains on scaled displays: without per-monitor awareness a
 	// 200% desktop gets a half-size swapchain that the compositor stretches back (blurry).
@@ -1055,18 +1055,18 @@ static void WindowCreate(WindowContext& context) {
 	// macOS 26 window chrome (CoreUI asset decode, SwiftUI titlebar) has been observed
 	// throwing NSExceptions under Rosetta during the first CATransaction commit. A
 	// borderless window skips that machinery entirely.
-	if (std::getenv("ARCH_BORDERLESS") != nullptr) {
+	if (std::getenv("KYTY_BORDERLESS") != nullptr) {
 		window_flags |= static_cast<uint32_t>(SDL_WINDOW_BORDERLESS);
 	}
 #endif
 #if defined(_WIN32) || defined(__linux__)
-	// ARCH_FRAMEGEN: Streamline must be initialized before SDL loads Vulkan with the window, and
-	// then becomes that loader (the instance and device are created through it). Linux: ARCH_UPSCALER=dlss loads
-	// the NGX bridge (libarch_dlss.so) here, before the instance it adds extensions to.
+	// KYTY_FRAMEGEN: Streamline must be initialized before SDL loads Vulkan with the window, and
+	// then becomes that loader (the instance and device are created through it). Linux: KYTY_UPSCALER=dlss loads
+	// the NGX bridge (libkyty_dlss.so) here, before the instance it adds extensions to.
 	Libs::Graphics::FrameGen::Initialize();
 #endif
-	context.window = SDL_CreateWindow(ARCH_SDL_WINDOW_CAPTION, ARCH_SDL_WINDOWPOS_CENTERED,
-	                                  ARCH_SDL_WINDOWPOS_CENTERED, width, height, window_flags);
+	context.window = SDL_CreateWindow(KYTY_SDL_WINDOW_CAPTION, KYTY_SDL_WINDOWPOS_CENTERED,
+	                                  KYTY_SDL_WINDOWPOS_CENTERED, width, height, window_flags);
 
 	if (context.window == nullptr) {
 		EXIT("%s\n", SDL_GetError());
@@ -1075,7 +1075,7 @@ static void WindowCreate(WindowContext& context) {
 	// Resizable, so the title bar's maximize button is enabled: Windows greys it out for a
 	// fixed-size window. Only the presented image follows the window - the guest keeps rendering
 	// at its own resolution, the swapchain takes the new client size and the present blit scales
-	// the frame into it (ARCH_PRESENT_ASPECT=fit keeps the aspect ratio instead of stretching).
+	// the frame into it (KYTY_PRESENT_ASPECT=fit keeps the aspect ratio instead of stretching).
 	SDL_SetWindowResizable(context.window, SDL_TRUE);
 	context.UpdateIcon();
 	// SDL2 starts text input with the video subsystem, which keeps the IME attached to the
@@ -1133,12 +1133,12 @@ void WindowOutputSize(uint32_t* width, uint32_t* height) {
 }
 
 void WindowRun() {
-	ARCH_PROFILER_THREAD("Thread_Window");
+	KYTY_PROFILER_THREAD("Thread_Window");
 	EXIT_IF(g_window == nullptr);
 
 	g_window->Run();
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
-	// The focus back to the window that had it before the game (ARCH_RETURN_FOCUS), before the caches are saved.
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
+	// The focus back to the window that had it before the game (KYTY_RETURN_FOCUS), before the caches are saved.
 	if (SDL_SysWMinfo info {}; g_window->window != nullptr) {
 		SDL_VERSION(&info.version);
 		if (SDL_GetWindowWMInfo(g_window->window, &info) == SDL_TRUE && info.subsystem == SDL_SYSWM_WINDOWS)
@@ -1265,9 +1265,9 @@ void WindowContext::UpdateTitle(uint32_t presented, const char* generator) {
 	static double   current_fps = 0.0;
 	static double   shown_fps   = 0.0;
 
-#if ARCH_BUILD == ARCH_BUILD_DEBUG
+#if KYTY_BUILD == KYTY_BUILD_DEBUG
 	static constexpr auto build_type = "Debug";
-#elif ARCH_BUILD == ARCH_BUILD_RELEASE
+#elif KYTY_BUILD == KYTY_BUILD_RELEASE
 	static constexpr auto build_type = "Release";
 #else
 	static constexpr auto build_type = "Unknown";
@@ -1296,7 +1296,7 @@ void WindowContext::UpdateTitle(uint32_t presented, const char* generator) {
 	title_at = now;
 	const auto* device_name = graphic_ctx.GetPhysicalDeviceProperties().deviceName.data();
 	auto text = fmt::format(
-	    "[{} | {}] {}{}{}{}{}{}[{}] [{}], frame: {}, fps: {:.0f}", ARCH_BUILD_LABEL, build_type,
+	    "[{} | {}] {}{}{}{}{}{}[{}] [{}], frame: {}, fps: {:.0f}", KYTY_BUILD_LABEL, build_type,
 	    (has_title ? title : ""), (has_title ? ", " : ""), (has_title_id ? title_id : ""),
 	    (has_title_id ? ", " : ""), (has_app_ver ? app_ver : ""), (has_app_ver ? " " : ""),
 	    device_name, processor_name, frame_num, current_fps);

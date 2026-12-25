@@ -25,7 +25,7 @@
 #include "resource-plan-serial.h"
 #include "graphics/shader/shaderCompiler.h"
 #include "kernel/memory.h"
-#include "archGitVersion.h"
+#include "kytyGitVersion.h"
 #include "loader/systemContent.h"
 #include "native-preparation-scratch.h"
 #include "native-resource-state.h"
@@ -74,14 +74,14 @@
 
 extern "C" {
 // 1: find graphics pipelines through a block-hashed index of the full key.
-volatile std::atomic<uint32_t> arch_local_pipeline_index_mode {1};
-// (speculation.cpp, ARCH_SPECULATE) Speculative translations going on and results unfinished, and EvictIdlePipelines
+volatile std::atomic<uint32_t> kyty_local_pipeline_index_mode {1};
+// (speculation.cpp, KYTY_SPECULATE) Speculative translations going on and results unfinished, and EvictIdlePipelines
 // destroying handles (a translation does not begin meanwhile).
-extern volatile std::atomic_uint32_t arch_local_speculations_live;
-extern volatile std::atomic_uint32_t arch_local_pipelines_evicting;
+extern volatile std::atomic_uint32_t kyty_local_speculations_live;
+extern volatile std::atomic_uint32_t kyty_local_pipelines_evicting;
 // Weave workers recording a strand's secondary (weave-worker.inc WeaveSecondary): its calls bind pipelines there, so
 // EvictIdlePipelines destroys none while there are any, as for a translation.
-volatile std::atomic_uint32_t arch_local_pipeline_recordings {0};
+volatile std::atomic_uint32_t kyty_local_pipeline_recordings {0};
 }
 
 namespace Libs::Graphics {
@@ -120,8 +120,8 @@ std::string DriverCacheSignature(const vk::PhysicalDeviceProperties& properties,
 	}
 	// A keyed (local) cache spans emulator builds: the driver's own UUID and version below scope
 	// its binaries, and it finds a pipeline by the pipeline's whole input.
-	const auto revision = binary_key.empty() ? std::string(ARCH_GIT_REVISION) : fmt::format("local:{}", binary_key);
-	return fmt::format("ArchPC1:{}:{:08x}:{:08x}:{:08x}:{}\n", revision,
+	const auto revision = binary_key.empty() ? std::string(KYTY_GIT_REVISION) : fmt::format("local:{}", binary_key);
+	return fmt::format("KytyPC1:{}:{:08x}:{:08x}:{:08x}:{}\n", revision,
 	                   properties.vendorID, properties.deviceID, properties.driverVersion, uuid);
 }
 
@@ -202,7 +202,7 @@ bool ReadShaderGuestMemory(void*, uint64_t address, uint32_t* value) {
 		// unspecialized there as here: false, as in order, noted for the commit to find it failing still
 		// (Speculation's SrtVerifyHolds; a clean read there stops the segment). The translation's own written and journaled
 		// ranges are tested first, then SrtVerifyEligible: no image over the word.)
-		if (auto* spec = Spec::Current(); spec != nullptr && arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 &&
+		if (auto* spec = Spec::Current(); spec != nullptr && kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 &&
 		                                  !spec->WrittenIntersects(address, sizeof(uint32_t)) &&
 		                                  !spec->JournalIntersects(address, sizeof(uint32_t)) &&
 		                                  Libs::LibKernel::Memory::SrtVerifyEligible(address, sizeof(uint32_t))) {
@@ -234,7 +234,7 @@ bool ReadShaderRawGuestMemory(void*, uint64_t address, uint32_t* value) {
 			// translation's own write or journaled one: the word of the stale clean backing, noted with its value
 			// (Spec::State::srt_verify; the same word with the same value once in the open segment) and checked at the commit
 			// against the in-order read (Speculation's SrtVerifyHolds), instead of refusing the lookup.)
-			if (auto* spec = Spec::Current(); spec != nullptr && arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 &&
+			if (auto* spec = Spec::Current(); spec != nullptr && kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 &&
 			                                  !spec->WrittenIntersects(address, sizeof(*value)) &&
 			                                  !spec->JournalIntersects(address, sizeof(*value)) &&
 			                                  Libs::LibKernel::Memory::SrtVerifyEligible(address, sizeof(*value)) &&
@@ -363,7 +363,7 @@ bool ReadMappedMemorySpan(void* userdata, uint64_t address, uint32_t* values, ui
 	       ReadShaderMemorySpan(userdata, address, values, count, clean);
 }
 
-// ARCH_SPEC_PIPECACHE_SPLIT (live spec_pipecache_split; on under ARCH_SPECULATE=4, 0 otherwise: mode-toggle.h), read at
+// KYTY_SPEC_PIPECACHE_SPLIT (live spec_pipecache_split; on under KYTY_SPECULATE=4, 0 otherwise: mode-toggle.h), read at
 // each GetGraphicsPrograms / GetComputeProgram (a lookup in progress keeps what it read): the GPU thread's lookup that must
 // translate a program builds it with the cache's m_mutex released and publishes it under it, the first publish winning
 // (ProgramCache::BuildUnlocked; set, in either mode); a speculation's thread's lookup reads a known program's plan back
@@ -407,11 +407,11 @@ bool ReportMaterialization(const char* label, ShaderType stage, uint64_t hash,
 	return true;
 }
 
-// ARCH_DUMP_HASHES=<hash,hash,...>: the SPIR-V and guest code of these programs, without the whole
+// KYTY_DUMP_HASHES=<hash,hash,...>: the SPIR-V and guest code of these programs, without the whole
 // graphics debug dump (tools/local/spirv-stats.py reads the driver's statistics of the modules).
 bool DumpWanted(uint64_t hash) {
 	static const std::string list = [] {
-		const char* value = std::getenv("ARCH_DUMP_HASHES");
+		const char* value = std::getenv("KYTY_DUMP_HASHES");
 		return value != nullptr ? std::string(value) : std::string();
 	}();
 	return !list.empty() && list.find(fmt::format("{:016x}", hash)) != std::string::npos;
@@ -501,7 +501,7 @@ bool ValidateShaderSpirv(const char* label, uint64_t shader_hash,
 // Resource plans out of memory (ProgramCache::SweepPlans): zstd-compressed ResourcePlanSerial bytes in a scratch file,
 // as the shader prefetch spills its own. A plan is ~77 KB of IR in memory and ~2.6 KB there (the prefetch's 20,133:
 // 1,555 MiB, 52 MiB written); the warmup's (32 GB of RAM: 9,018 programs, ~700 MB) and those of every place played
-// stayed in memory all session. ARCH_PLAN_EVICT=0 keeps them.
+// stayed in memory all session. KYTY_PLAN_EVICT=0 keeps them.
 struct SpilledPlan {
 	uint64_t file = 0, offset = 0;
 	uint32_t bytes = 0, raw = 0; // (bytes 0: not written)
@@ -509,7 +509,7 @@ struct SpilledPlan {
 
 static bool PlanEvictionEnabled() {
 	static const bool enabled = [] {
-		const char* value = std::getenv("ARCH_PLAN_EVICT");
+		const char* value = std::getenv("KYTY_PLAN_EVICT");
 		return value == nullptr || std::string_view(value) != "0";
 	}();
 	return enabled;
@@ -524,7 +524,7 @@ static size_t PlanBudget() {
 	return budget;
 }
 
-// ARCH_SPEC_PRELOAD_FIX (live spec_preload_fix; on under ARCH_SPECULATE=4, 0 otherwise: mode-toggle.h; set, it acts in
+// KYTY_SPEC_PRELOAD_FIX (live spec_preload_fix; on under KYTY_SPECULATE=4, 0 otherwise: mode-toggle.h; set, it acts in
 // either mode): a preload never displaces a plan a lookup used. The sweep sends the preloaded plans no lookup used yet out
 // first, the oldest preload first (before any idle plan a lookup met, whatever their age), and one sent out so is not
 // preloaded again until a lookup has used it; a worker's read an erase made stale leaves its live entry listed out again
@@ -534,7 +534,7 @@ static bool PreloadFixOn() {
 	return on.load(std::memory_order_relaxed) != 0;
 }
 
-// ARCH_PLAN_PRELOAD_USE (live plan_preload_use, 1 with the weave): the preload's window counts lookups' uses alone. A
+// KYTY_PLAN_PRELOAD_USE (live plan_preload_use, 1 with the weave): the preload's window counts lookups' uses alone. A
 // plan out of memory is listed for it by the clock of the last lookup that used or made it; one no lookup used is not
 // listed and, looked up, brings none back with it. Its stamp is the time it was made: the warmup makes its whole set at
 // start-up, so the window took that set as one place's (after the title's wait the level's first ~50 lookups brought
@@ -549,7 +549,7 @@ static bool PreloadByUseOn() {
 
 // (Mode 4) The plans of the programs the ahead pool prepares kept in memory until their first lookup (AheadJob).
 static bool AheadPlanPinOn() {
-	return ::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	return ::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 }
 
 // A plan's bytes written (any thread: the file's end reserved atomically).
@@ -577,11 +577,11 @@ static bool LoadPlanBytes(const SpilledPlan& in, ShaderRecompiler::IR::ResourceP
 	       ZstdUnpack(packed, bytes.data(), bytes.size()) && ResourcePlanSerial::Load(bytes, plan, &linear);
 }
 
-// ARCH_TABLE_FORMAT_INDEX (live table_format_index; -1, the default: on under ARCH_SPECULATE=4).
+// KYTY_TABLE_FORMAT_INDEX (live table_format_index; -1, the default: on under KYTY_SPECULATE=4).
 static bool TableFormatIndexOn() {
 	static auto& index_on = LiveSwitch::Find("table_format_index", -1);
 	const auto   value    = index_on.load(std::memory_order_relaxed);
-	return value >= 0 ? value != 0 : ::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+	return value >= 0 ? value != 0 : ::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 }
 
 bool PipelineCache::TableNeededOnly() {
@@ -589,7 +589,7 @@ bool PipelineCache::TableNeededOnly() {
 	return on.load(std::memory_order_relaxed) != 0;
 }
 
-// ARCH_TABLE_DEAD_USER_DATA (live table_dead_user_data; mode-toggle.h: on under ARCH_SPECULATE=4, off otherwise): a
+// KYTY_TABLE_DEAD_USER_DATA (live table_dead_user_data; mode-toggle.h: on under KYTY_SPECULATE=4, off otherwise): a
 // table mode translation whose user data do not fit the push constants laid out again without the registers only
 // handles the table module emits nothing for read (IR::AllocateBindings). Read where a table translation is asked for
 // (the job's options, the static precompile's): a module made keeps its layout.
@@ -598,11 +598,11 @@ static bool TableDeadUserDataOn() {
 	return on.load(std::memory_order_relaxed) != 0;
 }
 
-// ARCH_SPEC_PAIR_PUSH_FIT (live spec_pair_push_fit; mode-toggle row {1, 0}: on under ARCH_SPECULATE=4): a table pair whose vertex program is
+// KYTY_SPEC_PAIR_PUSH_FIT (live spec_pair_push_fit; mode-toggle row {1, 0}: on under KYTY_SPECULATE=4): a table pair whose vertex program is
 // refused because its shader data do not fit the push constants after its pixel program's (the pixel stage's push data
 // come first, GetGraphicsPrograms; Demon's Souls' VS 0xb2f062027869d4ee after PS 0x4d86d2e2bb1b49cd: cursor 32, needs 2,
 // ~4 'table: pair refused' holes a frame) takes its pixel program's REDUCED table form (CompileOptions::
-// table_reduce_user_data: TableLiveUserData's registers alone, ARCH_TABLE_DEAD_USER_DATA's layout, laid out whether the
+// table_reduce_user_data: TableLiveUserData's registers alone, KYTY_TABLE_DEAD_USER_DATA's layout, laid out whether the
 // plain one fits or not) and its vertex program at the cursor after that, when that cursor is earlier. The reduced form is
 // a permutation of its own (Permutation::table_reduced), found only by a lookup asking for it (GetGraphicsPrograms' retry),
 // never by a plain one (Get, the ahead paths, TableFormatOnlyBuffers); and a refusal for push constants is taken as the
@@ -614,7 +614,7 @@ static bool TableDeadUserDataOn() {
 // same SPIR-V, the same pipeline keys); the new modules are the pixel program's reduced form and those vertex programs'
 // at new cursors, for pairs refused today (their pipelines are new keys; nothing on disk records table programs).
 static bool PairPushFitOn() {
-	if (::arch_local_speculate_mode.load(std::memory_order_relaxed) != 4) return false;
+	if (::kyty_local_speculate_mode.load(std::memory_order_relaxed) != 4) return false;
 	static auto& on = LiveSwitch::Find("spec_pair_push_fit", ModeToggle::Default("spec_pair_push_fit"));
 	return on.load(std::memory_order_relaxed) != 0;
 }
@@ -625,7 +625,7 @@ static bool OverflowElsewhere(const P& p, uint32_t cursor, bool push_fit) {
 	return push_fit && !p.handle && p.table_overflow_cursor != UINT32_MAX && p.table_overflow_cursor != cursor;
 }
 
-// ARCH_SPEC_PAIR_DENSE_INDIRECT (live spec_pair_dense_indirect; mode-toggle row {1, 0}: ARCH_SPECULATE=4 only, the mode checked first):
+// KYTY_SPEC_PAIR_DENSE_INDIRECT (live spec_pair_dense_indirect; mode-toggle row {1, 0}: KYTY_SPECULATE=4 only, the mode checked first):
 // a vertex or pixel table translation takes a dense indirect image (a T# table indexed by a bounded key: Demon's Souls'
 // material pixel programs, ~3 'table: pair refused' holes a frame) as an indirect root, as a compute program's address
 // probe is (CompileOptions::table_dense_indirect, IR::EnterTableMode; the renderer enumerates it per draw, TableEvaluate's
@@ -635,12 +635,12 @@ static bool OverflowElsewhere(const P& p, uint32_t cursor, bool push_fit) {
 // refuses those programs as before, so no module, key or path changes. On: new table modules only for the programs
 // refused today for that root ("indirect image root (compute only)"), and new table pipeline keys for their pairs.
 static bool TableDenseIndirectOn() {
-	if (::arch_local_speculate_mode.load(std::memory_order_relaxed) != 4) return false;
+	if (::kyty_local_speculate_mode.load(std::memory_order_relaxed) != 4) return false;
 	static auto& on = LiveSwitch::Find("spec_pair_dense_indirect", ModeToggle::Default("spec_pair_dense_indirect"));
 	return on.load(std::memory_order_relaxed) != 0;
 }
 
-// ARCH_PREFETCH_FORMS (prefetch_forms, 1 with the weave): a program that reads formatted buffers has two forms, exact (the
+// KYTY_PREFETCH_FORMS (prefetch_forms, 1 with the weave): a program that reads formatted buffers has two forms, exact (the
 // formats built in) and portable (read at run time: IR::PortableFormats). The static store holds a graphics pipeline with
 // its two programs both exact or both portable, never one of each: such a pair the driver compiled during play. With this
 // the prefetch and the GPU thread make each program in the same form, in every session:
@@ -648,7 +648,7 @@ static bool TableDenseIndirectOn() {
 //   first, as before; the release adds the records the recording lacks, and an order to translate in. Without it, from the
 //   second session on, what the player had met was exact and what was new to them portable: with the m02_01 walk alone
 //   recorded, the Inner Ward compiled 28 graphics pipelines during play (2.0 s, one frame of 781 ms), and the GPU thread
-//   translated 637 programs itself (ArchGPU v3 S370).
+//   translated 637 programs itself (KytyPS5 v3 S370).
 // - A graphics program the GPU thread translates itself is made exact where the release's recorded play holds that
 //   specialization, portable elsewhere (ProgramCache::MadePortable). Always portable, a pair of one it met first and one
 //   prepared was in no store (a new player's launch: 4-11 of them, 320-770 ms; S369).
@@ -658,9 +658,9 @@ static bool TableDenseIndirectOn() {
 // 0: none of these: the release's play for a PC without recorded play alone, always portable, left out.
 // One switch, since they hold together only as one, and read once, at the start: a live `set` changes nothing, nor does a
 // weave that fails to start. (The pipeline cache is made before the weave's start gates decide: Weave::Predicted, as for
-// ARCH_PIPELINE_KEY_IDS.)
+// KYTY_PIPELINE_KEY_IDS.)
 static bool PrefetchFormsAsked() {
-	const char* set = std::getenv("ARCH_PREFETCH_FORMS");
+	const char* set = std::getenv("KYTY_PREFETCH_FORMS");
 	return set != nullptr && *set != '\0' ? std::strtoll(set, nullptr, 10) != 0 : Weave::Predicted();
 }
 static bool PrefetchForms() {
@@ -668,11 +668,11 @@ static bool PrefetchForms() {
 	return on;
 }
 
-// The release's recorded play for the shader prefetch (ARCH_PREFETCH_RELEASE=0: not): next to the seed file
+// The release's recorded play for the shader prefetch (KYTY_PREFETCH_RELEASE=0: not): next to the seed file
 // precompile-windows.ps1 used, released-<title>_<version>.seeds (the package's folder, or _Build\static-precompile in a
 // source tree); empty: none there.
 static std::filesystem::path ReleasedPlayPath() {
-	const char* value = std::getenv("ARCH_PREFETCH_RELEASE");
+	const char* value = std::getenv("KYTY_PREFETCH_RELEASE");
 	if (value != nullptr && std::string_view(value) == "0") return {};
 	const auto      name = "released-" + PipelineCacheGameId() + ".seeds";
 	std::error_code error;
@@ -681,10 +681,10 @@ static std::filesystem::path ReleasedPlayPath() {
 	return {};
 }
 
-// ARCH_SHADER_PREFETCH (default on; 0 off): released builds only.
+// KYTY_SHADER_PREFETCH (default on; 0 off): released builds only.
 static bool ShaderPrefetchEnabled() {
-	const char* prefetch = std::getenv("ARCH_SHADER_PREFETCH");
-	return (prefetch == nullptr || std::string_view(prefetch) != "0") && ARCH_BUILD == ARCH_BUILD_RELEASE &&
+	const char* prefetch = std::getenv("KYTY_SHADER_PREFETCH");
+	return (prefetch == nullptr || std::string_view(prefetch) != "0") && KYTY_BUILD == KYTY_BUILD_RELEASE &&
 	       !PipelineCacheTitleId().empty();
 }
 
@@ -707,7 +707,7 @@ struct PipelineCache::ProgramCache {
 		// (Mode 4, under the cache's m_mutex) A table permutation published ahead (AheadPermutation) that no lookup has
 		// found yet: no draw holds it (every pointer a draw holds comes from a lookup, which clears it). DropAheadUnmet.
 		bool ahead_unmet = false;
-		// ARCH_SPEC_PAIR_PUSH_FIT: a table permutation in the reduced form (found only by a lookup asking for it); and a table
+		// KYTY_SPEC_PAIR_PUSH_FIT: a table permutation in the reduced form (found only by a lookup asking for it); and a table
 		// refusal because the shader data did not fit the push constants: the cursor it was refused at (UINT32_MAX: none).
 		bool     table_reduced         = false;
 		uint32_t table_overflow_cursor = UINT32_MAX;
@@ -731,7 +731,7 @@ struct PipelineCache::ProgramCache {
 	struct TableJob {
 		ShaderRecompiler::IR::ResourceSpecialization   specialization;
 		uint32_t                                       push_data_cursor = 0;
-		bool                                           table_reduced    = false; // ARCH_SPEC_PAIR_PUSH_FIT's reduced form
+		bool                                           table_reduced    = false; // KYTY_SPEC_PAIR_PUSH_FIT's reduced form
 		std::vector<uint32_t>                          code, back_code, user_data;
 		ShaderVertexInputInfo                          vertex;
 		ShaderPixelInputInfo                           pixel;
@@ -753,7 +753,7 @@ struct PipelineCache::ProgramCache {
 		vk::Device                     device = nullptr;
 		std::function<void(TableJob&)> after, after_done;
 		TableJob() = default;
-		ARCH_CLASS_NO_COPY(TableJob);
+		KYTY_CLASS_NO_COPY(TableJob);
 		~TableJob() {
 			// (Made ahead and never taken: its module destroyed, as a dropped program's.)
 			if (!ahead || taken || module == nullptr || !device) return;
@@ -763,7 +763,7 @@ struct PipelineCache::ProgramCache {
 	};
 	// A table job's translation, on the worker that takes it: the one call both the draw's job (Get) and one made ahead
 	// (PostTableAhead) run, over the job's own inputs.
-	// ARCH_SPEC_PAIR_DENSE_INDIRECT (spec_pair_dense_root_*): a vertex or pixel table translation refused with the option on,
+	// KYTY_SPEC_PAIR_DENSE_INDIRECT (spec_pair_dense_root_*): a vertex or pixel table translation refused with the option on,
 	// by the condition its text names: a root of another form (a loop bound, a key bound over 64, not dense), more roots
 	// than IndirectMaxRoots, a written or dynamic-mip image, no runtime search, other than 16 elements (TableIndirectForm
 	// left it: a group of more candidates, more images), a heap table mode cannot address, a candidate without its root,
@@ -786,7 +786,7 @@ struct PipelineCache::ProgramCache {
 		}
 	}
 	static void RunTableJob(TableJob& job, vk::Device device) {
-		const auto begin = std::chrono::steady_clock::now(); // (ARCH_SPEC_PAIR_DENSE_INDIRECT's compile time)
+		const auto begin = std::chrono::steady_clock::now(); // (KYTY_SPEC_PAIR_DENSE_INDIRECT's compile time)
 		try {
 			Common::RecoverableExitScope recoverable;
 			auto translated = ShaderRecompiler::TranslateProgram(job.code, job.options);
@@ -799,7 +799,7 @@ struct PipelineCache::ProgramCache {
 			job.refused = refused.message;
 			if (job.refused.empty() || job.refused.back() != '\n') job.refused += '\n';
 		}
-		// ARCH_SPEC_PAIR_DENSE_INDIRECT: a vertex or pixel table module with a dense root (the only indirect root those
+		// KYTY_SPEC_PAIR_DENSE_INDIRECT: a vertex or pixel table module with a dense root (the only indirect root those
 		// stages take), counted with its time; the first ones printed with how it was asked for (a draw's job: its pair's
 		// draws took the normal path until it was done; ahead: before its first draw).
 		if (job.options.table_dense_indirect && job.result && job.options.stage != ShaderType::Compute &&
@@ -851,7 +851,7 @@ struct PipelineCache::ProgramCache {
 		bool                                                        plan_out = false;
 		std::shared_ptr<const ShaderRecompiler::IR::LinearSrtPlan> plan_linear;
 		uint32_t                                                    plan_use = 0;
-		// (ARCH_PLAN_PRELOAD_USE) The clock of the last lookup that used or made the plan, and whether one has.
+		// (KYTY_PLAN_PRELOAD_USE) The clock of the last lookup that used or made the plan, and whether one has.
 		uint32_t                                                    plan_lookup = 0;
 		bool                                                        plan_looked = false;
 		bool                                                        plan_loading = false; // a worker reads it (PreloadPlans)
@@ -861,7 +861,7 @@ struct PipelineCache::ProgramCache {
 		bool                                                        plan_preloaded = false; // back by a worker, not used since
 		// (Mode 4) Its plan kept in memory until its first lookup (AheadJob).
 		bool plan_pinned = false;
-		// ARCH_SPEC_PRELOAD_FIX: sent out as a preload no lookup used; not preloaded again until a lookup uses it.
+		// KYTY_SPEC_PRELOAD_FIX: sent out as a preload no lookup used; not preloaded again until a lookup uses it.
 		bool preload_shunned = false;
 		// (Mode 4) The scene whose warmup listed it last (KeepScenePlans; SceneTags::None: none), and whether a lookup has
 		// met it since.
@@ -886,7 +886,7 @@ struct PipelineCache::ProgramCache {
 	}
 	// Plans: sweeps so far (one a flip, SweepPlans), out of memory now, brought back (by the render thread; by workers).
 	uint32_t plan_clock = 0;
-	uint32_t last_sweep_clock = 0; // (ARCH_SPEC_PRELOAD_FIX: plan_clock at the last sweep that ran)
+	uint32_t last_sweep_clock = 0; // (KYTY_SPEC_PRELOAD_FIX: plan_clock at the last sweep that ran)
 	size_t   plans_out = 0;
 	uint64_t plan_reloads = 0, plan_preloads = 0, plan_preload_uses = 0;
 
@@ -908,7 +908,7 @@ struct PipelineCache::ProgramCache {
 	};
 	std::shared_ptr<PlanLoads> plan_loads = std::make_shared<PlanLoads>();
 	uint64_t                   programs_erased = 0;
-	// (ARCH_SPEC_PRELOAD_FIX, or a pin's read-back) The entries a worker's read was posted for, not erased since
+	// (KYTY_SPEC_PRELOAD_FIX, or a pin's read-back) The entries a worker's read was posted for, not erased since
 	// (ForgetPlanLoads takes one out), whose result is not taken yet: a result an erase made stale is a live entry's exactly
 	// when its entry is here (no scan of the programs). At most the reads in flight; empty with the switch off in mode 0.
 	std::unordered_set<const SourceEntry*> loads_tracked;
@@ -917,10 +917,10 @@ struct PipelineCache::ProgramCache {
 		plans_out_by_use.erase(source.plan_node);
 		source.plan_listed = false;
 	}
-	// (ARCH_PLAN_PRELOAD_USE) The rule plans_out_by_use is keyed by: the switch as the last flip's sweep read it
+	// (KYTY_PLAN_PRELOAD_USE) The rule plans_out_by_use is keyed by: the switch as the last flip's sweep read it
 	// (RelistOnSwitch), read by ListOut and PreloadAround.
 	bool plans_by_lookup = false;
-	// (ARCH_PLAN_PRELOAD_USE) Each flip, first in SweepPlans (under the lock): the switch changed, the list keyed again
+	// (KYTY_PLAN_PRELOAD_USE) Each flip, first in SweepPlans (under the lock): the switch changed, the list keyed again
 	// by the new rule, every plan out of memory and not loading unlisted, then listed as ListOut lists it (at 1 a plan no
 	// lookup used is not listed; at 0 every one is, by its last use). Without it a session that had the switch on kept
 	// the other rule's keys: off after on, the plans swept while it was on stayed unlisted; on after off, the warmup's
@@ -945,19 +945,19 @@ struct PipelineCache::ProgramCache {
 			PipelineCacheLog("Shader plans (plan_preload_use={}): the preload list keyed again, {} of {} out of memory listed",
 			                 by_lookup ? 1 : 0, listed, plans_out);
 	}
-	// (ARCH_PLAN_PRELOAD_USE) A lookup uses or makes the source's plan now.
+	// (KYTY_PLAN_PRELOAD_USE) A lookup uses or makes the source's plan now.
 	void NoteLookup(SourceEntry& source) const {
 		source.plan_lookup = plan_clock;
 		source.plan_looked = true;
 	}
 	// The clock a lookup of `source` brings back the plans near (read before its use is noted): its last use; with
-	// ARCH_PLAN_PRELOAD_USE its last lookup's, or NoPreload when no lookup used it.
+	// KYTY_PLAN_PRELOAD_USE its last lookup's, or NoPreload when no lookup used it.
 	static constexpr uint32_t NoPreload = ~uint32_t {0};
 	[[nodiscard]] uint32_t PreloadAround(const SourceEntry& source) const {
 		if (!plans_by_lookup) return source.plan_use;
 		return source.plan_looked ? source.plan_lookup : NoPreload;
 	}
-	// A plan out of memory listed for the preload by its last use (ARCH_PLAN_PRELOAD_USE: its last lookup's; none: not
+	// A plan out of memory listed for the preload by its last use (KYTY_PLAN_PRELOAD_USE: its last lookup's; none: not
 	// listed).
 	void ListOut(SourceEntry& source) {
 		const bool by_lookup = plans_by_lookup;
@@ -1009,14 +1009,14 @@ struct PipelineCache::ProgramCache {
 		static constexpr size_t   MaxPlans = 256, PlansPerJob = 4;
 		if (around == NoPreload || !push_job || plans_out_by_use.empty()) return;
 		std::vector<std::pair<SourceEntry*, SpilledPlan>> batch;
-		const bool fix = PreloadFixOn(); // (ARCH_SPEC_PRELOAD_FIX)
+		const bool fix = PreloadFixOn(); // (KYTY_SPEC_PRELOAD_FIX)
 		for (auto it = plans_out_by_use.lower_bound(around > PreloadWindow ? around - PreloadWindow : 0);
 		     it != plans_out_by_use.end() && it->first <= around + PreloadWindow && batch.size() < MaxPlans;) {
 			auto* entry        = it->second;
 			it                 = plans_out_by_use.erase(it); // (listed again when out again)
 			entry->plan_listed = false;
 			if (!entry->plan_out || entry->plan_loading) continue;
-			if (fix && entry->preload_shunned) continue; // (ARCH_SPEC_PRELOAD_FIX: left until a lookup uses it)
+			if (fix && entry->preload_shunned) continue; // (KYTY_SPEC_PRELOAD_FIX: left until a lookup uses it)
 			entry->plan_loading = true;
 			if (fix) loads_tracked.insert(entry);
 			batch.emplace_back(entry, entry->plan_spilled);
@@ -1054,7 +1054,7 @@ struct PipelineCache::ProgramCache {
 			ListOut(entry);
 		};
 		for (auto& [entry, loaded]: plans) {
-			// (Tracked: posted under ARCH_SPEC_PRELOAD_FIX or as a pin's read-back and not erased since: a live entry.)
+			// (Tracked: posted under KYTY_SPEC_PRELOAD_FIX or as a pin's read-back and not erased since: a live entry.)
 			const bool tracked = !loads_tracked.empty() && loads_tracked.erase(entry) != 0;
 			if (loaded.erased != programs_erased) { // (the entry may be gone)
 				if (tracked) relist(*entry);
@@ -1073,7 +1073,7 @@ struct PipelineCache::ProgramCache {
 		}
 	}
 
-	// ARCH_SPEC_PIPECACHE_SPLIT (a speculation's lookup, `split` held, the entry's plan out of memory): EnsurePlan with the
+	// KYTY_SPEC_PIPECACHE_SPLIT (a speculation's lookup, `split` held, the entry's plan out of memory): EnsurePlan with the
 	// file read made with `split` released (UnlockedRead); its plan_use, preload and loaded-plan take as there, under the
 	// lock. Then the entry found again by its key: gone or another (retired meanwhile), false (the lookup refuses); brought
 	// back meanwhile by another lookup, this read dropped; else restored as EnsurePlan restores it.
@@ -1081,7 +1081,7 @@ struct PipelineCache::ProgramCache {
 	bool EnsurePlanUnlocked(Common::Mutex& split, Entry& entry) {
 		auto& source = entry->second;
 		Unpin(source);                  // ((Mode 4) its first lookup)
-		source.preload_shunned = false; // (ARCH_SPEC_PRELOAD_FIX: a lookup used it)
+		source.preload_shunned = false; // (KYTY_SPEC_PRELOAD_FIX: a lookup used it)
 		source.keep_met        = true;  // ((Mode 4) met since its scene's warmup)
 		const auto last_use    = PreloadAround(source);
 		source.plan_use        = plan_clock;
@@ -1110,7 +1110,7 @@ struct PipelineCache::ProgramCache {
 		entry      = programs.find(key);
 		if (entry == programs.end() || &entry->second != was) return false;
 		if (!was->plan_out) {
-			// (ARCH_SPEC_PRELOAD_FIX: restored meanwhile by DrainLoadedPlans, and used by this lookup: not an unused preload.)
+			// (KYTY_SPEC_PRELOAD_FIX: restored meanwhile by DrainLoadedPlans, and used by this lookup: not an unused preload.)
 			if (was->plan_preloaded && PreloadFixOn()) {
 				was->plan_preloaded = false;
 				plan_preload_uses++;
@@ -1127,7 +1127,7 @@ struct PipelineCache::ProgramCache {
 	// The source's plan in memory again (before each use of it), its last use noted.
 	void EnsurePlan(SourceEntry& source) {
 		Unpin(source);                  // ((Mode 4) its first lookup)
-		source.preload_shunned = false; // (ARCH_SPEC_PRELOAD_FIX: a lookup used it)
+		source.preload_shunned = false; // (KYTY_SPEC_PRELOAD_FIX: a lookup used it)
 		source.keep_met        = true;  // ((Mode 4) met since its scene's warmup)
 		const auto last_use    = PreloadAround(source);
 		source.plan_use        = plan_clock;
@@ -1157,28 +1157,28 @@ struct PipelineCache::ProgramCache {
 	// (~70 plans, 29 ms of IR rebuilt): a walk at 1-1 back from other worlds peaked at 42 ms each time, 20-24 ms kept;
 	// Stonefang's walk 1% low 54-57 fps, 78-81 kept.
 	void SweepPlans() {
-		// (ARCH_PLAN_IDLE_FLIPS=<n>: another idle time, and a sweep each n/30 flips: a test of plans leaving and coming
+		// (KYTY_PLAN_IDLE_FLIPS=<n>: another idle time, and a sweep each n/30 flips: a test of plans leaving and coming
 		// back all the time.)
 		static const uint32_t PlanIdleFlips = [] {
-			const char* value = std::getenv("ARCH_PLAN_IDLE_FLIPS");
+			const char* value = std::getenv("KYTY_PLAN_IDLE_FLIPS");
 			return value != nullptr && *value != '\0' ? std::max(30u, static_cast<uint32_t>(std::strtoul(value, nullptr, 10)))
 			                                          : 3600u;
 		}();
 		static constexpr uint32_t PlanWritesPerSweep = 4;
 		const uint32_t            PlanSweepFlips     = PlanIdleFlips / 30u;
-		RelistOnSwitch(); // (ARCH_PLAN_PRELOAD_USE)
+		RelistOnSwitch(); // (KYTY_PLAN_PRELOAD_USE)
 		DrainLoadedPlans();
 		if (!PlanEvictionEnabled() || ++plan_clock % PlanSweepFlips != 0) return;
-		if (unlocked_readers != 0) return; // (ARCH_SPEC_PIPECACHE_SPLIT: a plan read with the lock released; the next)
-		// ARCH_SPEC_PRELOAD_FIX: the previous sweep's clock: a preload restored before it has had a whole sweep period.
+		if (unlocked_readers != 0) return; // (KYTY_SPEC_PIPECACHE_SPLIT: a plan read with the lock released; the next)
+		// KYTY_SPEC_PRELOAD_FIX: the previous sweep's clock: a preload restored before it has had a whole sweep period.
 		const uint32_t previous_sweep = std::exchange(last_sweep_clock, plan_clock);
 		// (RAM the system does not report: a budget of 0, every idle plan leaves.)
 		const size_t              budget       = PlanBudget();
 		const bool                pins         = plan_pins != 0 && AheadPlanPinOn(); // ((Mode 4) a pinned plan counts, stays)
-		const bool                unused_first = PreloadFixOn(); // (ARCH_SPEC_PRELOAD_FIX: unused preloads go first)
+		const bool                unused_first = PreloadFixOn(); // (KYTY_SPEC_PRELOAD_FIX: unused preloads go first)
 		size_t                    in_memory    = 0;
 		std::vector<SourceEntry*> idle;
-		size_t                    unused = 0; // (ARCH_SPEC_PRELOAD_FIX: the unused preloads, at the front of `idle`)
+		size_t                    unused = 0; // (KYTY_SPEC_PRELOAD_FIX: the unused preloads, at the front of `idle`)
 		for (auto& [key, source]: programs) {
 			(void)key;
 			if (source.plan_out) continue;
@@ -1201,7 +1201,7 @@ struct PipelineCache::ProgramCache {
 		if (unused != 0) std::ranges::sort(idle.begin(), idle.begin() + static_cast<std::ptrdiff_t>(unused), {}, by_use);
 		// (Mode 4) Among the idle plans the current scene's last (KeepScenePlans): those a lookup met since its warmup, then
 		// those not met yet (what a first arrival needs); each least recently used first. The budget still wins.
-		const uint32_t keep_scene = ::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4 ? SceneTags::Current()
+		const uint32_t keep_scene = ::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4 ? SceneTags::Current()
 		                                                                                              : SceneTags::None;
 		if (keep_scene != SceneTags::None) {
 			const auto by_rank = [keep_scene](const SourceEntry* source) {
@@ -1253,7 +1253,7 @@ struct PipelineCache::ProgramCache {
 	static thread_local std::shared_ptr<const std::atomic<bool>> t_table_waiting;
 	bool&                                     Pending() noexcept { return Spec::On() ? t_table_pending : table_pending; }
 	std::shared_ptr<const std::atomic<bool>>& Waiting() noexcept { return Spec::On() ? t_table_waiting : table_waiting; }
-	// ARCH_SPEC_PIPECACHE_SPLIT: the cache's m_mutex, offered for the lookup's scope (SplitOffer): on the GPU thread, a
+	// KYTY_SPEC_PIPECACHE_SPLIT: the cache's m_mutex, offered for the lookup's scope (SplitOffer): on the GPU thread, a
 	// translation may be built with it released (t_split_lock); on a speculation's thread, a known program's plan read and
 	// its materialization (t_worker_split). Null otherwise.
 	static inline thread_local Common::Mutex* t_split_lock   = nullptr;
@@ -1295,7 +1295,7 @@ struct PipelineCache::ProgramCache {
 		UnlockedRead(const UnlockedRead&)            = delete;
 		UnlockedRead& operator=(const UnlockedRead&) = delete;
 	};
-	// ARCH_SPEC_PIPECACHE_SPLIT: the permutations of the programs in `programs` by their key's stage (the "Shaders:" line),
+	// KYTY_SPEC_PIPECACHE_SPLIT: the permutations of the programs in `programs` by their key's stage (the "Shaders:" line),
 	// counted by one walk at the first line printed with the switch on, then kept while `permutations_counted`: one more at
 	// each permutation stored (every push into a SourceEntry's permutations), an entry's all fewer when it leaves
 	// `programs` (erased or retired). A line printed with the switch off walks, as before, and stops the count.
@@ -1307,7 +1307,7 @@ struct PipelineCache::ProgramCache {
 	void UncountPermutations(ShaderType stage, size_t removed) {
 		if (permutations_counted) permutation_counts[static_cast<size_t>(stage)] -= removed;
 	}
-	// ARCH_SPEC_PAIR_PUSH_FIT (switch on only): this thread's last table lookup (Get) returned the refusal made at its own
+	// KYTY_SPEC_PAIR_PUSH_FIT (switch on only): this thread's last table lookup (Get) returned the refusal made at its own
 	// cursor because the shader data did not fit the push constants. Cleared by GetGraphicsPrograms before the vertex
 	// lookup it reads it after.
 	static inline thread_local bool t_push_overflow = false;
@@ -1337,7 +1337,7 @@ struct PipelineCache::ProgramCache {
 		}
 	};
 
-	// ARCH_SHADER_PREFETCH (default on; 0 off): the programs of the static precompile's inputs
+	// KYTY_SHADER_PREFETCH (default on; 0 off): the programs of the static precompile's inputs
 	// (StaticInputsPath: every shader the game ships, with the resource specialization it most likely
 	// gets) are translated on low-priority threads while the game runs, largest first, so a program
 	// met for the first time after the warmup needs only its shader module (Get). Their SPIR-V
@@ -1416,11 +1416,11 @@ struct PipelineCache::ProgramCache {
 		std::deque<Group*>                 claimed_groups;  // claimed, not taken by a worker yet
 		std::atomic<size_t>                claimed_run {0};
 		std::atomic<size_t>                followed {0};
-		// Any thread taking a program over: play met the program whose first record this is. (ARCH_SHADER_FOLLOW=0: not
+		// Any thread taking a program over: play met the program whose first record this is. (KYTY_SHADER_FOLLOW=0: not
 		// followed.)
 		void Follow(uint32_t record) {
 			static const bool off = [] {
-				const char* value = std::getenv("ARCH_SHADER_FOLLOW");
+				const char* value = std::getenv("KYTY_SHADER_FOLLOW");
 				return value != nullptr && std::string_view(value) == "0";
 			}();
 			if (off || record >= by_record.size()) return;
@@ -1468,7 +1468,7 @@ struct PipelineCache::ProgramCache {
 		// The next group for a worker: the next pending one of the windows, the newest first, then a claimed one, or null
 		// (`seen`: the windows opened and the groups claimed by then). The claimed ones last of these: with every worker at
 		// them first, or one, too few ran ahead of play, and a new player's first seconds had two frames of 140-250 ms more
-		// (programs the GPU thread translated itself, or waited for while a worker did all their forms; ArchGPU v3 S369).
+		// (programs the GPU thread translated itself, or waited for while a worker did all their forms; KytyPS5 v3 S369).
 		Group* Followed(uint64_t* seen = nullptr) {
 			std::lock_guard lock(follow_mutex);
 			if (seen != nullptr) *seen = generation;
@@ -1520,7 +1520,7 @@ struct PipelineCache::ProgramCache {
 	// the game starts the prefetch once done.
 	std::atomic<Prefetch*> prefetch_live {nullptr};
 	// Whether the prefetch is over, for a game held until it is (PipelineCache::HoldForShaderPrefetch): 0 not yet (or not
-	// started yet), 1 every program translated, 2 none runs (ARCH_SHADER_PREFETCH=0, no inputs, no scratch file).
+	// started yet), 1 every program translated, 2 none runs (KYTY_SHADER_PREFETCH=0, no inputs, no scratch file).
 	std::atomic<uint32_t> prefetch_end {0};
 
 	// Heap bytes of a prefetched group by part (container capacities, list and string nodes; allocator headers left
@@ -1576,7 +1576,7 @@ struct PipelineCache::ProgramCache {
 		return XXH3_64bits_withSeed(back_code.data(), back_code.size_bytes(), XXH3_64bits(code.data(), code.size_bytes()));
 	}
 
-	// The shaders' translations kept between sessions (ARCH_PREFETCH_CACHE, default on; 0 off. Issue #200, after
+	// The shaders' translations kept between sessions (KYTY_PREFETCH_CACHE, default on; 0 off. Issue #200, after
 	// Psychowarden's patch): <game>.prefetch beside the static inputs holds their SPIR-V and plans, and <game>.prefetch.idx
 	// lists the programs translated (their keys, their plans' and modules' places in it, the modules' infos), appended as
 	// they are done. The start-up warmup (24 GB of RAM or more) takes a recorded input's plan and module from it where it
@@ -1589,7 +1589,7 @@ struct PipelineCache::ProgramCache {
 	// hash, a plan's bytes against theirs.
 	static bool PrefetchCacheEnabled() {
 		static const bool enabled = [] {
-			const char* value = std::getenv("ARCH_PREFETCH_CACHE");
+			const char* value = std::getenv("KYTY_PREFETCH_CACHE");
 			return value == nullptr || std::string_view(value) != "0";
 		}();
 		return enabled;
@@ -1606,12 +1606,12 @@ struct PipelineCache::ProgramCache {
 
 	// What the translations are good for: the inputs' identity (the title, GPU and driver), this executable (its revision,
 	// size and time: another build may translate otherwise), the translation features, the compute subgroup size and the
-	// settings the translation reads. Empty when the executable's file cannot be told. ARCH_PREFETCH_CACHE_BUILD=<id> (a
+	// settings the translation reads. Empty when the executable's file cannot be told. KYTY_PREFETCH_CACHE_BUILD=<id> (a
 	// development build's: tools/local/deck gives the translator sources' hash) stands for the executable: builds with
 	// the same translator keep the cache (a Steam Deck translates ~1,200 programs again otherwise, for minutes).
 	static std::string PrefetchCacheKey(const std::string& identity, uint32_t host_subgroup_size) {
 		std::string build;
-		if (const char* id = std::getenv("ARCH_PREFETCH_CACHE_BUILD"); id != nullptr && *id != 0) {
+		if (const char* id = std::getenv("KYTY_PREFETCH_CACHE_BUILD"); id != nullptr && *id != 0) {
 			build = fmt::format("build {}", id);
 		} else {
 			const auto exe = LocalPlatform::ExecutablePath();
@@ -1622,11 +1622,11 @@ struct PipelineCache::ProgramCache {
 			if (error) return {};
 			const auto time = std::filesystem::last_write_time(path, error);
 			if (error) return {};
-			build = fmt::format("{}|{}|{}", ARCH_GIT_REVISION, size, static_cast<int64_t>(time.time_since_epoch().count()));
+			build = fmt::format("{}|{}|{}", KYTY_GIT_REVISION, size, static_cast<int64_t>(time.time_since_epoch().count()));
 		}
 		auto key = fmt::format("{}|{}|features {}|subgroup {}", identity, build,
 		                       ShaderRecompiler::Frontend::TranslatorFeatureSet(), host_subgroup_size);
-		for (const char* name: {"ARCH_LANE_LOCAL", "ARCH_PS_WAVE_OR", "ARCH_PS_WAVE64", "ARCH_COMPUTE_WAVE64"}) {
+		for (const char* name: {"KYTY_LANE_LOCAL", "KYTY_PS_WAVE_OR", "KYTY_PS_WAVE64", "KYTY_COMPUTE_WAVE64"}) {
 			const char* value = std::getenv(name);
 			key += fmt::format("|{}={}", name, value != nullptr ? value : "");
 		}
@@ -2051,7 +2051,7 @@ struct PipelineCache::ProgramCache {
 
 	// Whether a program the GPU thread translates (Get, BuildUnlocked: both choose here) is made in its portable form:
 	// `specialization`, its draw's, is then that form. Not where it has none (no buffer whose format can be read at run
-	// time), nor where the release's recorded play holds the exact one (ARCH_PREFETCH_FORMS). A dispatch's is
+	// time), nor where the release's recorded play holds the exact one (KYTY_PREFETCH_FORMS). A dispatch's is
 	// always the portable one: the store holds a compute pipeline in both. No lock needed (BuildUnlocked holds none): the
 	// release's forms are read-only once `ready`, and live as long as this cache.
 	bool MadePortable(const ProgramKey& key, const ShaderRecompiler::IR::ShaderInfo& info,
@@ -2100,8 +2100,8 @@ struct PipelineCache::ProgramCache {
 	// ReadRelease on a thread of its own, from the warmup's start (PipelineCache::RunWarmup): what the GPU thread translates
 	// while the warmup runs is then made in the form the warmup and the prefetch give it. The prefetch's loader waits for it.
 	void ReadReleaseThread(std::filesystem::path path, uint32_t host_subgroup_size) {
-		LocalPlatform::SetThreadName("Arch.Prefetch");
-		LocalPlatform::MakeBackgroundThread(std::getenv("ARCH_RENDER_CPUS"));
+		LocalPlatform::SetThreadName("Kyty.Prefetch");
+		LocalPlatform::MakeBackgroundThread(std::getenv("KYTY_RENDER_CPUS"));
 		ReadRelease(path, host_subgroup_size);
 	}
 	void ReadReleaseBeside(std::filesystem::path path, uint32_t host_subgroup_size) {
@@ -2115,7 +2115,7 @@ struct PipelineCache::ProgramCache {
 	// starts the translation: first the programs of this PC's recorded play (`recorded`, the warmup's records when it
 	// translated none) in the order they were first met, then the rest, the biggest first. A PC without recorded play
 	// (`recorded` and `warm` empty: a new install) takes the release's instead (`released`, a recorded seed file; its
-	// compute records made for `host_subgroup_size`); with ARCH_PREFETCH_FORMS every PC takes it, after its own: the
+	// compute records made for `host_subgroup_size`); with KYTY_PREFETCH_FORMS every PC takes it, after its own: the
 	// records its recording lacks (`held`: the RecordDigests, sorted, of those the warmup translated), of any program.
 	void StartPrefetch(std::filesystem::path path, std::string identity, std::vector<ProgramKey> warm,
 	                   std::vector<uint64_t> held, std::vector<std::vector<uint32_t>> recorded, std::filesystem::path released,
@@ -2125,8 +2125,8 @@ struct PipelineCache::ProgramCache {
 		prefetch->loader = std::thread([this, path = std::move(path), identity = std::move(identity),
 		                                warm = std::move(warm), held = std::move(held), recorded = std::move(recorded),
 		                                released = std::move(released), host_subgroup_size]() mutable {
-			LocalPlatform::SetThreadName("Arch.Prefetch");
-			LocalPlatform::MakeBackgroundThread(std::getenv("ARCH_RENDER_CPUS"));
+			LocalPlatform::SetThreadName("Kyty.Prefetch");
+			LocalPlatform::MakeBackgroundThread(std::getenv("KYTY_RENDER_CPUS"));
 			auto&      p     = *prefetch;
 			const auto begin = std::chrono::steady_clock::now();
 			// The release's recorded play (other PCs' tours of every world and players' play: the release's
@@ -2134,7 +2134,7 @@ struct PipelineCache::ProgramCache {
 			// went biggest first and had not reached the level's programs when the game got there: entering 1-1, the render
 			// thread translated ~490 programs (~1.1 s: a first frame of 1.1-1.2 s, 16-18 slow frames). Taken over now as
 			// from a recording of its own: a first frame of 0.4 s, 9 slow frames, none translated there.
-			// (ARCH_PREFETCH_FORMS: for a PC with recorded play too, after its own.)
+			// (KYTY_PREFETCH_FORMS: for a PC with recorded play too, after its own.)
 			const bool alone = recorded.empty() && warm.empty();
 			const auto own   = static_cast<uint32_t>(recorded.size()); // (the first of `recorded`: this PC's own)
 			if (release.reader.joinable()) release.reader.join();
@@ -2244,9 +2244,9 @@ struct PipelineCache::ProgramCache {
 			// played on this PC yet) on half: they ran into the play, on the other half of the render thread's core too.
 			// Standing at 1-1 on an 8-core laptop, the render thread took 24.2-25.2 ms a frame beside 4 prefetch threads,
 			// 21.6 ms beside 2 and 19.4 ms once the prefetch was done (all of it: 3.5 minutes on 4 threads, 5.5 on 2).
-			// ARCH_SHADER_PREFETCH_THREADS: that many all along.
+			// KYTY_SHADER_PREFETCH_THREADS: that many all along.
 			p.gentle_threads = std::max(1u, threads / 2);
-			if (const char* value = std::getenv("ARCH_SHADER_PREFETCH_THREADS"); value != nullptr && *value != '\0')
+			if (const char* value = std::getenv("KYTY_SHADER_PREFETCH_THREADS"); value != nullptr && *value != '\0')
 				p.gentle_threads = threads = std::clamp(static_cast<uint32_t>(std::strtoul(value, nullptr, 10)), 1u, 64u);
 			// (The release's play orders the work alone: it names most of the game's programs, translated on the gentle
 			// threads as without it.)
@@ -2265,9 +2265,9 @@ struct PipelineCache::ProgramCache {
 				prefetch_end.store(1, std::memory_order_release);
 			}
 			for (uint32_t t = 0; t < threads; ++t) p.threads.emplace_back([this, t] { PrefetchWork(t); });
-			// (ARCH_SHADER_FOLLOW_THREADS: that many helpers, 0 none.)
+			// (KYTY_SHADER_FOLLOW_THREADS: that many helpers, 0 none.)
 			uint32_t helpers = p.by_record.empty() ? 0 : 2;
-			if (const char* value = std::getenv("ARCH_SHADER_FOLLOW_THREADS"); value != nullptr && *value != '\0')
+			if (const char* value = std::getenv("KYTY_SHADER_FOLLOW_THREADS"); value != nullptr && *value != '\0')
 				helpers = std::min(static_cast<uint32_t>(std::strtoul(value, nullptr, 10)), 16u);
 			for (uint32_t t = 0; t < helpers; ++t) p.threads.emplace_back([this] { FollowWork(); });
 		});
@@ -2289,8 +2289,8 @@ struct PipelineCache::ProgramCache {
 	}
 
 	void PrefetchWork(uint32_t worker) {
-		LocalPlatform::SetThreadName("Arch.Prefetch");
-		LocalPlatform::MakeBackgroundThread(std::getenv("ARCH_RENDER_CPUS"));
+		LocalPlatform::SetThreadName("Kyty.Prefetch");
+		LocalPlatform::MakeBackgroundThread(std::getenv("KYTY_RENDER_CPUS"));
 		auto& p = *prefetch;
 		while (!p.stop.load(std::memory_order_relaxed)) {
 			// The recorded programs after those the game met first.
@@ -2335,7 +2335,7 @@ struct PipelineCache::ProgramCache {
 		}
 	}
 
-	// While the PC has less physical memory left than ARCH_PREFETCH_MIN_AVAIL_MB (default 1024 MiB), the prefetch makes
+	// While the PC has less physical memory left than KYTY_PREFETCH_MIN_AVAIL_MB (default 1024 MiB), the prefetch makes
 	// none of the programs play has not met (they are for later): its translations, SPIR-V and plan file add to the paging
 	// the PC is doing then, the game loading beside it on 16 GB (issue #50: a bug check 0x1A in a protection change of the
 	// game's memory, while a level loaded with the prefetch translating 20,000 programs). Returns the group play met that
@@ -2343,7 +2343,7 @@ struct PipelineCache::ProgramCache {
 	// null once there is memory again.
 	static Prefetch::Group* WaitForMemory(Prefetch& p) {
 		static const uint64_t minimum = [] {
-			const char* value = std::getenv("ARCH_PREFETCH_MIN_AVAIL_MB");
+			const char* value = std::getenv("KYTY_PREFETCH_MIN_AVAIL_MB");
 			return (value != nullptr && *value != '\0' ? std::strtoull(value, nullptr, 10) : uint64_t {1024}) << 20u;
 		}();
 		static std::atomic<uint32_t> reports {0};
@@ -2390,8 +2390,8 @@ struct PipelineCache::ProgramCache {
 	// A helper of the prefetch: idle but for the windows of programs play just met (Follow), which it translates beside
 	// the workers (each busy with a program of its own, up to ~100 ms) and the render thread meeting them.
 	void FollowWork() {
-		LocalPlatform::SetThreadName("Arch.Follow");
-		LocalPlatform::MakeBackgroundThread(std::getenv("ARCH_RENDER_CPUS"));
+		LocalPlatform::SetThreadName("Kyty.Follow");
+		LocalPlatform::MakeBackgroundThread(std::getenv("KYTY_RENDER_CPUS"));
 		auto& p = *prefetch;
 		while (!p.stop.load(std::memory_order_relaxed) && p.finished.load(std::memory_order_relaxed) < p.groups.size()) {
 			uint64_t seen = 0;
@@ -2405,15 +2405,15 @@ struct PipelineCache::ProgramCache {
 		}
 	}
 
-	// The group's plan to the scratch file (ARCH_PLAN_SPILL=0 keeps it in memory): 20K plans were ~2.5 GB of RAM.
+	// The group's plan to the scratch file (KYTY_PLAN_SPILL=0 keeps it in memory): 20K plans were ~2.5 GB of RAM.
 	static bool PlanSpillEnabled() {
 		static const bool enabled = [] {
-			const char* value = std::getenv("ARCH_PLAN_SPILL");
+			const char* value = std::getenv("KYTY_PLAN_SPILL");
 			return value == nullptr || std::string_view(value) != "0";
 		}();
 		return enabled;
 	}
-	// Whether a spilled plan's linear SRT plan stays in memory (ARCH_PREFETCH_LINEAR=1|0; default: not with 16 GiB or
+	// Whether a spilled plan's linear SRT plan stays in memory (KYTY_PREFETCH_LINEAR=1|0; default: not with 16 GiB or
 	// less for the emulator, LocalPlatform::EmulatorMemory). Kept, it is ready the moment the game first uses the
 	// program; but the prefetch translates every
 	// program of the game and a session uses few of them: 16 GB simulated, 1-1 for 6 min, 21,785 prefetched, ~1,000
@@ -2422,7 +2422,7 @@ struct PipelineCache::ProgramCache {
 	// the render thread's each.
 	static bool PrefetchKeepsLinear() {
 		static const bool keeps = [] {
-			const char* value = std::getenv("ARCH_PREFETCH_LINEAR");
+			const char* value = std::getenv("KYTY_PREFETCH_LINEAR");
 			if (value != nullptr && *value != '\0') return *value != '0';
 			const auto ram = LocalPlatform::EmulatorMemory();
 			return ram == 0 || ram > (uint64_t {16} << 30u);
@@ -2739,7 +2739,7 @@ struct PipelineCache::ProgramCache {
 			NotePipelineKeyModule(module, options.shader_hash, XXH3_64bits(spirv.data(), spirv.size() * sizeof(uint32_t)),
 			                      spirv.size() * sizeof(uint32_t));
 		}
-		if (!stored) SetVulkanObjectNameF(device, module, "Arch.Shader.{}[0x{:016x}]", stage_name, options.shader_hash);
+		if (!stored) SetVulkanObjectNameF(device, module, "Kyty.Shader.{}[0x{:016x}]", stage_name, options.shader_hash);
 		return module;
 	}
 
@@ -2856,7 +2856,7 @@ struct PipelineCache::ProgramCache {
 		if (index != LocalShaderWarmup::NoShader) recorded_programs[found.handle.id] = index;
 	}
 
-	// (ARCH_TABLE_NEEDED_ONLY) A find-only lookup of `specialization` found no program of `entry`: PipelineCache::TableMiss
+	// (KYTY_TABLE_NEEDED_ONLY) A find-only lookup of `specialization` found no program of `entry`: PipelineCache::TableMiss
 	// filled where the caller asked for it. Returns the empty program that lookup gives.
 	ShaderProgram NoteTableMiss(std::unordered_map<ProgramKey, SourceEntry, ProgramKeyHash>::const_iterator entry, bool table_mode,
 	                            const ShaderRecompiler::IR::ResourceSpecialization& specialization) const {
@@ -2890,7 +2890,7 @@ struct PipelineCache::ProgramCache {
 		return {};
 	}
 
-	// ARCH_SPEC_PIPECACHE_SPLIT (Get's translation on the GPU thread, normal mode; `split` held by this thread, the
+	// KYTY_SPEC_PIPECACHE_SPLIT (Get's translation on the GPU thread, normal mode; `split` held by this thread, the
 	// specialization of a known program materialized under it): the program built with `split` released, as the locked
 	// build makes it: TranslateProgram; for a new program its plan (ExtractResourcePlan) and its materialization over this
 	// lookup's runtime; the portable choice (MadePortable, a known program's plan read under the lock first);
@@ -3008,7 +3008,7 @@ struct PipelineCache::ProgramCache {
 	// A pair's vertex program, looked up after its pixel program: its push data start where the pixel program's end. While the
 	// pixel program's table translation is pending that is not known, and the vertex program was asked for at the start all the
 	// same: a translation no draw of the pair could use (about one in eight of those asked for coming into one hall of Demon's
-	// Souls), which the pair then waited for too. ARCH_TABLE_NEEDED_ONLY: not asked for until the pixel program is there; the
+	// Souls), which the pair then waited for too. KYTY_TABLE_NEEDED_ONLY: not asked for until the pixel program is there; the
 	// answer is the pixel program's (Pending, Waiting).
 	ShaderProgram GetVertex(const ShaderParams& params, ShaderVertexInputInfo& input_info, uint32_t& push_data_cursor, bool table_mode,
 	                        uint32_t table_portable) {
@@ -3019,7 +3019,7 @@ struct PipelineCache::ProgramCache {
 
 	template <typename InputInfo>
 	// `table_mode`: the permutation compiled in table mode (ShaderRecompiler::IR::EnterTableMode), empty
-	// when the program does not allow it. `table_reduced` (table mode, ARCH_SPEC_PAIR_PUSH_FIT's retry only): its reduced
+	// when the program does not allow it. `table_reduced` (table mode, KYTY_SPEC_PAIR_PUSH_FIT's retry only): its reduced
 	// form (CompileOptions::table_reduce_user_data), a permutation of its own.
 	ShaderProgram Get(const ShaderParams& params, InputInfo& input_info,
 	                  uint32_t& push_data_cursor, bool table_mode = false, uint32_t table_portable = 0,
@@ -3075,7 +3075,7 @@ struct PipelineCache::ProgramCache {
 				Unpin(entry->second);
 				// (A warmup beside the game may be making pipelines of its permutations: kept until it is done. So too while
 				// table pipelines made ahead (mode 4) are queued or building, and while a lookup reads a plan with the lock
-				// released (ARCH_SPEC_PIPECACHE_SPLIT): ReleaseRetired.)
+				// released (KYTY_SPEC_PIPECACHE_SPLIT): ReleaseRetired.)
 				if (warming || ahead_pipeline_builds != 0 || unlocked_readers != 0) {
 					retired.push_back(programs.extract(entry));
 				} else {
@@ -3091,7 +3091,7 @@ struct PipelineCache::ProgramCache {
 				std::vector<uint32_t>().swap(entry->second.warm_back_code);
 			}
 		}
-		// ARCH_SPEC_PIPECACHE_SPLIT: a speculation's lookup reads the plan and materializes with the lock released; the entry
+		// KYTY_SPEC_PIPECACHE_SPLIT: a speculation's lookup reads the plan and materializes with the lock released; the entry
 		// found again after each (gone: refused). (Mode 0: no speculation thread; the global read first.)
 		Common::Mutex* const worker_split = Spec::On() ? t_worker_split : nullptr;
 		if (entry != programs.end()) {
@@ -3150,7 +3150,7 @@ struct PipelineCache::ProgramCache {
 			const ShaderRecompiler::IR::ResourceSpecialization* borrowed_specialization = nullptr;
 			bool                                                materialized            = false;
 			if (worker_split != nullptr) {
-				// ARCH_SPEC_PIPECACHE_SPLIT: over a private copy of the specialization guard, made under the lock (the shared
+				// KYTY_SPEC_PIPECACHE_SPLIT: over a private copy of the specialization guard, made under the lock (the shared
 				// one is written by a materialization), with the lock released (UnlockedRead: the plan is immutable, and no
 				// entry is freed nor plan swept while it is out); then the entry found again (gone: refused). The copy, with
 				// what this materialization taught it, is published back as the shared guard when the shared one is still the
@@ -3198,7 +3198,7 @@ struct PipelineCache::ProgramCache {
 				return layout.push_data_start_dword == ShaderRecompiler::IR::PushData::StartFor(
 				    push_data_cursor, layout.ShaderDataDwords());
 			};
-			// (ARCH_SPEC_PAIR_PUSH_FIT: the reduced form found by a lookup asking for it alone; a refusal for push constants
+			// (KYTY_SPEC_PAIR_PUSH_FIT: the reduced form found by a lookup asking for it alone; a refusal for push constants
 			// made at another cursor passed over, so this cursor's own lookup is made.)
 			const bool push_fit         = table_mode && PairPushFitOn();
 			const auto find_permutation = [&] { return std::ranges::find_if(
@@ -3354,7 +3354,7 @@ struct PipelineCache::ProgramCache {
 				if (reports.fetch_add(1, std::memory_order_relaxed) < 200)
 					std::printf("Table: %s 0x%016llx: %s", label, static_cast<unsigned long long>(params.hash),
 					            job->refused.c_str());
-				// (ARCH_SPEC_PAIR_PUSH_FIT: a refusal for push constants is this cursor's alone. Noted with the switch on, so
+				// (KYTY_SPEC_PAIR_PUSH_FIT: a refusal for push constants is this cursor's alone. Noted with the switch on, so
 				// a refusal made before it was turned on matches any cursor, as with it off.)
 				if (PairPushFitOn() && job->refused.find(ShaderRecompiler::IR::TablePushOverflowText) != std::string::npos)
 					permutation.table_overflow_cursor = job->push_data_cursor;
@@ -3366,7 +3366,7 @@ struct PipelineCache::ProgramCache {
 				if (stored.table_overflow_cursor == push_data_cursor) t_push_overflow = true; // (set with the switch on only)
 				return {};
 			}
-			if (TableFormatIndexOn()) // (TableFormatOnlyBuffers' index: ARCH_TABLE_FORMAT_INDEX only, mode 0 as before)
+			if (TableFormatIndexOn()) // (TableFormatOnlyBuffers' index: KYTY_TABLE_FORMAT_INDEX only, mode 0 as before)
 				by_program.try_emplace(&stored.program, std::pair {&entry->second, &stored});
 			publish_stage(stored.program);
 			stored.program.bindings.AdvancePushData(push_data_cursor);
@@ -3377,7 +3377,7 @@ struct PipelineCache::ProgramCache {
 		// this draw, and its modules are taken over.
 		if (entry == programs.end()) {
 			if (auto* group = PrefetchedGroup(params, adopt_only)) {
-				// ARCH_SPEC_PIPECACHE_SPLIT: the group (taken: this lookup's alone until it moves or goes back) materialized
+				// KYTY_SPEC_PIPECACHE_SPLIT: the group (taken: this lookup's alone until it moves or goes back) materialized
 				// with the lock released; a program made meanwhile (the GPU thread's lookup, which found the group taken,
 				// translated it): the group goes back, the lookup refused.
 				bool group_materialized = false;
@@ -3412,7 +3412,7 @@ struct PipelineCache::ProgramCache {
 				group->plan.reset();
 			}
 		}
-		// (ARCH_PIPELINE_SOURCE_LOG: a PROGSRC line per permutation made here - adopted from the prefetch or translated -
+		// (KYTY_PIPELINE_SOURCE_LOG: a PROGSRC line per permutation made here - adopted from the prefetch or translated -
 		// with its time.)
 		const auto source_begin = PipelineSourceLog() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {};
 		bool       translated_here = false;
@@ -3435,7 +3435,7 @@ struct PipelineCache::ProgramCache {
 				            known_program ? "specialization" : "program");
 			}, SlowLog::HitchThreshold());
 			LiveCensus::WaitScope compiling(LiveCensus::WaitCompile);
-			// ARCH_SPEC_PIPECACHE_SPLIT: built with the lock released, published under it (BuildUnlocked: it returns the
+			// KYTY_SPEC_PIPECACHE_SPLIT: built with the lock released, published under it (BuildUnlocked: it returns the
 			// lookup's result when the permutation found or made meanwhile is taken instead; else the permutation is
 			// published in `entry`).
 			if (auto* const split = t_split_lock; split != nullptr && !table_mode) {
@@ -3502,7 +3502,7 @@ struct PipelineCache::ProgramCache {
 		publish_stage(permutation.program);
 		permutation.program.bindings.AdvancePushData(push_data_cursor);
 
-		// (ARCH_SPEC_PIPECACHE_SPLIT: the running counts, the same numbers, instead of a walk over every program under the
+		// (KYTY_SPEC_PIPECACHE_SPLIT: the running counts, the same numbers, instead of a walk over every program under the
 		// lock at each new permutation; the walk made once when the count starts.)
 		std::array<size_t, static_cast<size_t>(ShaderType::Mesh) + 1> counts {};
 		if (PipecacheSplitOn()) {
@@ -3529,7 +3529,7 @@ struct PipelineCache::ProgramCache {
 		return permutation.handle;
 	}
 
-	// Warmup recompiles on ARCH_SHADER_WARMUP_THREADS workers (default 1: this thread
+	// Warmup recompiles on KYTY_SHADER_WARMUP_THREADS workers (default 1: this thread
 	// only). Recompiling a record is pure, so workers translate a chunk to SPIR-V and make its module, and
 	// TranslateWarmup registers the results in its order; a worker's result for a record it then skips is dropped.
 	struct WarmJob {
@@ -3543,12 +3543,12 @@ struct PipelineCache::ProgramCache {
 		bool                                     cached = false;   // from the shader cache (no result: TakeDiskTranslation)
 	};
 
-	// In front of the game ARCH_SHADER_WARMUP_THREADS (default 16); beside it ARCH_SHADER_WARMUP_BACKGROUND_THREADS
+	// In front of the game KYTY_SHADER_WARMUP_THREADS (default 16); beside it KYTY_SHADER_WARMUP_BACKGROUND_THREADS
 	// (default SpareThreads).
 	static uint32_t WarmupThreads(bool background) {
 		const uint32_t fallback = background ? SpareThreads() : 16;
 		uint32_t       threads  = fallback;
-		const char* name = background ? "ARCH_SHADER_WARMUP_BACKGROUND_THREADS" : "ARCH_SHADER_WARMUP_THREADS";
+		const char* name = background ? "KYTY_SHADER_WARMUP_BACKGROUND_THREADS" : "KYTY_SHADER_WARMUP_THREADS";
 		if (const char* value = std::getenv(name); value && *value) {
 			const auto end    = value + std::strlen(value);
 			const auto parsed = std::from_chars(value, end, threads);
@@ -3726,8 +3726,8 @@ struct PipelineCache::ProgramCache {
 		static constexpr size_t Window = 512;
 		void Run() {
 			if (background) {
-				LocalPlatform::SetThreadName("Arch.Warmup");
-				LocalPlatform::MakeBackgroundThread(std::getenv("ARCH_RENDER_CPUS"));
+				LocalPlatform::SetThreadName("Kyty.Warmup");
+				LocalPlatform::MakeBackgroundThread(std::getenv("KYTY_RENDER_CPUS"));
 			}
 			for (;;) {
 				const size_t n = taken.fetch_add(1, std::memory_order_relaxed);
@@ -3776,7 +3776,7 @@ struct PipelineCache::ProgramCache {
 	}
 
 	// The recording's records translated (warm_permutations: each record's permutation). In front of the game
-	// (ARCH_SHADER_WARMUP_BACKGROUND=0, a -Precompile run): newest first, until ARCH_SHADER_WARMUP_SECONDS. Beside it
+	// (KYTY_SHADER_WARMUP_BACKGROUND=0, a -Precompile run): newest first, until KYTY_SHADER_WARMUP_SECONDS. Beside it
 	// (`background`): every record in WarmOrder, each registered under `mutex` (the pipeline cache's) by this thread
 	// alone - a worker below normal priority holding it while the game's threads kept every CPU would hold up the
 	// render thread. The game's Get may have made the program meanwhile, or the permutation: a record then adds what
@@ -3872,7 +3872,7 @@ struct PipelineCache::ProgramCache {
 		if (entry == programs.end() || entry->second.source_digest != seed.digest) return nullptr;
 		auto& source               = entry->second;
 		auto  table_specialization = AheadSpecialization(seed);
-		// (ARCH_SPEC_PAIR_PUSH_FIT's reduced forms are not the plain program's: passed over; so is a refusal for push
+		// (KYTY_SPEC_PAIR_PUSH_FIT's reduced forms are not the plain program's: passed over; so is a refusal for push
 		// constants made at another cursor, as Get's find passes it over.)
 		for (const auto& job: source.table_jobs)
 			if (job->push_data_cursor == cursor && job->specialization == table_specialization && !job->table_reduced)
@@ -4167,11 +4167,11 @@ struct PipelineCache::ProgramCache {
 
 	void TranslateWarmup(Common::Mutex& mutex, bool background, const std::atomic<bool>& stop) {
 		const auto begin = std::chrono::steady_clock::now();
-		// At most a minute of start-up warmup (ARCH_SHADER_WARMUP_SECONDS; 0: all recorded inputs, as a precompile run,
-		// ARCH_SHADER_WARMUP_ONLY, takes them): with an empty driver cache (the first launch, a driver update) its ~4400
+		// At most a minute of start-up warmup (KYTY_SHADER_WARMUP_SECONDS; 0: all recorded inputs, as a precompile run,
+		// KYTY_SHADER_WARMUP_ONLY, takes them): with an empty driver cache (the first launch, a driver update) its ~4400
 		// pipelines took 4.5 minutes; the rest are built at their first use and cached from then on.
-		uint32_t budget_seconds = std::getenv("ARCH_SHADER_WARMUP_ONLY") != nullptr ? 0 : 60;
-		if (const char* value = std::getenv("ARCH_SHADER_WARMUP_SECONDS"); value && *value) {
+		uint32_t budget_seconds = std::getenv("KYTY_SHADER_WARMUP_ONLY") != nullptr ? 0 : 60;
+		if (const char* value = std::getenv("KYTY_SHADER_WARMUP_SECONDS"); value && *value) {
 			const auto end = value + std::strlen(value);
 			const auto parsed = std::from_chars(value, end, budget_seconds);
 			if (parsed.ec != std::errc {} || parsed.ptr != end || budget_seconds > 3600) budget_seconds = 0;
@@ -4357,7 +4357,7 @@ public:
 	explicit CompileWorkers(uint32_t count, bool background = false): m_background(background) {
 		for (uint32_t i = 0; i < count; i++)
 			m_threads.emplace_back([this] {
-				if (m_background) LocalPlatform::MakeBackgroundThread(std::getenv("ARCH_RENDER_CPUS"));
+				if (m_background) LocalPlatform::MakeBackgroundThread(std::getenv("KYTY_RENDER_CPUS"));
 				Run();
 			});
 	}
@@ -4369,7 +4369,7 @@ public:
 		m_wake.notify_all();
 		for (auto& thread: m_threads) thread.join();
 	}
-	ARCH_CLASS_NO_COPY(CompileWorkers);
+	KYTY_CLASS_NO_COPY(CompileWorkers);
 	// (Mode 4, the table workers) Three lanes, each in push order: a worker takes the park lane's front first (a compile a
 	// worker entry is parked on: ParkCompiling), then the asked-for lane's (a job something waits for: every job outside
 	// mode 4), and the background lane's (plan preloads, housekeeping) only when both are empty, so a preload never starts
@@ -4463,10 +4463,10 @@ PipelineCache::CompileWorkers& PipelineCache::OptimizeWorkers() {
 // Boletaria 1-1 from the title, 105 s) stalled 17.8 s on compiles in 26 frames instead of 31.4 s in 51, and every one of
 // the 821 unoptimized pipelines was replaced by its optimized build. (An AMD RX 6700 XT's driver crash at the first
 // compute pipelines, which kept AMD's Windows driver out, was native wave64 on RDNA2: the unoptimized build was not the
-// cause; that driver is not measured yet.) ARCH_PIPELINE_FAST_BUILD=1 / 0 chooses either on any GPU.
+// cause; that driver is not measured yet.) KYTY_PIPELINE_FAST_BUILD=1 / 0 chooses either on any GPU.
 static PipelineBuild FirstBuild(const GraphicContext& graphics) {
 	static const int fast = [] {
-		const char* value = std::getenv("ARCH_PIPELINE_FAST_BUILD");
+		const char* value = std::getenv("KYTY_PIPELINE_FAST_BUILD");
 		return value == nullptr ? -1 : (std::string_view(value) != "0" ? 1 : 0);
 	}();
 	static const bool measured = [&] {
@@ -4514,8 +4514,8 @@ struct {
 	std::atomic<uint64_t> kept {0}, evicted {0}, remade {0}, remake_us {0}, remake_max_us {0}, scene {0};
 } g_pipeline_evictions;
 
-// ARCH_PIPELINE_EVICT: 0 keeps every pipeline, 2 (a test) evicts whatever the video memory in use; set, it evicts on any
-// GPU, else only on one short of video memory (GraphicContext::small_video_memory, under 12 GiB). ARCH_PIPELINE_EVICT_SECONDS:
+// KYTY_PIPELINE_EVICT: 0 keeps every pipeline, 2 (a test) evicts whatever the video memory in use; set, it evicts on any
+// GPU, else only on one short of video memory (GraphicContext::small_video_memory, under 12 GiB). KYTY_PIPELINE_EVICT_SECONDS:
 // the idle time (default 180 s, at least 5).
 struct EvictSettings {
 	bool                     set    = false;
@@ -4526,8 +4526,8 @@ struct EvictSettings {
 const EvictSettings& PipelineEvictSettings() {
 	static const EvictSettings settings = [] {
 		EvictSettings out;
-		const char*   evict   = std::getenv("ARCH_PIPELINE_EVICT");
-		const char*   seconds = std::getenv("ARCH_PIPELINE_EVICT_SECONDS");
+		const char*   evict   = std::getenv("KYTY_PIPELINE_EVICT");
+		const char*   seconds = std::getenv("KYTY_PIPELINE_EVICT_SECONDS");
 		out.set               = evict != nullptr && *evict != '\0';
 		out.on                = !out.set || std::string_view(evict) != "0";
 		out.always            = out.set && std::string_view(evict) == "2";
@@ -4541,7 +4541,7 @@ const EvictSettings& PipelineEvictSettings() {
 // Whether the worlds the game left take their pipelines along (EvictIdlePipelines): with 16 GiB or less for the emulator
 // (LocalPlatform::EmulatorMemory), where the NVIDIA driver's ~220 KB of RAM a pipeline counts (16 GB, six worlds: its
 // pools 2.0 GB kept, 1.0 GB swept), or
-// ARCH_PIPELINE_EVICT set. With more RAM the sweep saved nothing needed and cost its remakes: an RTX 2080 Ti (32 GB)
+// KYTY_PIPELINE_EVICT set. With more RAM the sweep saved nothing needed and cost its remakes: an RTX 2080 Ti (32 GB)
 // remade 1,096 of them from the static store at 4.8 ms each, up to 137 ms (issue #129), not the 0.4 ms of a 5090.
 bool SweepsWorldsLeft() {
 	static const bool sweeps = [] {
@@ -4639,12 +4639,12 @@ uint64_t PipelineEvictionCount() {
 }
 
 // With the video memory in use within EvictMargin of the GPU's budget (checked every CheckFlips flips), up to MaxEvictions
-// a check of the pipelines the static store gave that no binding used for ARCH_PIPELINE_EVICT_SECONDS (default 180, at
+// a check of the pipelines the static store gave that no binding used for KYTY_PIPELINE_EVICT_SECONDS (default 180, at
 // least 5) leave it: their handles destroyed (BindPipelineHandle makes one again from the store, ~1-2 ms). Their shader
 // code is video memory: on an 8 GB GPU, a 5-minute 1-1 tour took the driver's share 0.6 -> 1.0 GB while the video memory
 // in use went past the budget (7.7 GB of 7.25); evicting every pipeline idle for 5 s there (a test: 9,946 evicted, 6,188
 // made again at 1.1 ms each, fps unchanged) kept it at 0.8 GB. Not those an optimized build will replace, and none while
-// a speculative translation (ARCH_SPECULATE) is going on or has a result unfinished: its worker binds pipelines, its
+// a speculative translation (KYTY_SPECULATE) is going on or has a result unfinished: its worker binds pipelines, its
 // commands hold them until the result is finished. The time since a pipeline's last binding is what keeps its
 // handle out of commands still to run: GPU work is never minutes behind. Only pipelines in this cache's maps: a worker's
 // result enters them on this thread, its remake set before (PipelineEvictSettings, KeepsRemake).
@@ -4675,10 +4675,10 @@ void PipelineCache::EvictIdlePipelines() {
 		m_scene_since      = now;
 		m_scene_swept      = false;
 	}
-	// (Under ARCH_SPECULATE a translation or an unfinished result is live most of the time: a check that finds one is
+	// (Under KYTY_SPECULATE a translation or an unfinished result is live most of the time: a check that finds one is
 	// tried again at the next flip, until one finds none.)
 	if (flip % CheckFlips == 0) m_evict_due = true;
-	if (!settings.on || !m_evict_due || arch_local_speculations_live.load(std::memory_order_relaxed) != 0) return;
+	if (!settings.on || !m_evict_due || kyty_local_speculations_live.load(std::memory_order_relaxed) != 0) return;
 	m_evict_due = false;
 	const bool scene_left = SweepsWorldsLeft() && !m_scene_swept && now - m_scene_since >= SceneSettle;
 	uint64_t video = 0, budget = 0;
@@ -4688,7 +4688,7 @@ void PipelineCache::EvictIdlePipelines() {
 	// (6 GB), played from Boletaria's start to the dragon, evicted 11,721 and made 5,599 of them again (9.3 s of the
 	// render thread, up to 66 ms each) while the driver's share of the video memory stayed at 830 MiB. Past
 	// MinIdleSample evicted while idle, with a quarter of them or more made again (the worlds left's remakes counted
-	// too), none is evicted while idle for the rest of the session (ARCH_PIPELINE_EVICT=2, a test, still evicts); the
+	// too), none is evicted while idle for the rest of the session (KYTY_PIPELINE_EVICT=2, a test, still evicts); the
 	// worlds left still go (SweepsWorldsLeft).
 	constexpr uint64_t MinIdleSample = 512;
 	if (m_evict_pressure && !settings.always && !m_idle_evict_off) {
@@ -4738,10 +4738,10 @@ void PipelineCache::EvictIdlePipelines() {
 	};
 	// (No translation begins while the flag is up: Translate counts itself, then waits for it; this sets it, then
 	// sees the count. One counted since the check above puts the check off to the next flip.)
-	arch_local_pipelines_evicting.store(1, std::memory_order_seq_cst);
-	if (arch_local_speculations_live.load(std::memory_order_seq_cst) != 0 ||
-	    arch_local_pipeline_recordings.load(std::memory_order_seq_cst) != 0) {
-		arch_local_pipelines_evicting.store(0, std::memory_order_seq_cst);
+	kyty_local_pipelines_evicting.store(1, std::memory_order_seq_cst);
+	if (kyty_local_speculations_live.load(std::memory_order_seq_cst) != 0 ||
+	    kyty_local_pipeline_recordings.load(std::memory_order_seq_cst) != 0) {
+		kyty_local_pipelines_evicting.store(0, std::memory_order_seq_cst);
 		m_evict_due = true;
 		return;
 	}
@@ -4751,7 +4751,7 @@ void PipelineCache::EvictIdlePipelines() {
 	// before the flag goes down: a weave worker that finds the flag down and the count unmoved read no handle destroyed
 	// here.)
 	const auto total = g_pipeline_evictions.evicted.fetch_add(evicted, std::memory_order_release) + evicted;
-	arch_local_pipelines_evicting.store(0, std::memory_order_seq_cst);
+	kyty_local_pipelines_evicting.store(0, std::memory_order_seq_cst);
 	if (scene_left && evicted < MaxEvictions) m_scene_swept = true;
 	g_pipeline_evictions.scene.fetch_add(left, std::memory_order_relaxed);
 	if (scene_left && m_scene_swept) {
@@ -4932,7 +4932,7 @@ PipelineCache::PipelineCache(GraphicContext& graphics)
 	};
 	// (Mode 4: a background job (a plan preload, housekeeping) on the table workers' background lane.)
 	m_program_cache->push_job = [this](std::function<void()> job, bool background) {
-		const bool low = background && arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+		const bool low = background && kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 		TableWorkers().Push(std::move(job), low ? CompileWorkers::Lane::Background : CompileWorkers::Lane::Asked);
 	};
 	m_program_cache->push_ahead = [this](std::function<void()> job) { AheadWorkers().Push(std::move(job)); };
@@ -4979,17 +4979,17 @@ PipelineCache::PipelineCache(GraphicContext& graphics)
 	StartupProgress::Report("Loading the pipeline cache", 0, 0);
 	InitializeStaticCache(false);
 	InitializeDriverCache();
-	// Not in the static precompile: a shell that ran the game passes its ARCH_SHADER_WARMUP(_ONLY) on.
-#ifndef ARCH_STATIC_PRECOMPILE
-	PipelineCacheLog("Shader prefetch: forms {} (ARCH_PREFETCH_FORMS={})",
+	// Not in the static precompile: a shell that ran the game passes its KYTY_SHADER_WARMUP(_ONLY) on.
+#ifndef KYTY_STATIC_PRECOMPILE
+	PipelineCacheLog("Shader prefetch: forms {} (KYTY_PREFETCH_FORMS={})",
 	                 PrefetchForms() ? "as the static store holds them" : "portable where the game translates them",
 	                 PrefetchForms() ? 1 : 0);
 	PipelineCacheLog("Pipelines in no cache: {}", FirstBuild(m_graphics) == PipelineBuild::Fast
 	                                                  ? "made unoptimized first, the optimized build replaces them "
-	                                                    "(ARCH_PIPELINE_FAST_BUILD=0: optimized at once)"
-	                                                  : "made optimized (ARCH_PIPELINE_FAST_BUILD=1: unoptimized first)");
-	// ARCH_SHADER_WARMUP: 1 (default), record, or 0 (none).
-	const char* warmup             = std::getenv("ARCH_SHADER_WARMUP");
+	                                                    "(KYTY_PIPELINE_FAST_BUILD=0: optimized at once)"
+	                                                  : "made optimized (KYTY_PIPELINE_FAST_BUILD=1: unoptimized first)");
+	// KYTY_SHADER_WARMUP: 1 (default), record, or 0 (none).
+	const char* warmup             = std::getenv("KYTY_SHADER_WARMUP");
 	bool        prefetch_by_warmup = false; // (RunWarmup starts the shader prefetch)
 	if (warmup == nullptr) warmup = "1";
 	if (IsBinaryDriverCacheKey(m_driver_cache_key) && m_driver_cache != nullptr &&
@@ -4999,15 +4999,15 @@ PipelineCache::PipelineCache(GraphicContext& graphics)
 		const auto root = std::filesystem::path("_PipelineCache") / "warmup-v2";
 		// (Its file is the game version's, its identity line the title's: PipelineCacheGameId.)
 		auto path = root / fmt::format("{:016x}", XXH3_64bits(device.data(), device.size())) / (PipelineCacheGameId() + ".shaders");
-		// ARCH_SHADER_WARMUP_FILE: another file (a fresh recording starts empty, nothing adopted).
-		const char* file = std::getenv("ARCH_SHADER_WARMUP_FILE");
+		// KYTY_SHADER_WARMUP_FILE: another file (a fresh recording starts empty, nothing adopted).
+		const char* file = std::getenv("KYTY_SHADER_WARMUP_FILE");
 		if (file != nullptr && *file != 0) path = file;
 		// No inputs for this device signature yet (a driver update, or inputs recorded on another
 		// OS): start from the newest file of the same game version and GPU (vendor and device id).
 		std::filesystem::path adopt_from;
 		std::error_code       error;
 		if ((file == nullptr || *file == 0) && !std::filesystem::exists(path, error)) {
-			const auto gpu = "ArchShaderWarmup3:" + title + device.substr(0, 1 + 8 + 1 + 8 + 1);
+			const auto gpu = "KytyShaderWarmup3:" + title + device.substr(0, 1 + 8 + 1 + 8 + 1);
 			std::filesystem::file_time_type newest {};
 			for (const auto& entry: std::filesystem::directory_iterator(root, error)) {
 				const auto candidate = entry.path() / (PipelineCacheGameId() + ".shaders");
@@ -5041,9 +5041,9 @@ PipelineCache::PipelineCache(GraphicContext& graphics)
 		if (low_ram && std::string_view(warmup) == "1")
 			PipelineCacheLog("Shader warmup: recording only (RAM {} MiB)", ram >> 20u);
 		m_program_cache->LoadWarmup(path, title + device, adopt_from);
-		// The warmup by scene (local/scene-tags.h): Demon's Souls reports the map it loads (libAmpr); ARCH_SCENE_WARMUP=0
+		// The warmup by scene (local/scene-tags.h): Demon's Souls reports the map it loads (libAmpr); KYTY_SCENE_WARMUP=0
 		// makes every recorded pipeline at start-up, as before.
-		const char* by_scene = std::getenv("ARCH_SCENE_WARMUP");
+		const char* by_scene = std::getenv("KYTY_SCENE_WARMUP");
 		m_warmup_path        = path;
 		m_scene_warmup       = (by_scene == nullptr || std::string_view(by_scene) != "0") && title.starts_with("PPSA0134");
 		if (m_scene_warmup) {
@@ -5052,14 +5052,14 @@ PipelineCache::PipelineCache(GraphicContext& graphics)
 			if (!SceneTags::Load(scenes, title + device))
 				PipelineCacheLog("Scene warmup: ignoring invalid {}", Common::PathToString(scenes));
 		}
-		// ARCH_PIPELINE_WARMUP: 1 makes them all whatever the memory, 0 none; ARCH_PIPELINE_WARMUP_VIDEO_MIB: the compute
+		// KYTY_PIPELINE_WARMUP: 1 makes them all whatever the memory, 0 none; KYTY_PIPELINE_WARMUP_VIDEO_MIB: the compute
 		// pipelines' video memory cap instead of a small card's: 1/16 of a budget under 8 GiB, 1/4 of one of 8-12 GiB (an
 		// RTX 2080 Ti's 589 MiB left 1,288 of a map's pipelines to be made when first used, ~5 ms each in the frames
 		// after a load; at 2048 MiB none was left, issue #129).
-		const char*            forced = std::getenv("ARCH_PIPELINE_WARMUP");
+		const char*            forced = std::getenv("KYTY_PIPELINE_WARMUP");
 		const std::string_view force  = forced != nullptr ? forced : "";
 		const bool             warm_pipelines = force == "1" || (force != "0" && !low_ram);
-		const char*            cap            = std::getenv("ARCH_PIPELINE_WARMUP_VIDEO_MIB");
+		const char*            cap            = std::getenv("KYTY_PIPELINE_WARMUP_VIDEO_MIB");
 		const uint64_t         budget         = m_graphics.GetTotalMemoryBudget();
 		const uint64_t         compute_video  = cap != nullptr && *cap != 0 ? std::strtoull(cap, nullptr, 10) << 20u
 		                                        : force != "1" && m_graphics.small_video_memory
@@ -5068,13 +5068,13 @@ PipelineCache::PipelineCache(GraphicContext& graphics)
 		if (!warm_pipelines && std::string_view(warmup) == "1")
 			PipelineCacheLog("Pipeline warmup: skipped (video memory budget {} MiB, RAM {} MiB)",
 			                 m_graphics.GetTotalMemoryBudget() >> 20u, ram >> 20u);
-		// ARCH_SHADER_WARMUP_BACKGROUND (default on; 0: in front of the game, the "Preparing shaders" and "Preparing
+		// KYTY_SHADER_WARMUP_BACKGROUND (default on; 0: in front of the game, the "Preparing shaders" and "Preparing
 		// pipelines" screens): the recorded shaders are translated and their pipelines made while the game starts, its
 		// intro and menus (in front: 16 s of each start-up for a 16-thread desktop's 17,028 recorded inputs, growing with
 		// every place played). What the game needs before is made where it is needed, as without a warmup. A -Precompile
-		// run (ARCH_SHADER_WARMUP_ONLY) warms up in front, then exits.
-		const char*    only       = std::getenv("ARCH_SHADER_WARMUP_ONLY");
-		const char*    background = std::getenv("ARCH_SHADER_WARMUP_BACKGROUND");
+		// run (KYTY_SHADER_WARMUP_ONLY) warms up in front, then exits.
+		const char*    only       = std::getenv("KYTY_SHADER_WARMUP_ONLY");
+		const char*    background = std::getenv("KYTY_SHADER_WARMUP_BACKGROUND");
 		WarmupSettings settings;
 		settings.compile_shaders = compile_shaders;
 		settings.warm_pipelines  = std::string_view(warmup) == "1" && warm_pipelines;
@@ -5101,7 +5101,7 @@ PipelineCache::PipelineCache(GraphicContext& graphics)
 void PipelineCache::RunWarmup(WarmupSettings settings) {
 	auto& programs = *m_program_cache;
 	// (This thread alone takes m_mutex: at normal priority, its workers below it.)
-	if (settings.background) LocalPlatform::SetThreadName("Arch.Warmup");
+	if (settings.background) LocalPlatform::SetThreadName("Kyty.Warmup");
 	const auto begin         = std::chrono::steady_clock::now();
 	const auto memory_before = LocalPlatform::ProcessMemory();
 	m_graphics.RefreshMemoryBudget();
@@ -5112,7 +5112,7 @@ void PipelineCache::RunWarmup(WarmupSettings settings) {
 		programs.ReadReleaseBeside(ReleasedPlayPath(), m_graphics.SupportsComputeWave64() ? 64u : 32u);
 	// (The shader cache: the recorded inputs' translations it lists taken, those made kept. Released builds only, as the
 	// prefetch's.)
-	if (settings.compile_shaders && !programs.warm_records.empty() && ARCH_BUILD == ARCH_BUILD_RELEASE &&
+	if (settings.compile_shaders && !programs.warm_records.empty() && KYTY_BUILD == KYTY_BUILD_RELEASE &&
 	    !PipelineCacheTitleId().empty())
 		(void)programs.OpenDiskCache(PipelineCacheTitleId() + ShaderInputDeviceSignature(m_graphics.GetPhysicalDeviceProperties()),
 		                             m_graphics.SupportsComputeWave64() ? 64u : 32u);
@@ -5135,7 +5135,7 @@ void PipelineCache::RunWarmup(WarmupSettings settings) {
 			// (No scene in SceneWaitSeconds: every recorded pipeline, as without scenes.)
 			constexpr int64_t SceneWaitSeconds = 300;
 			programs.warm_phase.store(0, std::memory_order_release);
-			// (A game held for the shader prefetch, ARCH_PREFETCH_WAIT: the scene wait starts once it is let go, or a long
+			// (A game held for the shader prefetch, KYTY_PREFETCH_WAIT: the scene wait starts once it is let go, or a long
 			// hold would make every recorded pipeline before its first scene.)
 			while (m_game_held.load(std::memory_order_acquire) && !m_warmup_stop.load(std::memory_order_relaxed))
 				std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -5183,7 +5183,7 @@ void PipelineCache::RunWarmup(WarmupSettings settings) {
 			programs.warmup.ReleaseLoaded(); // (the recording's words: read from its file from now on)
 		}
 		programs.warmup.StartWriter();
-		if (const char* only = std::getenv("ARCH_SHADER_WARMUP_ONLY"); only && std::string_view(only) == "1") {
+		if (const char* only = std::getenv("KYTY_SHADER_WARMUP_ONLY"); only && std::string_view(only) == "1") {
 			if (!Save()) {
 				PipelineCacheLog("Shader precompile: failed to save cache");
 				std::fflush(nullptr);
@@ -5208,7 +5208,7 @@ void PipelineCache::WarmScene(uint32_t scene, uint64_t compute_video, bool in_me
 	auto& programs = *m_program_cache;
 	m_scenes_warmed.insert(scene);
 	// (Mode 4) What the earlier batches made ahead that no draw took dropped, before this scene posts its own.
-	if (::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4) DropTableAheadUnmet();
+	if (::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4) DropTableAheadUnmet();
 	bool known = scene != SceneTags::None && SceneTags::Knows(scene);
 	std::unordered_set<uint64_t> only;
 	if (known) only = SceneTags::Recipes(scene);
@@ -5267,7 +5267,7 @@ void PipelineCache::WarmScene(uint32_t scene, uint64_t compute_video, bool in_me
 	// (Mode 4) The scene's recorded table pairs' table programs queued on the ahead pool now, before its draws meet them,
 	// ahead of its pipelines, and their table pipelines once both programs of a pair are made (ProgramCache::PostTableAhead).
 	// The plans an earlier scene's jobs pinned that no lookup released let go first (ProgramCache::AheadJob).
-	if (::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
+	if (::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
 		{
 			Common::LockGuard lock(m_mutex);
 			programs.ReleasePlanPins();
@@ -5305,7 +5305,7 @@ void PipelineCache::SceneLoop(uint64_t compute_video) {
 		}
 		if (const auto generation = SceneTags::Generation(); generation != seen) {
 			seen = generation;
-			if (::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
+			if (::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4) {
 				// (Mode 4) At every scene change the plans pinned for the ahead pool's programs that no lookup released (WarmScene
 				// runs only for a scene not warmed yet: the last warmed scene's, or a scene's on a return to it, would stay).
 				Common::LockGuard lock(m_mutex);
@@ -5317,7 +5317,7 @@ void PipelineCache::SceneLoop(uint64_t compute_video) {
 	}
 }
 
-// ARCH_SHADER_PREFETCH (default on; 0 off): ProgramCache::StartPrefetch, the warmup's programs left out.
+// KYTY_SHADER_PREFETCH (default on; 0 off): ProgramCache::StartPrefetch, the warmup's programs left out.
 void PipelineCache::StartShaderPrefetch(std::vector<std::vector<uint32_t>> recorded_inputs) {
 	if (!ShaderPrefetchEnabled()) {
 		m_program_cache->ReleaseDiskIndex(); // (the warmup's)
@@ -5346,7 +5346,7 @@ PipelineCache::PrefetchProgress PipelineCache::GetPrefetchProgress() const {
 
 bool PipelineCache::PrefetchWaitEnabled() {
 	static const bool on = [] {
-		const char* value = std::getenv("ARCH_PREFETCH_WAIT");
+		const char* value = std::getenv("KYTY_PREFETCH_WAIT");
 		return value != nullptr && std::string_view(value) == "1";
 	}();
 	return on;
@@ -5359,14 +5359,14 @@ bool PipelineCache::PrefetchWaitEnabled() {
 // file) read no guest memory and wait for no guest work; the pipelines by scene (the one part that waits for the game,
 // its first scene) come after the prefetch has started and are not waited for here. The window's message loop
 // stays on the main thread (WindowRun), and the progress is painted there by posted tasks, never waited for. Ends
-// early: the prefetch done (1) or not running (2: off, no inputs, no scratch file); else after ARCH_PREFETCH_WAIT_S (a
+// early: the prefetch done (1) or not running (2: off, no inputs, no scratch file); else after KYTY_PREFETCH_WAIT_S (a
 // PC short of memory, WaitForMemory, makes no programs play has not met: the hold times out there and the game starts).
 void PipelineCache::HoldForShaderPrefetch(const std::function<void(const PrefetchProgress&)>& show) {
 	if (!PrefetchWaitEnabled()) return;
-	// (ARCH_PREFETCH_WAIT_S: whole seconds, clamped to 1-7200; unset, empty or not a number: 600.)
+	// (KYTY_PREFETCH_WAIT_S: whole seconds, clamped to 1-7200; unset, empty or not a number: 600.)
 	static const int64_t limit = [] {
 		constexpr int64_t Default = 600, Least = 1, Most = 7200;
-		const char*       value   = std::getenv("ARCH_PREFETCH_WAIT_S");
+		const char*       value   = std::getenv("KYTY_PREFETCH_WAIT_S");
 		if (value == nullptr || *value == '\0') return Default;
 		char*           rest   = nullptr;
 		const long long parsed = std::strtoll(value, &rest, 10);
@@ -5375,7 +5375,7 @@ void PipelineCache::HoldForShaderPrefetch(const std::function<void(const Prefetc
 	}();
 	auto&      programs = *m_program_cache;
 	const auto begin    = std::chrono::steady_clock::now();
-	PipelineCacheLog("Shader prefetch wait: the game starts once every program is translated (ARCH_PREFETCH_WAIT=1, at "
+	PipelineCacheLog("Shader prefetch wait: the game starts once every program is translated (KYTY_PREFETCH_WAIT=1, at "
 	                 "most {} s)",
 	                 limit);
 	uint32_t end = 0;
@@ -5410,7 +5410,7 @@ void PipelineCache::WarmPipelines(uint64_t compute_video, bool background, const
 		return LocalShaderWarmup::Visit(reader, record);
 	};
 	// Recipes are resolved and deduplicated here; the driver compilations (the slow part with a cold driver cache) run
-	// on ARCH_SHADER_WARMUP_THREADS workers (beside the game below normal priority), and this thread adds what they
+	// on KYTY_SHADER_WARMUP_THREADS workers (beside the game below normal priority), and this thread adds what they
 	// made under m_mutex: a pipeline the game made meanwhile stays the game's, the warmup's is destroyed unused.
 	struct Job {
 		LocalShaderWarmup::PipelineRecord recipe;
@@ -5513,8 +5513,8 @@ void PipelineCache::WarmPipelines(uint64_t compute_video, bool background, const
 		for (uint32_t t = 0; t < threads; ++t)
 			pool.emplace_back([&] {
 				if (background) {
-					LocalPlatform::SetThreadName("Arch.Warmup");
-					LocalPlatform::MakeBackgroundThread(std::getenv("ARCH_RENDER_CPUS"));
+					LocalPlatform::SetThreadName("Kyty.Warmup");
+					LocalPlatform::MakeBackgroundThread(std::getenv("KYTY_RENDER_CPUS"));
 				}
 				work();
 				{
@@ -5601,7 +5601,7 @@ PipelineCache::~PipelineCache() {
 // The static pipeline cache: _PipelineCache/static/<title>_<version>.bin, headed by the GPU and driver it was
 // compiled on only (its pipelines are keyed by their whole create info, whatever build made them).
 static std::string StaticCacheSignature(const vk::PhysicalDeviceProperties& properties) {
-	return "ArchPCStatic1" + ShaderInputDeviceSignature(properties);
+	return "KytyPCStatic1" + ShaderInputDeviceSignature(properties);
 }
 
 static std::filesystem::path StaticCachePath() {
@@ -5682,7 +5682,7 @@ static std::string StaticBinariesDevice(const GraphicContext& graphics) {
 	// the emulator's name (precompile-windows.ps1, issue #28) matched the game's keys. Marked, such a store is out of
 	// date (StaticCacheCurrent), so the launcher offers the precompile again; others' stores are unchanged.
 	constexpr uint32_t AmdVendor = 0x1002u;
-	if (properties.vendorID == AmdVendor) device += " made-as-arch_emulator";
+	if (properties.vendorID == AmdVendor) device += " made-as-kyty_emulator";
 #endif
 	return device;
 }
@@ -5692,10 +5692,10 @@ static std::string StaticBinariesSignature(GraphicContext& graphics) {
 }
 
 // Without pipeline binaries: each pipeline's own pipeline cache data (pipelineCacheBlobs.h), read when it is needed,
-// in place of the static pipeline cache, which the driver copies into memory whole. ARCH_STATIC_BLOBS=0: the cache.
+// in place of the static pipeline cache, which the driver copies into memory whole. KYTY_STATIC_BLOBS=0: the cache.
 static bool StaticBlobsEnabled() {
 	static const bool enabled = [] {
-		const char* value = std::getenv("ARCH_STATIC_BLOBS");
+		const char* value = std::getenv("KYTY_STATIC_BLOBS");
 		return !(value != nullptr && std::string_view(value) == "0");
 	}();
 	return enabled;
@@ -5706,7 +5706,7 @@ static std::filesystem::path StaticBlobsPath() {
 }
 
 static std::string StaticBlobsSignature(const vk::PhysicalDeviceProperties& properties) {
-	return "ArchPCBlobs1" + ShaderInputDeviceSignature(properties);
+	return "KytyPCBlobs1" + ShaderInputDeviceSignature(properties);
 }
 
 // The driver cache's key where the launcher gives none (InitializeDriverCache).
@@ -5721,14 +5721,14 @@ std::string PipelineCache::SavedStoreSignature(const GraphicContext& graphics) {
 	if (title.empty()) return {};
 	const auto device = PipelineBinaries::SignatureOfDevice(StaticBinariesDevice(graphics)); // (all but the global key)
 	std::vector<std::filesystem::path> stores;
-	const char* static_store = std::getenv("ARCH_STATIC_PIPELINE_CACHE");
+	const char* static_store = std::getenv("KYTY_STATIC_PIPELINE_CACHE");
 	if (static_store == nullptr || std::string_view(static_store) != "0") stores.push_back(StaticBinariesPath());
 	// (The played pipelines' files: beside the driver cache, as InitializeDriverCache places them.)
-	const char* key    = std::getenv("ARCH_DRIVER_CACHE_KEY");
+	const char* key    = std::getenv("KYTY_DRIVER_CACHE_KEY");
 	const auto  name   = std::string_view(key != nullptr ? key : DefaultDriverCacheKey);
 	auto        folder = std::filesystem::path("_PipelineCache");
 	if (!name.empty()) folder = folder / "local" / name;
-	const char*     played = std::getenv("ARCH_PLAYED_PIPELINES");
+	const char*     played = std::getenv("KYTY_PLAYED_PIPELINES");
 	std::error_code error;
 	if (played == nullptr || std::string_view(played) != "0") {
 		for (const auto& entry: std::filesystem::directory_iterator(folder, error)) {
@@ -5792,8 +5792,8 @@ static std::vector<uint8_t> ReadPipelineCacheFile(const std::filesystem::path& p
 }
 
 void PipelineCache::InitializeStaticCache(bool create) {
-	if (PipelineCacheTitleId().empty() || ARCH_BUILD != ARCH_BUILD_RELEASE) return;
-#ifndef ARCH_STATIC_PRECOMPILE
+	if (PipelineCacheTitleId().empty() || KYTY_BUILD != KYTY_BUILD_RELEASE) return;
+#ifndef KYTY_STATIC_PRECOMPILE
 	// The game's shaders translated as its static pipeline store's were (before any is translated: the pipeline cache's
 	// construction): an older store's pipelines stay in use. No update makes a player compile again: 9935d547's
 	// cooperative halves missed an older store on an 8 GB laptop, where the pipelines made at their first use (past the
@@ -5814,8 +5814,8 @@ void PipelineCache::InitializeStaticCache(bool create) {
 			                 off);
 	}
 #endif
-	// ARCH_STATIC_PIPELINE_CACHE=0: without it (first-encounter comparisons).
-	if (const char* value = std::getenv("ARCH_STATIC_PIPELINE_CACHE"); !create && value != nullptr &&
+	// KYTY_STATIC_PIPELINE_CACHE=0: without it (first-encounter comparisons).
+	if (const char* value = std::getenv("KYTY_STATIC_PIPELINE_CACHE"); !create && value != nullptr &&
 	    std::string_view(value) == "0")
 		return;
 	const auto begin = std::chrono::steady_clock::now();
@@ -5833,7 +5833,7 @@ void PipelineCache::InitializeStaticCache(bool create) {
 		}
 		// None yet: the precompile makes them (and loads no static cache: every shard process would hold one whole); the
 		// emulator takes a static cache from before them.
-#ifdef ARCH_STATIC_PRECOMPILE
+#ifdef KYTY_STATIC_PRECOMPILE
 		return;
 #else
 		if (create) return;
@@ -5879,24 +5879,24 @@ void PipelineCache::InitializeDriverCache() {
 	if (title_id.empty()) {
 		return;
 	}
-	if (ARCH_BUILD != ARCH_BUILD_RELEASE) {
+	if (KYTY_BUILD != KYTY_BUILD_RELEASE) {
 		PipelineCacheLog("Vulkan pipeline cache: disabled (non-Release build)");
 		return;
 	}
-#ifdef ARCH_STATIC_PRECOMPILE
+#ifdef KYTY_STATIC_PRECOMPILE
 	// None in the precompile program: its shards compile into caches of their own. With the releases' key built in
 	// (83bc14df) it loaded the game's, whose data holds the compression dictionary NVIDIA's driver trained in play: every
 	// shard then compressed its pipelines with that from the first one on, kept none and split without end (issue #107).
 	PipelineCacheLog("Vulkan pipeline cache: none in the precompile program");
 	return;
 #endif
-	const std::string_view git_hash     = ARCH_GIT_HASH;
-	const std::string_view git_revision = ARCH_GIT_REVISION;
+	const std::string_view git_hash     = KYTY_GIT_HASH;
+	const std::string_view git_revision = KYTY_GIT_REVISION;
 	// The key of the driver pipeline cache (_PipelineCache/local/<key>), one for every build: the driver finds a
 	// pipeline by its whole input (SPIR-V and state), so a new build reuses the pipelines of the shaders it left
 	// alone. Keyed by the executable, every update compiled the ~3700 warmup pipelines again (2-2.5 minutes); it also
-	// enables the shader warmup, which a modified source tree runs without otherwise. ARCH_DRIVER_CACHE_KEY: another.
-	const char* cache_key = std::getenv("ARCH_DRIVER_CACHE_KEY");
+	// enables the shader warmup, which a modified source tree runs without otherwise. KYTY_DRIVER_CACHE_KEY: another.
+	const char* cache_key = std::getenv("KYTY_DRIVER_CACHE_KEY");
 	if (cache_key == nullptr) cache_key = DefaultDriverCacheKey;
 	if (*cache_key != '\0') {
 		if (!IsBinaryDriverCacheKey(cache_key)) {
@@ -5941,10 +5941,10 @@ void PipelineCache::InitializeDriverCache() {
 	};
 	m_driver_cache = LoadDriverCache(m_driver_cache_path, ram_limit(uint64_t {2} << 30u), m_driver_cache_saved_size);
 	if (m_driver_cache == nullptr) return;
-#ifndef ARCH_STATIC_PRECOMPILE
+#ifndef KYTY_STATIC_PRECOMPILE
 	// Pipelines compiled in play as their binaries beside it, for the sessions after (PlayedPipelines): AMD's Windows
-	// driver gives none of them from this cache or its own once that is full (issue #78). ARCH_PLAYED_PIPELINES=0: none.
-	if (const char* value = std::getenv("ARCH_PLAYED_PIPELINES");
+	// driver gives none of them from this cache or its own once that is full (issue #78). KYTY_PLAYED_PIPELINES=0: none.
+	if (const char* value = std::getenv("KYTY_PLAYED_PIPELINES");
 	    m_graphics.pipeline_binaries_enabled && m_graphics.pipeline_cache_control_enabled &&
 	    !(value != nullptr && std::string_view(value) == "0")) {
 		auto base = m_driver_cache_path;
@@ -5961,8 +5961,8 @@ void PipelineCache::InitializeDriverCache() {
 	m_table_cache = LoadDriverCache(m_table_cache_path, ram_limit(uint64_t {2} << 30u), m_table_cache_saved_size);
 	if (m_table_cache == nullptr) return;
 	m_table_cache_saver = std::jthread([this, store_sized = store](std::stop_token stop) {
-		LocalPlatform::SetThreadName("Arch.TableCache");
-		LocalPlatform::MakeBackgroundThread(std::getenv("ARCH_RENDER_CPUS"));
+		LocalPlatform::SetThreadName("Kyty.TableCache");
+		LocalPlatform::MakeBackgroundThread(std::getenv("KYTY_RENDER_CPUS"));
 		constexpr int64_t           SmallSaveSeconds = 60;
 		verrous::mutex                  mutex;
 		std::condition_variable_any wake;
@@ -6297,7 +6297,7 @@ PipelineCache::GraphicsPrograms PipelineCache::GetGraphicsPrograms(
 		if (pixel_active) CopyShaderCode(pixel_params, pixel_code, pixel_back_code);
 	}
 	Common::LockGuard lock(m_mutex);
-	const ProgramCache::SplitOffer split(m_mutex); // (ARCH_SPEC_PIPECACHE_SPLIT)
+	const ProgramCache::SplitOffer split(m_mutex); // (KYTY_SPEC_PIPECACHE_SPLIT)
 	uint32_t          push_data_cursor =
 	    mesh_active ? ShaderRecompiler::IR::PushData::MeshDrawDwordCount : 0;
 	GraphicsPrograms  result;
@@ -6308,7 +6308,7 @@ PipelineCache::GraphicsPrograms PipelineCache::GetGraphicsPrograms(
 		// is not looked up at a cursor the draw does not have (it would be adopted for it). The caller refuses the draw.)
 		if (!result.pixel && g_find_only_users.load(std::memory_order_relaxed) != 0 && t_find_only && t_adopt_only) return result;
 	}
-	// ARCH_SPEC_PAIR_PUSH_FIT (PairPushFitOn): a table vertex program refused at this cursor because its shader data do not
+	// KYTY_SPEC_PAIR_PUSH_FIT (PairPushFitOn): a table vertex program refused at this cursor because its shader data do not
 	// fit after the pixel program's: the pixel program's reduced form looked up (made by a table job as any table program;
 	// pending: the caller waits as for any), and, its data ending earlier, the vertex program at the cursor after it. Both
 	// found: the pair's programs; else the plain result, as with the switch off (the pixel stage's program put back). The
@@ -6353,7 +6353,7 @@ uint32_t PipelineCache::TableFormatOnlyBuffers(const void* want, const void* got
 	// (TranslateWarmup) inserts them from its own thread. The callers (TableResolveSet, TableStore) look the
 	// programs up with GetGraphicsPrograms first, which has released it by then (Common::Mutex is recursive anyway).
 	Common::LockGuard lock(m_mutex);
-	// ARCH_TABLE_FORMAT_INDEX (live table_format_index; -1, the default: on under ARCH_SPECULATE=4): the two programs'
+	// KYTY_TABLE_FORMAT_INDEX (live table_format_index; -1, the default: on under KYTY_SPECULATE=4): the two programs'
 	// sources and permutations from the program index (by_program: a table job's permutation enters it when stored) instead
 	// of a pass over every permutation of every program (~0.8 ms under the cache's lock, on the GPU thread); a program the
 	// index lacks takes the pass.
@@ -6381,7 +6381,7 @@ uint32_t PipelineCache::TableFormatOnlyBuffers(const void* want, const void* got
 			}
 	}
 	if (mw == nullptr || mg == nullptr || kw != kg || !mw->table_mode || !mg->table_mode ||
-	    mw->table_reduced != mg->table_reduced || // (ARCH_SPEC_PAIR_PUSH_FIT: a reduced form and a plain one: other layouts)
+	    mw->table_reduced != mg->table_reduced || // (KYTY_SPEC_PAIR_PUSH_FIT: a reduced form and a plain one: other layouts)
 	    mw->program.bindings.push_data_start_dword != mg->program.bindings.push_data_start_dword)
 		return UINT32_MAX;
 	const auto& a = mw->specialization;
@@ -6418,7 +6418,7 @@ ShaderProgram PipelineCache::GetComputeProgram(const HW::ComputeShaderInfo& regs
 		CopyShaderCode(params, code, back_code);
 	}
 	Common::LockGuard lock(m_mutex);
-	// (ARCH_SPEC_PIPECACHE_SPLIT, as a draw's: the report a failed materialization makes, g_unevaluated and
+	// (KYTY_SPEC_PIPECACHE_SPLIT, as a draw's: the report a failed materialization makes, g_unevaluated and
 	// g_materialization_failed, is this thread's, made after the lock is taken again.)
 	const ProgramCache::SplitOffer split(m_mutex);
 	m_program_cache->ClearTable();
@@ -6614,7 +6614,7 @@ PipelineCache::Pipeline* PipelineCache::TryCreateGraphicsPipelineWorker(
 // one body both run, over the job's own inputs).
 void PipelineCache::RunPendingGraphicsPipeline(PendingGraphicsPipeline& pending, bool table) {
 	auto* const job = &pending;
-	// (ARCH_HITCH_LOG_MS: a pipeline no cache held, compiled while its draws took another path.)
+	// (KYTY_HITCH_LOG_MS: a pipeline no cache held, compiled while its draws took another path.)
 	SlowLog::Scope slow([&](double ms) {
 		const auto* pixel = job->ps_active ? job->ps_input_info.stage.program : nullptr;
 		std::printf("SLOW AsyncGraphicsPipeline %.1f ms %s VS=0x%016llx PS=0x%016llx\n", ms, table ? "table" : "native",
@@ -6737,7 +6737,7 @@ PipelineCache::Pipeline* PipelineCache::ResolveParked(const ParkedPipeline& park
 	// (CreateGraphicsPipelineImpl's lookup of the key, as the GPU thread's TryCreateGraphicsPipeline makes it: the pipeline in
 	// memory, else the finished job's moved in. PromoteOptimized, which that call makes first, swaps builds in place: the
 	// same Pipeline either way.)
-	const bool indexed = arch_local_pipeline_index_mode.load(std::memory_order_relaxed) != 0;
+	const bool indexed = kyty_local_pipeline_index_mode.load(std::memory_order_relaxed) != 0;
 	if (indexed)
 		if (auto found = m_native_graphics_pipelines.find(parked.key); found != m_native_graphics_pipelines.end()) return found->second;
 	if (auto iter = m_graphics_pipelines.find(parked.key); iter != m_graphics_pipelines.end()) {
@@ -6762,7 +6762,7 @@ PipelineCache::Pipeline* PipelineCache::CreateGraphicsPipelineImpl(
     bool primitive_restart_enable, const ShaderProgram& vertex_program,
     const ShaderProgram& pixel_program, bool native_bindings, bool async,
     std::shared_ptr<const std::atomic<bool>>* worker_waiting) {
-	ARCH_PROFILER_BLOCK("PipelineCache::CreatePipeline(Gfx)", profiler::colors::DeepOrangeA200);
+	KYTY_PROFILER_BLOCK("PipelineCache::CreatePipeline(Gfx)", profiler::colors::DeepOrangeA200);
 
 	EXIT_IF(colors.size() > RENDER_COLOR_ATTACHMENTS_MAX);
 	EXIT_IF(!vertex_program);
@@ -6898,7 +6898,7 @@ PipelineCache::Pipeline* PipelineCache::CreateGraphicsPipelineImpl(
 		EXIT_IF(attributes_num != static_cast<uint32_t>(vs_input_info.resources_num));
 	}
 
-	const bool indexed = arch_local_pipeline_index_mode.load(std::memory_order_relaxed) != 0;
+	const bool indexed = kyty_local_pipeline_index_mode.load(std::memory_order_relaxed) != 0;
 	if (indexed) {
 		if (auto found = m_native_graphics_pipelines.find(key);
 		    found != m_native_graphics_pipelines.end()) {
@@ -7152,7 +7152,7 @@ void PipelineCache::CommitAdopted(AdoptedCommit& commit) {
 	MainPipelineDone();
 	auto [iter, inserted] = m_graphics_pipelines.emplace(commit.key, std::move(commit.pipeline));
 	EXIT_IF(!inserted);
-	if (arch_local_pipeline_index_mode.load(std::memory_order_relaxed) != 0)
+	if (kyty_local_pipeline_index_mode.load(std::memory_order_relaxed) != 0)
 		m_native_graphics_pipelines.emplace(iter->first, iter->second.get());
 	const auto& in   = commit.inputs;
 	const auto  make = [this, in](PipelineBuild build) {
@@ -7206,7 +7206,7 @@ bool PipelineCache::AdoptedCovers(const AdoptedCommit* commit, std::span<const R
 PipelineCache::Pipeline&
 PipelineCache::CreateComputePipeline(const ShaderComputeInputInfo& input_info,
                                      const ShaderProgram&          compute_program) {
-	ARCH_PROFILER_BLOCK("PipelineCache::CreatePipeline(Compute)", profiler::colors::RedA100);
+	KYTY_PROFILER_BLOCK("PipelineCache::CreatePipeline(Compute)", profiler::colors::RedA100);
 
 	EXIT_IF(!compute_program);
 
@@ -7311,7 +7311,7 @@ PipelineCache::Pipeline* PipelineCache::TryCreateComputePipeline(const ShaderCom
 	m_pipeline_waiting = std::shared_ptr<const std::atomic<bool>>(job, &job->done);
 	return nullptr;
 }
-#ifdef ARCH_STATIC_PRECOMPILE
+#ifdef KYTY_STATIC_PRECOMPILE
 #include "staticPrecompile.inc"
 #endif
 

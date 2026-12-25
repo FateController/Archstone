@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_FILE_H_
-#define ARCH_COMMON_FILE_H_
+#ifndef KYTY_COMMON_FILE_H_
+#define KYTY_COMMON_FILE_H_
 
 #include "common/byteBuffer.h"
 #include "common/common.h"
@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 #ifdef CreateDirectory
 #undef CreateDirectory
 #endif
@@ -84,7 +84,7 @@ public:
 	void       Write(const void* data, uint32_t size, uint32_t* bytes_written = nullptr);
 	void       Write(const ByteBuffer& buf, uint32_t* bytes_written = nullptr);
 
-	void Printf(const char* format, ...) ARCH_FORMAT_PRINTF(2, 3);
+	void Printf(const char* format, ...) KYTY_FORMAT_PRINTF(2, 3);
 
 	ByteBuffer ReadWholeBuffer();
 
@@ -119,7 +119,7 @@ public:
 	static uint32_t    TakeLastError();
 	static std::string ErrorText(uint32_t error);
 
-	ARCH_CLASS_NO_COPY(File);
+	KYTY_CLASS_NO_COPY(File);
 
 private:
 	struct FilePrivate;
@@ -130,4 +130,4 @@ private:
 
 } // namespace Common
 
-#endif /* ARCH_COMMON_FILE_H_ */
+#endif /* KYTY_COMMON_FILE_H_ */

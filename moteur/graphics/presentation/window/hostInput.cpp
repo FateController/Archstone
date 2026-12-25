@@ -493,13 +493,13 @@ void HostInputInit() {
 	GetInputMap();
 }
 
-// The Steam Deck build leaves the keyboard's default pad keys out (ARCH_DECK_KEYBOARD=1 keeps them): started outside
+// The Steam Deck build leaves the keyboard's default pad keys out (KYTY_DECK_KEYBOARD=1 keeps them): started outside
 // Steam, Steam's desktop layout sends keys for the Deck's sticks and buttons on top of the controller itself (the arrow
 // keys pressed the D-pad: the equipment changed while walking). A keymap's keys still count.
 static bool DefaultKeysUsed() {
-#if defined(ARCH_STEAM_DECK)
+#if defined(KYTY_STEAM_DECK)
 	static const bool used = [] {
-		const char* value = std::getenv("ARCH_DECK_KEYBOARD");
+		const char* value = std::getenv("KYTY_DECK_KEYBOARD");
 		return value != nullptr && std::string_view(value) == "1";
 	}();
 	return used;
@@ -644,12 +644,12 @@ static bool        g_cursor_hidden = false;
 static bool        g_cursor_known  = false;
 static int         g_cursor_x = 0, g_cursor_y = 0; // where the mouse last counted as moved
 
-// ARCH_HIDE_CURSOR=1: the cursor never shows over the window; 0: as above. The Steam Deck build's default is 1: Steam
+// KYTY_HIDE_CURSOR=1: the cursor never shows over the window; 0: as above. The Steam Deck build's default is 1: Steam
 // Input's own mouse (the gyro, the trackpads) moved it into view while the right stick turned the camera.
 static bool CursorAlwaysHidden() {
 	static const bool hidden = [] {
-		const char* value = std::getenv("ARCH_HIDE_CURSOR");
-#if defined(ARCH_STEAM_DECK)
+		const char* value = std::getenv("KYTY_HIDE_CURSOR");
+#if defined(KYTY_STEAM_DECK)
 		return value == nullptr || std::string_view(value) != "0";
 #else
 		return value != nullptr && std::string_view(value) == "1";

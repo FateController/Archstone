@@ -1,6 +1,6 @@
 #version 450
 
-// ARCH_FRAMEGEN_BACKEND=fsr (frame-gen.cpp, RecordHudless): FSR's HUD-less image, written over a copy of the
+// KYTY_FRAMEGEN_BACKEND=fsr (frame-gen.cpp, RecordHudless): FSR's HUD-less image, written over a copy of the
 // backbuffer: where the game's interface canvas covers the game image (its alpha, a few pixels around), the HUD is
 // replaced by the scene around it (the nearest ring of samples outside the HUD, ever wider). FSR interpolates that
 // image (no HUD left to drag along with the scene) and takes the pixels that differ from the backbuffer - the HUD's -

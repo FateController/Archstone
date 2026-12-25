@@ -1,5 +1,5 @@
 // The weave's linear-copy records: CommandProcessor members of the reader, the workers and the GPU thread (weave.h).
-// Included by graphicsRun.cpp under ARCH_LOCAL_VULKAN_RECORDING, after weave-order.inc.
+// Included by graphicsRun.cpp under KYTY_LOCAL_VULKAN_RECORDING, after weave-order.inc.
 //
 // Demon's Souls copies its constants with a compute shader (the linear copy shader), which the GPU thread runs on the
 // CPU (DemonsSouls::TryLinearCopy, BufferCache::CopyBuffer). A parcel's draws read what the copies dispatched before it

@@ -1,3 +1,4 @@
+#include "../../../contrat/ReglagesVif.hpp"
 #include "graphics/host_gpu/renderer/renderDraw.h"
 #include "live-trace-gpu.h"
 
@@ -47,7 +48,7 @@
 #include "xpr-capture.h"
 #include "speculation-state.h"
 #include "draw-state-observer.h"
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 #include "common/guardedCopy.h"
 #include "vulkan-draw-packet.h"
 #include "vulkan-recording.h"
@@ -77,12 +78,12 @@ namespace Libs::Graphics {
 extern "C" {
 // 0: a draw run reads no buffer range that any image overlaps; 1: sampled
 // images whose contents still come from the CPU may overlap its read ranges.
-volatile std::atomic_uint32_t arch_local_draw_run_ranges_mode {1};
-// ARCH_DRAW_PACKETS: the ordinary DrawIndex/DrawAuto draws are recorded as packets too (their
+volatile std::atomic_uint32_t kyty_local_draw_run_ranges_mode {1};
+// KYTY_DRAW_PACKETS: the ordinary DrawIndex/DrawAuto draws are recorded as packets too (their
 // debug phases are CPU-side notes only), instead of ~20 separately recorded Vulkan calls each.
-volatile std::atomic_uint32_t arch_local_draw_packets_mode {1};
-// ARCH_DRAW_READ_AFTER_WRITE (image.cpp): table draws transit a set with an image they read and write every time.
-extern volatile std::atomic_uint32_t arch_local_draw_read_after_write;
+volatile std::atomic_uint32_t kyty_local_draw_packets_mode {1};
+// KYTY_DRAW_READ_AFTER_WRITE (image.cpp): table draws transit a set with an image they read and write every time.
+extern volatile std::atomic_uint32_t kyty_local_draw_read_after_write;
 }
 
 // Draw state in reusable preparation storage when that switch is on.
@@ -100,7 +101,7 @@ public:
 		// ResolveRenderColorTarget resets each active slot before every path,
 		// including slot zero for depth-only draws. Remaining array slots are
 		// never read beyond color_count.
-		if (!arch_local_preparation_trim_mode.load(std::memory_order_relaxed)) {
+		if (!kyty_local_preparation_trim_mode.load(std::memory_order_relaxed)) {
 			std::fill(std::begin(state.color_info), std::end(state.color_info), RenderColorInfo {});
 		}
 		state.color_count = 0;
@@ -578,7 +579,7 @@ static void SetGraphicsDynamicParamsImpl(const Buffer& buffer, vk::CommandBuffer
                                          bool indexed_viewports, const Color* colors,
                                          uint32_t color_count, const Depth& depth,
                                          const Dispatch& dispatch) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	EmitGraphicsDynamicParams(vk_buffer, ResolveGraphicsDynamicParams(buffer, indexed_viewports, colors, color_count, depth),
 	                          nullptr, dispatch);
 }
@@ -606,7 +607,7 @@ void RenderExecutor::CommitGraphicsState(CommandBuffer& buffer, const ShaderVert
 	vk_buffer.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
 }
 
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 namespace LocalDrawRecording {
 static void Replay(std::span<const LocalVulkanRecording::Segment> segments,
                    const vk::detail::DispatchLoaderDynamic& dispatch) {
@@ -876,11 +877,11 @@ RenderState RenderExecutor::AcquireRenderTargets(CommandBuffer& buffer, RenderCo
 		const auto image_view = cache.FindRenderTarget(target.image_id, target.desc);
 		auto&      image      = cache.GetImage(target.image_id);
 		SetVulkanObjectNameF(m_context.GetGraphics().device, image.backing.image,
-		                     "Arch.MRT{}.Image[guest=0x{:016x} size=0x{:x} format={}]",
+		                     "Kyty.MRT{}.Image[guest=0x{:016x} size=0x{:x} format={}]",
 		                     target.target_slot, image.info.data.address, image.info.data.size,
 		                     static_cast<uint32_t>(image.info.pixel_format));
 		SetVulkanObjectNameF(m_context.GetGraphics().device, image_view,
-		                     "Arch.MRT{}.View[guest=0x{:016x} mip={} layer={}+{}]",
+		                     "Kyty.MRT{}.View[guest=0x{:016x} mip={} layer={}+{}]",
 		                     target.target_slot, image.info.data.address,
 		                     target.desc.view_info.base_level, target.desc.view_info.base_layer,
 		                     target.desc.view_info.layer_count);
@@ -940,11 +941,11 @@ RenderState RenderExecutor::AcquireRenderTargets(CommandBuffer& buffer, RenderCo
 		}
 		auto& image = cache.GetImage(depth.image_id);
 		SetVulkanObjectNameF(m_context.GetGraphics().device, image.backing.image,
-		                     "Arch.DepthTarget.Image[guest=0x{:016x} size=0x{:x} format={}]",
+		                     "Kyty.DepthTarget.Image[guest=0x{:016x} size=0x{:x} format={}]",
 		                     image.info.data.address, image.info.data.size,
 		                     static_cast<uint32_t>(image.info.pixel_format));
 		SetVulkanObjectNameF(m_context.GetGraphics().device, image_view,
-		                     "Arch.DepthTarget.View[guest=0x{:016x} layer={}+{}]",
+		                     "Kyty.DepthTarget.View[guest=0x{:016x} layer={}+{}]",
 		                     image.info.data.address, depth.desc.view_info.base_layer,
 		                     depth.desc.view_info.layer_count);
 		EXIT_IF(image_view == nullptr || image.backing.samples != depth.desc.info.samples);
@@ -1049,7 +1050,7 @@ static bool ConsumeMetadataColorOperation(const CommandBuffer& buffer) {
 	const auto  mode = ctx.GetColorControl().mode;
 	// These special modes run color-buffer metadata or decompression operations. The shader is a
 	// vehicle for that operation, and its exported color must not be applied as a normal draw.
-	// Arch stores expanded Vulkan images rather than compressed guest surfaces, so no equivalent
+	// Kyty stores expanded Vulkan images rather than compressed guest surfaces, so no equivalent
 	// hardware pass is emitted. Tracked DCC clear state is materialized on attachment bind;
 	// future CMask/FMask support can consume its state through the same TextureCache path.
 	return mode == static_cast<uint8_t>(CbColorMode::EliminateFastClear) ||
@@ -1155,7 +1156,7 @@ static PreparedVertexBuffers AcquireVertexBuffers(CommandBuffer&               b
 		range.binding      = cache.ObtainBuffer(range.base_address, size, false);
 		SetVulkanObjectNameF(
 		    buffer.GetContext().GetGraphics().device, range.binding.first->Handle(),
-		    "Arch.VertexBufferRange[guest=0x{:016x} size=0x{:x}]", range.base_address, size);
+		    "Kyty.VertexBufferRange[guest=0x{:016x} size=0x{:x}]", range.base_address, size);
 	}
 
 	// Rebuild slot bindings, offsetting non-empty slots into their acquired merged range.
@@ -1196,7 +1197,7 @@ static PreparedVertexBuffers AcquireVertexBuffers(CommandBuffer&               b
 		prepared.offsets[i] = range->binding.second + vertex.addr - range->base_address;
 		SetVulkanObjectNameF(
 		    buffer.GetContext().GetGraphics().device, prepared.buffers[i],
-		    "Arch.VertexBuffer[slot={} guest=0x{:016x} size=0x{:x} stride={} records={}]", i,
+		    "Kyty.VertexBuffer[slot={} guest=0x{:016x} size=0x{:x} stride={} records={}]", i,
 		    vertex.addr, size, vertex.stride, vertex.num_records);
 	}
 
@@ -1379,11 +1380,11 @@ static PreparedIndexBuffer PrepareIndexBuffer(CommandBuffer&               buffe
 	}
 	if (source.host_data != nullptr) {
 		SetVulkanObjectNameF(buffer.GetContext().GetGraphics().device, prepared.buffer,
-		                     "Arch.IndexBuffer[guest=transient size=0x{:x} type={}]", source.size,
+		                     "Kyty.IndexBuffer[guest=transient size=0x{:x} type={}]", source.size,
 		                     static_cast<uint32_t>(source.type));
 	} else {
 		SetVulkanObjectNameF(buffer.GetContext().GetGraphics().device, prepared.buffer,
-		                     "Arch.IndexBuffer[guest=0x{:016x} size=0x{:x} type={}]",
+		                     "Kyty.IndexBuffer[guest=0x{:016x} size=0x{:x} type={}]",
 		                     source.address, source.size, static_cast<uint32_t>(source.type));
 	}
 	return prepared;
@@ -1600,7 +1601,7 @@ bool RenderExecutor::ExecutePreparedDraw(uint64_t submit_id, CommandBuffer& buff
 	}
 	LogDrawPhase(draw.name, "PrepareBindings");
 	NativePreparationScratch<GraphicsBindings> binding_storage(
-	    arch_local_binding_scratch_mode.load(std::memory_order_relaxed) != 0);
+	    kyty_local_binding_scratch_mode.load(std::memory_order_relaxed) != 0);
 	auto& bindings = binding_storage.Get();
 	PrepareGraphicsBindingsInto(state.vs_input_info.stage, state.ps_input_info.stage,
 	                            state.ps_active, bindings);
@@ -1658,7 +1659,7 @@ bool RenderExecutor::ExecutePreparedDraw(uint64_t submit_id, CommandBuffer& buff
 		if (emit.gpu_args != 0) {
 			const uint64_t size = emit.indexed ? sizeof(vk::DrawIndexedIndirectCommand) : sizeof(vk::DrawIndirectCommand);
 			const uint64_t bytes = uint64_t {emit.gpu_args_count - 1u} * emit.gpu_args_stride + size;
-			buffer_cache.EnsureArgsContents(emit.gpu_args, bytes); // (ARCH_ARGS_UPLOAD)
+			buffer_cache.EnsureArgsContents(emit.gpu_args, bytes); // (KYTY_ARGS_UPLOAD)
 			gpu_args = buffer_cache.ObtainBuffer(emit.gpu_args, bytes, false);
 			EXIT_IF(gpu_args.first == nullptr);
 		}
@@ -1700,18 +1701,18 @@ bool RenderExecutor::ExecutePreparedDraw(uint64_t submit_id, CommandBuffer& buff
 	// Resource preparation above may synchronously finish and restart the scheduler. From this
 	// point onward, every operation targets the current command buffer and cannot touch guest
 	// memory.
-	// ARCH_FG_HUDLESS: a draw into the flip image (the game's final composite) is recorded directly, drawn once more
+	// KYTY_FG_HUDLESS: a draw into the flip image (the game's final composite) is recorded directly, drawn once more
 	// without its HUD first (frame-gen-hudless.h). Not in a speculative translation, whose work is recorded apart: the
 	// draw is then drawn as it is.
 	const bool hudless   = FrameGen::HudlessCapturing() && Spec::Current() == nullptr && !mesh_active &&
 	                       bindings.pixel.has_value();
 	const int  flip_slot = hudless ? FrameGen::FlipSlot(std::span {state.color_info, state.color_count}) : -1;
 	bool record_draw = false;
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	const auto primitive = ucfg.GetPrimType();
 	record_draw = flip_slot < 0 && LocalVulkanRecording::PacketsEnabled() && !mesh_active && emit.gpu_args == 0 &&
 	    ((!set_bind_debug && !set_auto_debug) ||
-	     arch_local_draw_packets_mode.load(std::memory_order_relaxed) != 0) &&
+	     kyty_local_draw_packets_mode.load(std::memory_order_relaxed) != 0) &&
 	    (primitive == Prospero::PrimitiveType::kPointList ||
 	     primitive == Prospero::PrimitiveType::kLineList ||
 	     primitive == Prospero::PrimitiveType::kLineStrip ||
@@ -1804,7 +1805,7 @@ bool RenderExecutor::ExecutePreparedDraw(uint64_t submit_id, CommandBuffer& buff
 		}
 		emit_draw();
 	}
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	else {
 		LocalDrawRecording::Draw packet {};
 		packet.state = LocalDrawRecording::Capture(
@@ -1843,7 +1844,7 @@ bool RenderExecutor::ExecutePreparedDraw(uint64_t submit_id, CommandBuffer& buff
 	if (set_auto_debug) {
 		SetDrawDebugPhase(buffer, submit_id, draw, 0x700u);
 	}
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	// After the draw is recorded: storing may clean buffer owners (copies) and so
 	// may end rendering or restart the scheduler.
 	if (m_native_xpr_verify.record != nullptr)
@@ -1865,7 +1866,7 @@ bool RenderExecutor::ExecutePreparedDraw(uint64_t submit_id, CommandBuffer& buff
 	return true;
 }
 
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 #include "native-xpr.inc"
 #include "table-xpr.inc" // (with weave-draw.inc, the table path's worker instantiation)
 #include "weave-worker.inc"
@@ -2054,7 +2055,7 @@ bool RenderExecutor::TryDrawIndexRun(uint64_t submit_id, CommandBuffer& buffer,
 	// Exclude buffer/attachment feedback through either virtual or physical
 	// aliases. Ordinary attachment depth/stencil ordering stays on Vulkan.
 	const bool sampled_overlaps =
-	    arch_local_draw_run_ranges_mode.load(std::memory_order_relaxed) != 0;
+	    kyty_local_draw_run_ranges_mode.load(std::memory_order_relaxed) != 0;
 	const auto safe_range = [&](uint64_t address, uint64_t size) {
 		return ReadOnlyDrawBufferRangeSafe({address, size}, state, sampled_overlaps);
 	};
@@ -2238,7 +2239,7 @@ void RenderExecutor::CaptureXprTargets(const DrawRenderState& state,
 bool RenderExecutor::DrawIndex(uint64_t submit_id, CommandBuffer& buffer,
                                const DrawIndexArgs& args) {
 	XprCapture::g_state.pending.reset(); // a capture never spans two draws
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	FrameCapture::Scope frame_capture("DrawIndex", false);
 	if (FrameCapture::Active()) {
 		FrameCapture::g_call.index       = reinterpret_cast<uint64_t>(args.index_addr);
@@ -2266,7 +2267,7 @@ bool RenderExecutor::DrawIndex(uint64_t submit_id, CommandBuffer& buffer,
 	if (args.index_count == 0 || args.instance_count == 0) {
 		return true;
 	}
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	if (LiveCounters::g_dispatch_keys_on.load(std::memory_order_relaxed)) {
 		// Local diagnostic: was this object (the native XPR key: shader addresses and user data)
 		// drawn last frame too? What a native record for direct draws could reuse.
@@ -2426,7 +2427,7 @@ bool RenderExecutor::DrawIndex(uint64_t submit_id, CommandBuffer& buffer,
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 bool RenderExecutor::DrawAuto(uint64_t submit_id, CommandBuffer& buffer, const DrawAutoArgs& args) {
-	ARCH_PROFILER_FUNCTION();
+	KYTY_PROFILER_FUNCTION();
 	FrameCapture::Scope frame_capture("DrawAuto", false);
 
 	EXIT_IF(buffer.IsInvalid());
@@ -2573,3 +2574,5 @@ bool RenderExecutor::ResolveColorTargets(CommandBuffer& buffer, uint32_t render_
 }
 
 } // namespace Libs::Graphics
+
+namespace FrameCapture { thread_local Call g_call; }

@@ -9,7 +9,12 @@ static class Depart {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string p);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(uint pid);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessageW(string s);
+  [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static readonly uint WmReveil = RegisterWindowMessageW("ArchstoneReveil");
+  const uint ASFW_ANY = uint.MaxValue;
   public static string Racine = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), Moteur = Path.Combine(Racine, "moteur");
   [STAThread] static int Main(string[] a) {
     string w = Path.Combine(Moteur, "webview2");
@@ -18,11 +23,17 @@ static class Depart {
     if (!File.Exists(Path.Combine(w, "Microsoft.Web.WebView2.Core.dll")) || !File.Exists(Path.Combine(Moteur, @"ui\installation.html"))) { MessageBox.Show(fr ? "Archstone est incomplet. Extrais tout le dossier du fichier téléchargé, puis réessaie." : "Archstone is incomplete. Extract the whole downloaded folder, then try again.", "Archstone"); return 2; }
     bool neuf; string cle; using (SHA1 h = SHA1.Create()) cle = BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(Racine.ToLowerInvariant()))).Replace("-", "");
     using (Mutex m = new Mutex(true, @"Local\ArchstoneInstallation" + cle, out neuf)) {
-      if (!neuf) { foreach (Process p in Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName)) if (p.Id != Process.GetCurrentProcess().Id && p.MainWindowHandle != IntPtr.Zero) { ShowWindow(p.MainWindowHandle, 9); SetForegroundWindow(p.MainWindowHandle); } return 0; }
+      if (!neuf) {
+        AllowSetForegroundWindow(ASFW_ANY);
+        Process[] jeux = Process.GetProcessesByName("DSRemake");
+        if (jeux.Length > 0 && jeux[0].MainWindowHandle != IntPtr.Zero) { ShowWindow(jeux[0].MainWindowHandle, 9); SetForegroundWindow(jeux[0].MainWindowHandle); return 0; }
+        foreach (Process p in Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName)) if (p.Id != Process.GetCurrentProcess().Id && p.MainWindowHandle != IntPtr.Zero) { ShowWindow(p.MainWindowHandle, 9); SetForegroundWindow(p.MainWindowHandle); PostMessageW(p.MainWindowHandle, WmReveil, IntPtr.Zero, IntPtr.Zero); }
+        return 0;
+      }
       LoadLibraryW(Path.Combine(w, "WebView2Loader.dll")); return Ouvrir(a);
     }
   }
-  static int Ouvrir(string[] a) { using (Fenetre f = new Fenetre(a.Length > 1 && a[0] == "--essai" ? a[1] : null, a.Length > 2 ? a[2] : null)) { Application.Run(f); return f.Code; } }
+  static int Ouvrir(string[] a) { bool su = a.Length == 4 && a[0] == "--suite"; using (Fenetre f = new Fenetre(!su && a.Length > 1 && a[0] == "--essai" ? a[1] : null, !su && a.Length > 2 ? a[2] : null)) { if (su) f.Reprise = a; Application.Run(f); return f.Code; } }
 }
 // lit un fichier distant morceau par morceau : on ne prend que les six fichiers utiles dans l'archive de 276 Mo de NVIDIA
 sealed class Distant : Stream {
@@ -54,10 +65,12 @@ static class Dlss {
 sealed class Fenetre : Form {
   [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int n);
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(uint pid);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int c, int d, uint f);
+  const uint ASFW_ANY = uint.MaxValue;
   [StructLayout(LayoutKind.Sequential)] struct R { public int g, h, d, b; }
   readonly WebView2 vue = new WebView2(); readonly string essai, essaiSource; readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = 1 << 26 }; readonly StringBuilder notes = new StringBuilder(); readonly object verrou = new object();
-  bool occupe, partie, cherche; Process enfant; public int Code; string langue; Runspace moteur; float z = 1; EventWaitHandle pret, parti; Dictionary<string, object> trouve; string derniere = "";
+  bool occupe, partie, cherche; Process enfant; public int Code; string langue; Runspace moteur; float z = 1; EventWaitHandle pret, parti; Dictionary<string, object> trouve; string derniere = ""; string dest; bool raccourci = true, tousMondes = true; public string[] Reprise;   // [endroit] ou installer, et la suite apres le deplacement
   static readonly string[] Langues = { "ar-AE", "da-DK", "de-DE", "en-GB", "en-US", "es-419", "es-ES", "fi-FI", "fr-CA", "fr-FR", "it-IT", "ja-JP", "ko-KR", "nl-NL", "no-NO", "pl-PL", "pt-BR", "pt-PT", "ru-RU", "sv-SE", "th-TH", "tr-TR", "zh-Hans", "zh-Hant" };
   static string M(string n) { return Path.Combine(Depart.Moteur, n); }
   static string Don(string n) { return Path.Combine(Depart.Racine, "donnees", n); }
@@ -78,7 +91,30 @@ sealed class Fenetre : Form {
     place = Location;
     try { ArchstoneSplashFonts.Load(M(@"ui\fonts\Cinzel.ttf")); mot = ArchstoneOuverture.Mot(w.X + w.Width / 2, w.Y + w.Height / 2, (float)Math.Max(40, Math.Min(110, h * .117))); depuis = Stopwatch.StartNew(); Location = new Point(-32000, -32000); } catch (Exception) { mot = null; Location = place; }
     FormClosed += delegate { if (mot != null) mot.Close(); };
-    Load += Charger; FormClosing += Fermer; Resize += delegate { Padding = new Padding(WindowState == FormWindowState.Maximized ? 0 : Bord); };
+    Load += Charger; Shown += delegate { AllowSetForegroundWindow(ASFW_ANY); if (mot == null) PremierPlan(); }; FormClosing += Fermer;
+    Resize += delegate {
+      if (WindowState != FormWindowState.Minimized) {
+        int b = WindowState == FormWindowState.Maximized ? 0 : Bord;
+        if (Padding.Left != b) Padding = new Padding(b);
+        if (dernierEtat == FormWindowState.Minimized) ReveillerVue();
+      }
+      dernierEtat = WindowState;
+    };
+  }
+  FormWindowState dernierEtat = FormWindowState.Normal;
+  void ReveillerVue() {
+    if (IsDisposed) return;
+    try {
+      BeginInvoke(new Action(delegate {
+        if (IsDisposed || WindowState == FormWindowState.Minimized) return;
+        vue.SuspendLayout(); vue.Visible = false; vue.Visible = true; vue.ResumeLayout(true);
+        PerformLayout(); vue.Invalidate(true); vue.Update();
+        if (vue.CoreWebView2 != null) Js("window.dispatchEvent(new Event('resize'))");
+      }));
+    } catch (Exception) { }
+  }
+  void PremierPlan() {
+    try { AllowSetForegroundWindow(ASFW_ANY); TopMost = true; Activate(); BringToFront(); TopMost = false; SetForegroundWindow(Handle); } catch (Exception) { }
   }
   ArchstoneOuverture mot; Stopwatch depuis; Point place; bool arrivee;
   // meme suite que le lanceur de developpement : image de la page, arrivee en fondu (460 ms), la vraie fenetre passe dessous, l'image se retire et la page anime son contenu
@@ -94,17 +130,21 @@ sealed class Fenetre : Form {
           while (!fen.Posee && !fen.Fini) await Task.Delay(10);
         }
       }
-      Location = place; Activate(); Js("window.archEntrer&&archEntrer()");
+      Location = place; PremierPlan(); Js("window.archEntrer&&archEntrer()");
       if (fen != null) { fen.Effacer(170); for (int i = 0; i < 80 && !fen.Fini; i++) await Task.Delay(15); }
       bilan = "page prete " + pret0 + " ms, en place " + depuis.ElapsedMilliseconds + " ms, image=" + (fen != null) + ", fenetre " + (fen == null ? "" : fen.Images + " images, pire " + fen.Pire.ToString("0.0") + " ms") + ", mot " + mot.Images + " images, pire " + mot.Pire.ToString("0.0") + " ms";
     } catch (Exception x) { bilan = x.Message; }
-    try { Location = place; Js("window.archEntrer&&archEntrer()"); if (fen != null) fen.Close(); mot.Close(); } catch (Exception) { } mot = null;
+    try { Location = place; PremierPlan(); Js("window.archEntrer&&archEntrer()"); if (fen != null) fen.Close(); mot.Close(); } catch (Exception) { } mot = null;
     try { Directory.CreateDirectory(Don("journaux")); File.WriteAllText(Don(@"journaux\ouverture.txt"), bilan); } catch (Exception) { }
   }
   int Bord { get { return Math.Max(3, (int)(4 * z)); } }
   protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); int v = 1; DwmSetWindowAttribute(Handle, 20, ref v, 4); SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x37); }
   // la page dessine la barre de titre ; Windows garde l'ombre, l'ancrage et le redimensionnement par les bords
   protected override void WndProc(ref Message m) {
+    if ((uint)m.Msg == Depart.WmReveil) {
+      if (partie) { Process g = Jeu(); if (g != null && g.MainWindowHandle != IntPtr.Zero) { AllowSetForegroundWindow(ASFW_ANY); SetForegroundWindow(g.MainWindowHandle); } return; }
+      Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; PremierPlan(); ReveillerVue(); return;
+    }
     if (m.Msg == 0x83 && m.WParam != IntPtr.Zero) { if (WindowState == FormWindowState.Maximized || (GetPlacement() == 3)) { R r = (R)Marshal.PtrToStructure(m.LParam, typeof(R)); Rectangle w = Screen.FromRectangle(Rectangle.FromLTRB(r.g, r.h, r.d, r.b)).WorkingArea; r.g = w.Left; r.h = w.Top; r.d = w.Right; r.b = w.Bottom; Marshal.StructureToPtr(r, m.LParam, false); } m.Result = IntPtr.Zero; return; }
     base.WndProc(ref m);
     if (m.Msg == 0x84 && WindowState == FormWindowState.Normal) { long p = m.LParam.ToInt64(); Point c = PointToClient(new Point((short)(p & 0xffff), (short)((p >> 16) & 0xffff))); int b = Bord * 2; bool g = c.X < b, d = c.X >= ClientSize.Width - b, h = c.Y < b, s = c.Y >= ClientSize.Height - b; int r = h ? (g ? 13 : d ? 14 : 12) : s ? (g ? 16 : d ? 17 : 15) : g ? 10 : d ? 11 : 0; if (r != 0) m.Result = (IntPtr)r; }
@@ -138,10 +178,13 @@ sealed class Fenetre : Form {
     string brut = a.WebMessageAsJson; if (brut.StartsWith("{")) { await Lanceur(js.Deserialize<Dictionary<string, object>>(brut)); return; }
     string m = a.TryGetWebMessageAsString(); if (m == null) return; string[] p = m.Split(new[] { '|' }, 3);
     try { switch (p[0]) {
-      case "pret": Dire(D("type", "depart", "langue", langue, "installe", Installe, "dlss", File.Exists(Path.Combine(Depart.Racine, @"nvidia\nvngx_dlss.dll")))); Chercher(); await Pc(); if (essai != null) await Essayer(); break;
+      case "pret": Dire(D("type", "depart", "langue", langue, "installe", Installe, "dlss", File.Exists(Path.Combine(Depart.Racine, @"nvidia\nvngx_dlss.dll")), "racine", Depart.Racine)); if (Reprise != null) { string[] su = Reprise; Reprise = null; raccourci = su[3].StartsWith("1"); tousMondes = su[3].EndsWith("T"); Dire(D("type", "suite", "chemin", su[1], "dlss", su[2] == "1", "fichier", File.Exists(su[1]), "raccourci", raccourci)); break; } Chercher(); await Pc(); if (essai != null) await Essayer(); break;
       case "dossier": if (occupe) return; string c = Montrer(); if (c != null) await Verifier(c, false); break;
       case "fichier": if (occupe) return; using (OpenFileDialog d = new OpenFileDialog()) { d.Filter = "Demon's Souls|" + string.Join(";", Array.ConvertAll(Recherche.Images, delegate(string x) { return "*" + x; })); if (d.ShowDialog(this) == DialogResult.OK) await Verifier(d.FileName, true); } break;
-      case "installer": if (!occupe && p.Length == 3) await Installer(p[2], p[1] == "1"); break;
+      case "endroit": if (occupe || Installe) return; string en = Montrer(Fr ? "Choisis où installer Archstone" : "Choose where to install Archstone"); if (en == null) return; if (!string.Equals(Path.GetFileName(en.TrimEnd('\\')), "Archstone", StringComparison.OrdinalIgnoreCase)) en = Path.Combine(en, "Archstone"); string no = Refuser(en); if (no == null) dest = en; Dire(D("type", "endroit", "chemin", dest ?? Depart.Racine, "texte", no)); break;
+      case "tous": tousMondes = p[1] == "1"; break;
+      case "raccourci": raccourci = p[1] == "1"; break;
+      case "installer": if (!occupe && p.Length == 3) { if (dest != null && !Installe && !string.Equals(dest, Depart.Racine, StringComparison.OrdinalIgnoreCase)) await Demenager(p[2], p[1] == "1"); else await Installer(p[2], p[1] == "1"); } break;
       case "lanceur": if (Installe && !occupe) Aller("app.html"); break;
       case "licence": Process.Start(Dlss.Licence); break;
       case "langue": if (Array.IndexOf(Langues, p[1]) >= 0) { langue = p[1]; Memoriser("lang", langue); } break;
@@ -170,12 +213,14 @@ sealed class Fenetre : Form {
       case "installation": if (!occupe && !partie) Aller("installation.html"); return D("ok", true);
       case "win": { string c = (string)V(a, "cmd"); if (c == "min") WindowState = FormWindowState.Minimized; else if (c == "max") WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; else if (c == "close") Close(); return D("ok", true, "state", WindowState.ToString()); }
       case "saveSettings": { Dictionary<string, object> se = V(a, "selects") as Dictionary<string, object>, t = V(a, "toggles") as Dictionary<string, object>, n = V(a, "numbers") as Dictionary<string, object>; string l = V(se, "uilang") as string; if (l != null && Array.IndexOf(Langues, l) >= 0) { langue = l; Memoriser("lang", l); } if (V(t, "autobak") != null) Memoriser("autobak", Convert.ToInt32(V(t, "autobak"))); if (V(n, "keepN") != null) Memoriser("keepN", Math.Max(1, Math.Min(50, Convert.ToInt32(V(n, "keepN"))))); return D("ok", true, "wrote", new object[0]); }
+      case "dlssEtat": return D("ok", true, "pret", File.Exists(Path.Combine(Depart.Racine, @"nvidia\nvngx_dlss.dll")));
+      case "dlssPrendre": return await PrendreDlss();
       case "backupNow": return await Task.Run(delegate { return Sauver(); });
       case "purgeCache": return Purger();
       case "verifyFiles": { Dictionary<string, object> f = Lire(Path.Combine(Depart.Racine, @"jeu\fabrique.json")); if (occupe) return D("ok", false, "error", "..."); occupe = true; string x = await Suivre("-Source " + Q((string)V(f, "app0") ?? "") + " -Verifier", false); occupe = false; return D("ok", x == null, "error", x, "lines", new[] { x ?? (Fr ? "Ta copie du jeu est complète : " : "Your game copy is complete: ") + V(f, "app0") }); }
       case "dump": return await Task.Run((Func<Dictionary<string, object>>)Rapport);
       case "padTest": Process.Start("control.exe", "joy.cpl"); return D("ok", true);
-      case "showGame": { Process p = Jeu(); if (p != null && p.MainWindowHandle != IntPtr.Zero) SetForegroundWindow(p.MainWindowHandle); return D("ok", p != null); }
+      case "showGame": { Process p = Jeu(); if (p != null && p.MainWindowHandle != IntPtr.Zero) { AllowSetForegroundWindow(ASFW_ANY); SetForegroundWindow(p.MainWindowHandle); } return D("ok", p != null); }
       case "open": return Ouvrir((string)V(a, "what"), V(a, "path") as string);
       default: return D("ok", true);
     }
@@ -214,15 +259,43 @@ sealed class Fenetre : Form {
   static void Noter(string f, Exception x) { Directory.CreateDirectory(Don("journaux")); File.AppendAllText(Don(@"journaux\" + f), DateTime.Now + " " + x + "\r\n"); }
   async Task Pc() { string t = await Task.Run(delegate { using (Process q = Script(Q(M("Detecter.ps1")) + " -Json")) { q.ErrorDataReceived += delegate { }; q.BeginErrorReadLine(); string r = q.StandardOutput.ReadToEnd(); q.WaitForExit(); return r; } }); int i = t.IndexOf('{'); Dictionary<string, object> d = i < 0 ? D("pc", D()) : js.Deserialize<Dictionary<string, object>>(t.Substring(i)); d["type"] = "pc"; Dire(d); }
   // choix d'un dossier avec la fenetre moderne de Windows
-  string Montrer() {
-    try { using (OpenFileDialog d = new OpenFileDialog()) {
-      d.Title = Fr ? "Choisis le dossier du jeu" : "Choose the game folder"; BindingFlags b = BindingFlags.Instance | BindingFlags.NonPublic; Type t = typeof(FileDialog); object v = typeof(OpenFileDialog).GetMethod("CreateVistaDialog", b).Invoke(d, null); typeof(OpenFileDialog).GetMethod("OnBeforeVistaDialog", b).Invoke(d, new[] { v }); Type I = t.Assembly.GetType("System.Windows.Forms.FileDialogNative+IFileDialog"); uint o = (uint)t.GetMethod("GetOptions", b).Invoke(d, null); I.GetMethod("SetOptions").Invoke(v, new object[] { o | 0x60u });
-      if ((int)I.GetMethod("Show").Invoke(v, new object[] { Handle }) != 0) return null; object[] r = { null }; I.GetMethod("GetResult").Invoke(v, r); object[] n = { null, null }; MethodInfo g = t.Assembly.GetType("System.Windows.Forms.FileDialogNative+IShellItem").GetMethod("GetDisplayName"); n[0] = Enum.ToObject(g.GetParameters()[0].ParameterType, 0x80058000u); g.Invoke(r[0], n); return (string)n[1]; }
-    } catch (Exception x) { if (!(x is NullReferenceException || x is TargetInvocationException || x is AmbiguousMatchException || x is ArgumentException)) throw; using (FolderBrowserDialog f = new FolderBrowserDialog()) { f.ShowNewFolderButton = false; return f.ShowDialog(this) == DialogResult.OK ? f.SelectedPath : null; } }
+  static string Refuser(string d) {   // l'endroit choisi convient-il ? (texte en francais, traduit par la page)
+    try { DriveInfo v = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(d))); if (v.DriveFormat != "NTFS") return "Archstone doit etre sur un disque NTFS."; if (v.AvailableFreeSpace < 6L << 30) return "Il faut au moins 6 Go libres sur ce disque.";
+      if (d.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), StringComparison.OrdinalIgnoreCase) || d.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows), StringComparison.OrdinalIgnoreCase) || d.StartsWith(Depart.Racine + "\\", StringComparison.OrdinalIgnoreCase)) return "Choisis un autre dossier : Windows protege celui-ci.";
+      if (Directory.Exists(d) && Directory.GetFileSystemEntries(d).Length > 0) return "Ce dossier contient deja des fichiers. Choisis-en un autre."; return null; } catch (Exception x) { return x.Message; }
   }
-  async Task<string> Suivre(string args, bool montrer) {   // null : reussi ; sinon le message
+  async Task Demenager(string jeu, bool dlss) {   // copie le programme (ni jeu, ni donnees) dans le dossier choisi, puis continue l'installation la-bas
+    occupe = true; string de = Depart.Racine, a = dest;
+    await Task.Run(delegate { Copier(new DirectoryInfo(de), a, true); });
+    Process.Start(new ProcessStartInfo(Path.Combine(a, "Archstone.exe"), "--suite " + Q(jeu) + " " + (dlss ? "1" : "0") + " " + (raccourci ? "1" : "0") + (tousMondes ? "T" : "")) { UseShellExecute = false, WorkingDirectory = a }); occupe = false; Close();
+  }
+  static void Copier(DirectoryInfo d, string a, bool haut) {
+    Directory.CreateDirectory(a); foreach (FileInfo f in d.GetFiles()) f.CopyTo(Path.Combine(a, f.Name), true);
+    foreach (DirectoryInfo s in d.GetDirectories()) { if ((s.Attributes & FileAttributes.ReparsePoint) != 0 || (haut && (s.Name == "donnees" || s.Name == "jeu"))) continue; Copier(s, Path.Combine(a, s.Name), false); }
+    if (haut) Directory.CreateDirectory(Path.Combine(a, "donnees"));
+  }
+  static void Raccourcis() {
+    Type t = Type.GetTypeFromProgID("WScript.Shell"); object w = Activator.CreateInstance(t); BindingFlags g = BindingFlags.InvokeMethod, s = BindingFlags.SetProperty;
+    foreach (Environment.SpecialFolder o in new[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.Programs }) { string l = Path.Combine(Environment.GetFolderPath(o), "Archstone.lnk"); object r = t.InvokeMember("CreateShortcut", g, null, w, new object[] { l }); Type u = r.GetType();
+      u.InvokeMember("TargetPath", s, null, r, new object[] { Path.Combine(Depart.Racine, "Archstone.exe") }); u.InvokeMember("WorkingDirectory", s, null, r, new object[] { Depart.Racine }); u.InvokeMember("Save", g, null, r, null); }
+  }
+  // [dlss-plus-tard] (Fate, 23/12 18h05) DLSS pas coche a l'installation : le lanceur le propose
+  async Task<Dictionary<string, object>> PrendreDlss() {
+    string nv = Path.Combine(Depart.Racine, "nvidia"); if (occupe || partie) return D("ok", false, "error", "..."); if (await Task.Run(delegate { return Dlss.Pret(nv); })) return D("ok", true);
+    DialogResult x = MessageBox.Show(this, Fr ? "Archstone va télécharger 36 Mo chez NVIDIA. En continuant, tu acceptes la licence de NVIDIA DLSS.\n\nOui : continuer.   Non : lire la licence d'abord." : "Archstone will download 36 MB from NVIDIA. By continuing, you accept the NVIDIA DLSS licence.\n\nYes: continue.   No: read the licence first.", "NVIDIA DLSS", MessageBoxButtons.YesNoCancel);
+    if (x == DialogResult.No) Process.Start(Dlss.Licence); if (x != DialogResult.Yes) return D("ok", false, "annule", true);
+    occupe = true; try { await Task.Run(delegate { Dlss.Prendre(nv, delegate(double v) { }); }); Regler("{\"set\":{\"up\":\"2\"}}"); return D("ok", true); } catch (Exception e) { Noter("dlss.txt", e); return D("ok", false, "error", e.Message); } finally { occupe = false; }
+  }
+  string Montrer() { return Montrer(Fr ? "Choisis le dossier du jeu" : "Choose the game folder"); }
+  string Montrer(string titre) {
+    try { using (OpenFileDialog d = new OpenFileDialog()) {
+      d.Title = titre; BindingFlags b = BindingFlags.Instance | BindingFlags.NonPublic; Type t = typeof(FileDialog); object v = typeof(OpenFileDialog).GetMethod("CreateVistaDialog", b).Invoke(d, null); typeof(OpenFileDialog).GetMethod("OnBeforeVistaDialog", b).Invoke(d, new[] { v }); Type I = t.Assembly.GetType("System.Windows.Forms.FileDialogNative+IFileDialog"); uint o = (uint)t.GetMethod("GetOptions", b).Invoke(d, null); I.GetMethod("SetOptions").Invoke(v, new object[] { o | 0x60u });
+      if ((int)I.GetMethod("Show").Invoke(v, new object[] { Handle }) != 0) return null; object[] r = { null }; I.GetMethod("GetResult").Invoke(v, r); object[] n = { null, null }; MethodInfo g = t.Assembly.GetType("System.Windows.Forms.FileDialogNative+IShellItem").GetMethod("GetDisplayName"); n[0] = Enum.ToObject(g.GetParameters()[0].ParameterType, 0x80058000u); g.Invoke(r[0], n); return (string)n[1]; }
+    } catch (Exception x) { if (!(x is NullReferenceException || x is TargetInvocationException || x is AmbiguousMatchException || x is ArgumentException)) throw; using (FolderBrowserDialog f = new FolderBrowserDialog()) { f.ShowNewFolderButton = true; f.Description = titre; return f.ShowDialog(this) == DialogResult.OK ? f.SelectedPath : null; } }
+  }
+  async Task<string> Suivre(string args, bool montrer, string script = "Installer.ps1") {   // null : reussi ; sinon le message
     string etat = Don(@"journaux\installation.json"); Directory.CreateDirectory(Path.GetDirectoryName(etat)); File.Delete(etat); Dictionary<string, object> e = null;
-    using (Process q = Script(Q(M("Installer.ps1")) + " " + args + " -Etat " + Q(etat))) { enfant = q; q.ErrorDataReceived += delegate { }; q.BeginErrorReadLine(); q.OutputDataReceived += delegate { }; q.BeginOutputReadLine(); string avant = ""; while (!q.HasExited) { await Task.Delay(150); e = Lire(etat) ?? e; if (montrer && e != null && !true.Equals(e["fini"])) { string k = e["etape"] + "|" + e["part"]; if (k != avant) { avant = k; Dire(D("type", "etape", "etape", e["etape"], "part", e["part"])); } } } enfant = null; e = Lire(etat) ?? e; if (q.ExitCode == 0) return null; string x = e == null ? "" : (string)e["erreur"]; return string.IsNullOrEmpty(x) ? "Installer.ps1 : code " + q.ExitCode : x; }
+    using (Process q = Script(Q(M(script)) + " " + args + " -Etat " + Q(etat))) { enfant = q; q.ErrorDataReceived += delegate { }; q.BeginErrorReadLine(); q.OutputDataReceived += delegate { }; q.BeginOutputReadLine(); string avant = ""; while (!q.HasExited) { await Task.Delay(150); e = Lire(etat) ?? e; if (montrer && e != null && !true.Equals(e["fini"])) { string k = e["etape"] + "|" + e["part"]; if (k != avant) { avant = k; Dire(D("type", "etape", "etape", e["etape"], "part", e["part"])); } } } enfant = null; e = Lire(etat) ?? e; if (q.ExitCode == 0) return null; string x = e == null ? "" : (string)e["erreur"]; return string.IsNullOrEmpty(x) ? "Installer.ps1 : code " + q.ExitCode : x; }
   }
   async Task Verifier(string c, bool f) { occupe = true; Dire(D("type", "choisi", "chemin", c, "fichier", f)); string x = await Suivre("-Source " + Q(c) + " -Verifier", false); occupe = false; Dire(D("type", "verifie", "ok", x == null, "chemin", c, "texte", x)); }
   async Task Installer(string c, bool dlss) {
@@ -231,6 +304,8 @@ sealed class Fenetre : Form {
     string r = await Suivre("-Source " + Q(c), true);
     if (r == null) { using (Process q = Script(Q(M("Jouer.ps1")) + " -Preparer")) { q.OutputDataReceived += delegate { }; q.BeginOutputReadLine(); string er = await Task.Run(delegate { string t = q.StandardError.ReadToEnd(); q.WaitForExit(); return t; }); if (q.ExitCode != 0) r = er.Trim(); }   // reglages de depart ecrits tout de suite : le lanceur les montre
       if (r == null && dlss && !rate) try { Regler("{\"set\":{\"up\":\"2\"}}"); } catch (Exception x) { Noter("dlss.txt", x); } }
+    if (r == null) { string sh = await Suivre(tousMondes ? "-Tout" : "", true, "Shaders.ps1"); if (sh != null) Noter("shaders.txt", new Exception(sh)); }   // un echec n empeche pas de jouer
+    if (r == null && raccourci) try { Raccourcis(); } catch (Exception x) { Noter("raccourci.txt", x); }
     occupe = false; Dire(D("type", "fini", "ok", r == null, "texte", r, "sansdlss", rate));
   }
   // ---------------------------------------------------------------- partie
@@ -238,6 +313,7 @@ sealed class Fenetre : Form {
     if (partie || occupe || Jeu() != null) return D("ok", true, "refused", true, "launched", false, "reasons", new object[] { "DSRemake" }, "codes", new object[] { D("code", "jeu-en-cours", "text", "DSRemake", "arg", "DSRemake") }); partie = true;
     try { if (Convert.ToInt32(V(Interface(), "autobak") ?? 1) == 1) await Task.Run((Func<Dictionary<string, object>>)Sauver); } catch (Exception x) { Noter("sauvegardes.txt", x); }
     if (pret == null) { pret = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\ArchstoneJeuPret"); parti = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\ArchstoneLanceurParti"); } pret.Reset(); parti.Reset();
+    try { AllowSetForegroundWindow(ASFW_ANY); } catch (Exception) { }
     Process q = Script(Q(M("Jouer.ps1")) + " -Langue " + (Fr ? "fr" : "en") + (aBlanc ? " -Preparer" : "")); StringBuilder b = new StringBuilder(); q.ErrorDataReceived += delegate(object s, DataReceivedEventArgs a) { if (a.Data != null && b.Length < 4000) lock (b) b.AppendLine(a.Data); }; q.BeginErrorReadLine(); q.OutputDataReceived += delegate { }; q.BeginOutputReadLine();
     Process g = null; for (int i = 0; i < 100 && !q.HasExited && (g = Jeu()) == null; i++) await Task.Delay(200);
     if (g == null) { string x; await Task.Delay(100); lock (b) x = b.ToString().Trim(); bool bien = q.HasExited && q.ExitCode == 0; q.Dispose(); partie = false; int k = x.IndexOf('\n'); if (k > 0) x = x.Substring(0, k).Trim(); return aBlanc && bien ? D("ok", true, "dryRun", true, "launched", false) : D("ok", true, "refused", true, "launched", false, "reasons", new object[] { x == "" ? "Jouer.ps1" : x }, "codes", new object[0]); }
@@ -246,7 +322,6 @@ sealed class Fenetre : Form {
   // [attente-2312] (Fate, 23/12 13h50) avant : le lanceur partait au bout de 60 s, meme si rien du jeu n'etait encore a l'ecran
   static bool JeuVisible(Process g) { try { g.Refresh(); return !g.HasExited && g.MainWindowHandle != IntPtr.Zero; } catch (Exception) { return false; } }
   sealed class Rideau : Form { public Rideau() { FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual; ShowInTaskbar = false; TopMost = true; BackColor = Color.Black; } protected override bool ShowWithoutActivation { get { return true; } } }
-  [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
   async void Suite(Process q, Process g) {
     Stopwatch t = Stopwatch.StartNew(); bool cache = false;
     while (!q.HasExited) { await Task.Delay(cache ? 500 : 40); if (!cache && (pret.WaitOne(0) || t.ElapsedMilliseconds > 900000 || (t.ElapsedMilliseconds > 60000 && JeuVisible(g)))) {
@@ -255,12 +330,12 @@ sealed class Fenetre : Form {
       cache = true; Js("window.archParti&&archParti()"); bool plein = true; try { plein = File.ReadAllText(Don(@"Archstone\leviers-astra\fullscreen.txt")).Trim() != "0"; } catch (Exception) { }
       Form r = new Rideau(); r.Bounds = plein ? Screen.FromControl(this).Bounds : Bounds; r.Opacity = 0; r.Show();
       Stopwatch f = Stopwatch.StartNew(); while (f.ElapsedMilliseconds < 280) { double x = f.ElapsedMilliseconds / 280.0; r.Opacity = x * x * (3 - 2 * x); await Task.Delay(8); }
-      r.Opacity = 1; await Task.Delay(30); Hide(); r.TopMost = false; try { AllowSetForegroundWindow(g.Id); } catch (Exception) { } parti.Set();
+      r.Opacity = 1; await Task.Delay(30); Hide(); r.TopMost = false; try { AllowSetForegroundWindow(ASFW_ANY); AllowSetForegroundWindow((uint)g.Id); } catch (Exception) { } parti.Set();
       f.Restart(); while (f.ElapsedMilliseconds < 4000 && !q.HasExited && !JeuVisible(g)) await Task.Delay(8);
       try { if (JeuVisible(g)) { SetWindowPos(g.MainWindowHandle, IntPtr.Zero, 0, 0, 0, 0, 0x3); SetForegroundWindow(g.MainWindowHandle); } } catch (Exception) { }
       await Task.Delay(900); r.Close(); r.Dispose();
     } }
-    int code = q.ExitCode; q.Dispose(); g.Dispose(); partie = false; if (IsDisposed) return; if (cache) { Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); }
+    int code = q.ExitCode; q.Dispose(); g.Dispose(); partie = false; if (IsDisposed) return; if (cache) { Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; PremierPlan(); ReveillerVue(); }
     if (code != 0) { derniere = "0x" + code.ToString("x8"); Js("ArchstoneBridge.errorDialog('echec',{r:" + js.Serialize((Fr ? "le jeu s'est arrêté avec une erreur (" : "the game stopped with an error (") + derniere + ")") + "})"); }
   }
   void Fermer(object s, FormClosingEventArgs e) {

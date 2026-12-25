@@ -1,5 +1,5 @@
 #pragma once
-// A page-wise job of the render thread shared with helper threads kept off the render CPUs (ARCH_RENDER_CPUS): every
+// A page-wise job of the render thread shared with helper threads kept off the render CPUs (KYTY_RENDER_CPUS): every
 // participant takes chunks of it until none is left, the caller too, so a helper slow to wake leaves its share to
 // the others; the caller returns once every chunk is done. For memory-bound work too big for one core (the
 // comparison of a large linear copy's bytes, BufferCache::CopyGuestMemory: 7 helpers on the E-cores took the 4 MiB
@@ -22,7 +22,7 @@ using Job = void (*)(void* context, uint64_t first, uint64_t last);
 
 class Pool {
 public:
-	explicit Pool(uint32_t helpers = 7, const char* name = "Arch.Pages"): m_name(name) {
+	explicit Pool(uint32_t helpers = 7, const char* name = "Kyty.Pages"): m_name(name) {
 		for (uint32_t i = 0; i < helpers; ++i) std::thread([this] { Run(); }).detach();
 	}
 	Pool(const Pool&)            = delete;
@@ -73,7 +73,7 @@ private:
 
 	void Run() {
 		LocalPlatform::SetThreadName(m_name);
-		LocalPlatform::AvoidCpuList(std::getenv("ARCH_RENDER_CPUS"));
+		LocalPlatform::AvoidCpuList(std::getenv("KYTY_RENDER_CPUS"));
 		uint32_t seen = 0;
 		for (;;) {
 			uint32_t posted = 0;

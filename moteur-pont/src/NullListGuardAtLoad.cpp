@@ -4,9 +4,9 @@
 //   AV en lecture a DSRemake.exe+0x207bd7 (exe 1.07, .elf0 VMA 0x5f7bd7) : mov r13, [rax + r15*8] avec rax = 0.
 // La fonction (VMA 0x5f7a80, seul appelant 0x7ece87) recoit (rdi, rsi, rdx = tableau, ecx = compte) ; l'appelant passe
 // [rbx+0xb0] (tableau) et [rbx+0xa8] (compte). Le tableau est NUL alors que le compte est > 0. Le crash-guard de la
-// libc saute la 1re lecture (index 0, adresse 0) mais pas la 2e (index 1, adresse 8) -> FATAL. Arch n'a pas ce site.
+// libc saute la 1re lecture (index 0, adresse 0) mais pas la 2e (index 1, adresse 8) -> FATAL. Kyty n'a pas ce site.
 //
-// Correctif (comme les gardes de scene de Arch : un objet nul = rien a faire) : la seconde boucle de la fonction
+// Correctif (comme les gardes de scene de Kyty : un objet nul = rien a faire) : la seconde boucle de la fonction
 // commence par `mov eax,[rbp-0x2c] ; test eax,eax ; jle sortie`. On y ajoute : si [rbp-0x40] (le tableau) est nul,
 // sortie aussi (la sortie normale de la fonction : xor eax,eax ; epilogue). eax et les registres ne changent pas sur le
 // chemin normal ; le chemin nul fait un `lock inc` sur un compteur, imprime toutes les 30 s s'il a bouge.

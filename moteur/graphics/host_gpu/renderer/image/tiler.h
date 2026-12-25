@@ -60,10 +60,10 @@ public:
 
 	TileManager(GraphicContext& graphics, CommandScheduler& scheduler);
 	~TileManager();
-	ARCH_CLASS_NO_COPY(TileManager);
+	KYTY_CLASS_NO_COPY(TileManager);
 
 	// The returned device-local buffer remains alive through the current scheduler tick. (`host_source`: `tiled` is in
-	// system memory, the image staging ring: ARCH_TILER_TIMING counts it apart.) `reuse_scratch`: into the buffer the
+	// system memory, the image staging ring: KYTY_TILER_TIMING counts it apart.) `reuse_scratch`: into the buffer the
 	// last such call of this tick returned where it holds linear_capacity bytes (its readers recorded since finish first):
 	// the result is good until the next such call.
 	[[nodiscard]] Result Detile(vk::Buffer tiled, uint64_t tiled_offset, uint64_t tiled_capacity,
@@ -133,7 +133,7 @@ private:
 	            std::span<Dispatch> dispatches, bool clear_target);
 	[[nodiscard]] vk::Pipeline GetPipeline(uint32_t slot);
 	[[nodiscard]] vk::Pipeline CreatePipeline(const uint32_t* code, size_t words, const char* what);
-	// ARCH_TILER_TIMING=1: the GPU time of each detile (timestamps after all earlier work and after it), summed.
+	// KYTY_TILER_TIMING=1: the GPU time of each detile (timestamps after all earlier work and after it), summed.
 	[[nodiscard]] uint32_t TimingBegin(vk::CommandBuffer command);
 	void                   TimingEnd(vk::CommandBuffer command, uint32_t slot, uint64_t bytes, bool host_source);
 	void                       SwapBgra16(Result input, Result output, uint32_t pixels);

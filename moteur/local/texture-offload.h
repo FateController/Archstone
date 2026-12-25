@@ -2,13 +2,13 @@
 // Texture offload (Windows, Linux). The guest-memory copy of a texture GPU work never wrote, that only shaders sample,
 // uploaded and clean for a while, duplicates its image in video memory: on a PS5 the game's memory holds it once.
 //
-// ARCH_TEXTURE_OFFLOAD_PROBE=1 (diagnostics): such a texture's pages are made inaccessible in both views of guest memory
+// KYTY_TEXTURE_OFFLOAD_PROBE=1 (diagnostics): such a texture's pages are made inaccessible in both views of guest memory
 // (the guest's mapping: read watchers of the page manager; the backing view the emulator reads and writes: no access, a
-// guard page on Windows with guards, ARCH_READ_GUARD) and nothing else. Every later touch faults, is counted with who
+// guard page on Windows with guards, KYTY_READ_GUARD) and nothing else. Every later touch faults, is counted with who
 // made it and how long after, and gives the range its protection back for good: what keeping the texture only in video
 // memory would cost.
 //
-// ARCH_TEXTURE_OFFLOAD=1 (off by default, see GetMode): the same for textures whose download was checked to give
+// KYTY_TEXTURE_OFFLOAD=1 (off by default, see GetMode): the same for textures whose download was checked to give
 // their guest bytes back exactly (16 MiB of images a scan: the downloads go with the frame's GPU work), and their pages
 // are dropped by the offload worker (Windows: DiscardVirtualMemory in the backing view a MiB at a time, the guest view's
 // pages trimmed; Linux: a hole punched in the backing store's memfd, which frees them in every view: the RAM given back,
@@ -62,25 +62,25 @@
 
 // Where it runs: Windows and Linux (macOS: no backing store to drop the pages from).
 #if defined(_WIN32) || defined(__linux__)
-#define ARCH_TEXTURE_OFFLOAD_SUPPORTED 1
+#define KYTY_TEXTURE_OFFLOAD_SUPPORTED 1
 #else
-#define ARCH_TEXTURE_OFFLOAD_SUPPORTED 0
+#define KYTY_TEXTURE_OFFLOAD_SUPPORTED 0
 #endif
 
 namespace TextureOffload {
 
 enum class Mode { Off, Probe, Offload };
 
-// ARCH_TEXTURE_OFFLOAD=1|0 (default: off; it was on with 20 GiB of RAM or less until v20261024: on 16 GB PCs textures
+// KYTY_TEXTURE_OFFLOAD=1|0 (default: off; it was on with 20 GiB of RAM or less until v20261024: on 16 GB PCs textures
 // went black at a distance and characters lost their hair (#5, #159, #157), mostly gone with it off though its own
 // checks counted nothing lost; the ~0.5 GB it saved is covered by the engine's free blocks given back
 // (loader/demonsSoulsPageFree.h) and the game files closed when idle).
 inline Mode GetMode() {
-#if ARCH_TEXTURE_OFFLOAD_SUPPORTED
+#if KYTY_TEXTURE_OFFLOAD_SUPPORTED
 	static const Mode mode = [] {
-		const char* offload = std::getenv("ARCH_TEXTURE_OFFLOAD");
+		const char* offload = std::getenv("KYTY_TEXTURE_OFFLOAD");
 		if (offload != nullptr && offload[0] == '1') return Mode::Offload;
-		const char* probe = std::getenv("ARCH_TEXTURE_OFFLOAD_PROBE");
+		const char* probe = std::getenv("KYTY_TEXTURE_OFFLOAD_PROBE");
 		return probe != nullptr && probe[0] == '1' ? Mode::Probe : Mode::Off;
 	}();
 	return mode;
@@ -263,8 +263,8 @@ enum class Access { None, Read, ReadWrite };
 
 #if defined(_WIN32)
 inline bool Protect(uint64_t address, uint64_t size, Access access) {
-	// (With guard pages (ARCH_READ_GUARD) a guard over read-only, as in the guest view: a page of a paged section view
-	// with no access blue-screens Windows once its memory leaves RAM (memory.cpp arch_local_read_guard), and a
+	// (With guard pages (KYTY_READ_GUARD) a guard over read-only, as in the guest view: a page of a paged section view
+	// with no access blue-screens Windows once its memory leaves RAM (memory.cpp kyty_local_read_guard), and a
 	// discarded one has left it. A guard goes with the fault it raises: RearmBackingGuard puts it back.)
 	const DWORD none       = Libs::LibKernel::Memory::ReadGuardsOn() ? PAGE_GUARD | PAGE_READONLY : PAGE_NOACCESS;
 	const DWORD protection = access == Access::None   ? none
@@ -363,7 +363,7 @@ inline bool AddFile(uint64_t vaddr, uint64_t size, std::vector<Piece> pieces, ui
                     uint64_t file_offset, Hold&& hold) {
 	auto&           state = Get();
 	std::lock_guard lock(state.mutex);
-#if ARCH_TEXTURE_OFFLOAD_SUPPORTED
+#if KYTY_TEXTURE_OFFLOAD_SUPPORTED
 	for (size_t i = 0; i < pieces.size(); i++) {
 		if (Protect(pieces[i].backing, pieces[i].size, Access::None)) continue;
 		for (size_t done = 0; done < i; done++)
@@ -400,7 +400,7 @@ inline bool AddFile(uint64_t vaddr, uint64_t size, std::vector<Piece> pieces, ui
 	return true;
 }
 
-#if ARCH_TEXTURE_OFFLOAD_SUPPORTED
+#if KYTY_TEXTURE_OFFLOAD_SUPPORTED
 // The worker thread's drop of range `begin`'s pages (discarded in the backing view and no access there): unless it was
 // touched, restored or dropped since it was taken. Under the state's lock: no touch or restore of it meanwhile.
 inline bool DiscardRange(uint64_t begin) {
@@ -589,7 +589,7 @@ inline void TouchLocked(State& state, std::map<uint64_t, Range>::iterator it, To
 	if (range.touched) return;
 	range.touched = true;
 	CountLocked(state, it, touch, rip, caller);
-#if ARCH_TEXTURE_OFFLOAD_SUPPORTED
+#if KYTY_TEXTURE_OFFLOAD_SUPPORTED
 	for (const auto& piece: range.pieces)
 		(void)Protect(piece.backing, piece.size, Access::ReadWrite);
 	(void)Protect(it->first, range.guest_end - it->first, Access::Read);
@@ -696,7 +696,7 @@ inline void NoteFileScan(uint64_t ranges, uint64_t us) {
 	state.file_scan_us_max = std::max(state.file_scan_us_max, us);
 }
 
-#if ARCH_FILE_OFFLOAD_SUPPORTED
+#if KYTY_FILE_OFFLOAD_SUPPORTED
 // Any thread (a fault handler's too): the dropped file-backed range at `begin` read back from its
 // file (a pread into the spare view of the backing store: its views keep their protection
 // meanwhile), then touched as `touch`. Other threads' touches of it wait meanwhile (`restoring`).
@@ -797,7 +797,7 @@ inline void RestoreFiles(uint64_t vaddr, uint64_t size, Touch touch) {
 }
 
 // The offload worker: the taken file-backed range at `begin` compared with its file (through the
-// spare view: both views of it are protected). Equal, it is dropped (`drop`: ARCH_FILE_OFFLOAD=1)
+// spare view: both views of it are protected). Equal, it is dropped (`drop`: KYTY_FILE_OFFLOAD=1)
 // or stays taken; else, or when the file cannot be read, it is given back (its read watchers go
 // with the next Drain). (The file's pages stay in the page cache, where the game's read put them: a
 // read-back from there took a sixth of the time one from the disk took.)
@@ -871,7 +871,7 @@ inline void CheckFileRange(uint64_t begin, bool drop) {
 }
 #endif
 
-#if ARCH_TEXTURE_OFFLOAD_SUPPORTED
+#if KYTY_TEXTURE_OFFLOAD_SUPPORTED
 // The exception filter's (Linux: the SIGSEGV handler's) probe handler (any thread): a touch of a
 // taken range, either view.
 inline bool OnFaultTaken(uint64_t address, uint64_t rip, const void* native_context, bool write) {
@@ -990,7 +990,7 @@ inline bool OnFaultTaken(uint64_t address, uint64_t rip, const void* native_cont
 		WaitRestores(wait_begin, wait_size);
 		return true;
 	}
-#if ARCH_FILE_OFFLOAD_SUPPORTED
+#if KYTY_FILE_OFFLOAD_SUPPORTED
 	if (file_begin != 0) {
 		(void)RestoreFileRange(file_begin, restore_touch, file_rip);
 		if (!file_host || (write && !in_backing_hit)) {
@@ -1128,7 +1128,7 @@ inline void OnHostAccess(uint64_t vaddr, uint64_t size, bool unmap, bool over_al
 		ranges = TakePendingLocked(state);
 	}
 	RemoveAll(state, ranges);
-#if ARCH_FILE_OFFLOAD_SUPPORTED
+#if KYTY_FILE_OFFLOAD_SUPPORTED
 	if (!file_restore.empty()) {
 		for (const auto& [begin, bytes]: file_restore)
 			(void)RestoreFileRange(begin, unmap ? Touch::Unmap : Touch::HostWrite);
@@ -1203,7 +1203,7 @@ inline void OnBackingMapped(uint64_t backing, uint64_t size) {
 		ranges = TakePendingLocked(state);
 	}
 	RemoveAll(state, ranges);
-#if ARCH_FILE_OFFLOAD_SUPPORTED
+#if KYTY_FILE_OFFLOAD_SUPPORTED
 	if (files.empty()) return;
 	for (const auto begin: files)
 		(void)RestoreFileRange(begin, Touch::MappedAgain);
@@ -1316,9 +1316,9 @@ inline void Report(bool force) {
 	auto&       state = Get();
 	static auto last  = std::chrono::steady_clock::now();
 	const auto  time  = std::chrono::steady_clock::now();
-	// (ARCH_OFFLOAD_REPORT_S: seconds between reports, default 30.)
+	// (KYTY_OFFLOAD_REPORT_S: seconds between reports, default 30.)
 	static const auto period = [] {
-		const char* value = std::getenv("ARCH_OFFLOAD_REPORT_S");
+		const char* value = std::getenv("KYTY_OFFLOAD_REPORT_S");
 		return std::chrono::seconds(
 		    value != nullptr && value[0] != '\0' ? std::strtoull(value, nullptr, 10) : 30);
 	}();

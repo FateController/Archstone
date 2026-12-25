@@ -1,4 +1,4 @@
-// ARCH_PLAN_HEAP (local-platform.h): the shader IR's heap, a unit of its own so that the IR (ir/Value.cpp, whose
+// KYTY_PLAN_HEAP (local-platform.h): the shader IR's heap, a unit of its own so that the IR (ir/Value.cpp, whose
 // allocators call it whatever the switch says) links without the rest of the platform layer: the emulator and the IR's
 // test programs (scalar_provenance_tests, resource_materialization_tests, resource_tracking_tests) list it. Its default
 // is main's (SetPlanHeapDefault: the weave's predicted start); the test programs don't set it, so it stays off there.
@@ -36,14 +36,14 @@ void SetPlanHeapDefault(bool on) {
 	g_plan_default.store(on, std::memory_order_relaxed);
 }
 
-// (PlanHeap: the variable read and the heap made once. ARCH_PLAN_HEAP=0 or =1 holds whatever the default; unset or
+// (PlanHeap: the variable read and the heap made once. KYTY_PLAN_HEAP=0 or =1 holds whatever the default; unset or
 // any other value, the default.)
 static void* MakePlanHeap() {
-	const char* value = std::getenv("ARCH_PLAN_HEAP");
+	const char* value = std::getenv("KYTY_PLAN_HEAP");
 	const bool  off   = value != nullptr && std::strcmp(value, "0") == 0;
 	const bool  on    = value != nullptr && std::strcmp(value, "1") == 0;
 	if (off || (!on && !g_plan_default.load(std::memory_order_relaxed))) return nullptr;
-	const char* why = on ? "ARCH_PLAN_HEAP=1" : "on with the weave";
+	const char* why = on ? "KYTY_PLAN_HEAP=1" : "on with the weave";
 	if (g_plan_mimalloc.load(std::memory_order_relaxed)) {
 		std::printf("Plan heap (%s): not made, mimalloc being this process's heap (its threads' arenas); "
 		            "the IR stays on it\n",
@@ -82,9 +82,9 @@ void PlanHeapFree(void* heap, void* block) {
 
 // (PlanHeap: Windows only; glibc gives threads arenas of their own. A set 1 says so; the weave's default, nothing.)
 static void* NoPlanHeap() {
-	const char* value = std::getenv("ARCH_PLAN_HEAP");
+	const char* value = std::getenv("KYTY_PLAN_HEAP");
 	if (value != nullptr && std::strcmp(value, "1") == 0) {
-		std::printf("Plan heap (ARCH_PLAN_HEAP=1): Windows only; the IR stays on the process heap\n");
+		std::printf("Plan heap (KYTY_PLAN_HEAP=1): Windows only; the IR stays on the process heap\n");
 		std::fflush(stdout);
 	}
 	return nullptr;

@@ -9,7 +9,7 @@
 namespace vk::detail { class DispatchLoaderDynamic; }
 struct VkCommandBuffer_T;
 
-// Vulkan command recording on a worker thread (ARCH_VULKAN_RECORDING). The
+// Vulkan command recording on a worker thread (KYTY_VULKAN_RECORDING). The
 // renderer remains the sole resource/cache owner; a producer scope transfers
 // only fully copied Vulkan call arguments.
 namespace LocalVulkanRecording {
@@ -45,7 +45,7 @@ void ReplayInline(ReplayPacket replay, std::span<const Segment> segments);
 // ends the reuse of bound pipelines and dynamic state the draws' replays keep, as a direct call does.
 void InvalidateReplayState();
 // Command-buffer begin/end and queue submission, queued in order with the recorded
-// commands instead of draining the recording queue first (ARCH_DEFERRED_SUBMIT).
+// commands instead of draining the recording queue first (KYTY_DEFERRED_SUBMIT).
 // A submit packet is published at once: other threads may wait on its tick.
 bool DeferredSubmitEnabled();
 bool EnqueueDeferred(ReplayPacket replay, std::span<const Segment> segments, bool publish);
@@ -145,7 +145,7 @@ std::shared_ptr<Apart> EndApart(bool keep);
 // GPU thread: false, nothing enqueued, for a range the buffer doesn't hold or one before the last part's end.
 bool SpliceApartPart(const std::shared_ptr<Apart>& buffer, VkCommandBuffer_T* target, uint64_t begin, uint64_t end,
                      bool last, uint64_t secondary_tick = 0);
-// ARCH_WEAVE_SECONDARIES (live weave_secondaries, 0 by default; the device's VK_KHR_maintenance7 only where the
+// KYTY_WEAVE_SECONDARIES (live weave_secondaries, 0 by default; the device's VK_KHR_maintenance7 only where the
 // weave will run and the variable, set or not, reads 1). SecondaryPasses: the device has it (SetSecondaryDevice, at its
 // creation), the weave is active (SetSecondaryWeave: Weave's Start and Resume, Pause and Shut) and the switch is 1: the
 // GPU thread's passes begin with both contents flags, and a worker records each whole strand in one pass as a secondary.

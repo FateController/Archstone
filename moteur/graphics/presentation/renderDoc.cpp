@@ -11,7 +11,7 @@
 #include <renderdoc_app.h>
 #include <string>
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -35,7 +35,7 @@ static std::atomic<RenderDocState> g_state           = RenderDocState::Idle;
 static uint32_t                    g_captured_flips  = 0;
 static std::atomic_bool            g_unavailable_log = false;
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 
 static bool BindRenderDocApi(HMODULE module) {
 	auto* get_api = reinterpret_cast<pRENDERDOC_GetAPI>(GetProcAddress(module, "RENDERDOC_GetAPI"));
@@ -59,7 +59,7 @@ static bool BindRenderDocApi(void* module) {
 	return true;
 }
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 
 void RenderDocInit() {
 	if (g_api != nullptr) {
@@ -143,7 +143,7 @@ static void StartCapture() {
 	const auto capture_id   = std::chrono::duration_cast<std::chrono::microseconds>(
 	                              std::chrono::system_clock::now().time_since_epoch())
 	                              .count();
-	const auto capture_path = "_RenderDoc/arch_" + std::to_string(capture_id);
+	const auto capture_path = "_RenderDoc/kyty_" + std::to_string(capture_id);
 	g_api->SetCaptureFilePathTemplate(capture_path.c_str());
 	g_api->StartFrameCapture(nullptr, nullptr);
 	if (g_api->IsFrameCapturing() == 0) {

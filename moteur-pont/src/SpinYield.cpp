@@ -1,4 +1,4 @@
-#include "../../../../Archstone-Sources/core/arch/common/ThreadTag.hpp"
+#include "../../../../Archstone-Sources/core/kyty/common/ThreadTag.hpp"
 #include "prx/libSceAgcDriver/ArchstoneBridge/src/SpinYield.hpp"
 #include <atomic>
 #include <cstdint>
@@ -18,7 +18,7 @@
 #include <vector>
 #endif
 
-namespace ArchShim::SpinYield {
+namespace KytyShim::SpinYield {
 
 // Nombre de pipelines graphiques reellement construites depuis le demarrage. Lu par la ligne
 // [spin-yield] toutes les 10 s : la difference entre deux lignes donne le nombre de compilations
@@ -769,12 +769,12 @@ void OnWaitExit(std::uint64_t address, double ms) {
 }
 
 
-// --- ArchMod : armement sur les flips -------------------------------------------------
-// En mode arch, libSceAgcDriver ne compile que ArchShim : WaitMemory n'existe pas, donc plus
+// --- AnyKyty : armement sur les flips -------------------------------------------------
+// En mode kyty, libSceAgcDriver ne compile que KytyShim : WaitMemory n'existe pas, donc plus
 // d'attente file 0 pour armer. On arme sur le compteur de flips GPU (60 = boot passe), et
 // l'installation se fait sur un fil dedie pour ne pas suspendre les threads du fil de flip.
 extern "C" {
-std::atomic<std::uint64_t> g_archpc_flips{0};
+std::atomic<std::uint64_t> g_anyps5_flips{0};
 }
 
 void OnFlip() {
@@ -782,7 +782,7 @@ void OnFlip() {
     static std::atomic<std::uint64_t> flips{0};
     static std::atomic<bool> installerStarted{false};
     const auto n = flips.fetch_add(1, std::memory_order_relaxed) + 1;
-    g_archpc_flips.store(n, std::memory_order_relaxed);
+    g_anyps5_flips.store(n, std::memory_order_relaxed);
     if (detourInstalled.load(std::memory_order_relaxed)) {
         const auto now = std::chrono::steady_clock::now();
         if (now - lastStats > std::chrono::seconds(10)) {
@@ -805,7 +805,7 @@ void OnFlip() {
     InstallSpinBudget();                                 // ne depend pas du detour de tryPop
     if (installerStarted.exchange(true, std::memory_order_acq_rel)) return;
     std::thread([] {
-        Arch::NameCurrentThread("spin-yield-install");
+        Kyty::NameCurrentThread("spin-yield-install");
         EnsureModules();
         InstallDetour();
     }).detach();
@@ -819,4 +819,4 @@ void OnFlip() {}
 
 #endif
 
-} // namespace ArchShim::SpinYield
+} // namespace KytyShim::SpinYield

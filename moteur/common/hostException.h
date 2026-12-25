@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_HOST_EXCEPTION_H_
-#define ARCH_COMMON_HOST_EXCEPTION_H_
+#ifndef KYTY_COMMON_HOST_EXCEPTION_H_
+#define KYTY_COMMON_HOST_EXCEPTION_H_
 
 #include "common/common.h"
 
@@ -62,7 +62,7 @@ using GuardPageHandler = bool (*)(uint64_t address, void* native_context);
 
 void SetGuardPageHandler(GuardPageHandler handler);
 
-// Windows, ARCH_READ_GUARD (memory.cpp): guest pages kept from reads by a guard page in place of no access. A guard-page
+// Windows, KYTY_READ_GUARD (memory.cpp): guest pages kept from reads by a guard page in place of no access. A guard-page
 // violation the guard-page handler leaves is first offered to `arm` (the touched address): true when it is such a page,
 // guarded again at once. It is then served as the access violation no access would have raised; once served, `settle`
 // gives the page its trackers' protection (a guard armed again may outlive a change another thread made meanwhile).
@@ -89,7 +89,7 @@ void SetProbeHandler(ProbeHandler handler);
 // registers: rcx, rdx and r<zero> (a number: "10").
 inline constexpr uint64_t GuestStacksLow  = 0x0000040000ull;
 inline constexpr uint64_t GuestStacksHigh = 0x07efff8000ull;
-#define ARCH_GUEST_TEB_STACK_RANGE_ASM(zero)                                                                           \
+#define KYTY_GUEST_TEB_STACK_RANGE_ASM(zero)                                                                           \
 	"xorq %%r" zero ", %%r" zero "\n\t"                                                                                 \
 	"movq %%gs:0x1478, %%rcx\n\t"                                                                                       \
 	"movabsq $0x7efff8000, %%rdx\n\t"                                                                                   \
@@ -101,10 +101,10 @@ inline constexpr uint64_t GuestStacksHigh = 0x07efff8000ull;
 	"cmovzq %%r" zero ", %%rcx\n\t"                                                                                     \
 	"movq %%rcx, %%gs:0x10\n\t"
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_LINUX
+#if KYTY_PLATFORM == KYTY_PLATFORM_LINUX
 bool InitializeThreadSignalStack();
 #endif
 
 } // namespace Common::HostException
 
-#endif /* ARCH_COMMON_HOST_EXCEPTION_H_ */
+#endif /* KYTY_COMMON_HOST_EXCEPTION_H_ */

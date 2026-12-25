@@ -1,4 +1,4 @@
-// [greffe2] Claude 23/12 : la memoire du jeu vue par le moteur ArchGPU-DSW v20261221 (remplace MemoryGpu.cpp).
+// [greffe2] Claude 23/12 : la memoire du jeu vue par le moteur KytyPS5-DSW v20261221 (remplace MemoryGpu.cpp).
 // Regles reprises de leur kernel/memory.cpp (GPL-2.0), appliquees a NOTRE table de pages (MemoryBacking.cpp).
 #include "kernel/memory.h"
 
@@ -24,8 +24,8 @@
 #include <windows.h>
 #endif
 
-[[gnu::used]] volatile std::atomic_uint32_t   arch_local_backing_read_mode {1};
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_move_compare {0};
+[[gnu::used]] volatile std::atomic_uint32_t   kyty_local_backing_read_mode {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_move_compare {0};
 
 namespace Libs::LibKernel::Memory {
 
@@ -173,7 +173,7 @@ bool TryReadGpuCleanBackingToHost(uint64_t vaddr, void* data, uint64_t size) {
 		if (!(Graphics::GuestGpu::IsTranslatingThread() || Weave::OffGpuThread()) || g->GetBufferCache().HasGpuDirtyBytes(vaddr, size) ||
 		    g->GetTextureCache().IsRegionGpuModified(vaddr, size))
 			return false;
-		if (::arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 && Graphics::TextureCache::SpecTargetOver(vaddr, size)) return false;
+		if (::kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 && Graphics::TextureCache::SpecTargetOver(vaddr, size)) return false;
 		if (!SpeculationReadsClean(vaddr, size)) return false;
 	}
 	return TryReadBackingToHost(vaddr, data, size);
@@ -208,7 +208,7 @@ bool SrtVerifyEligible(uint64_t vaddr, uint64_t size) {
 bool SyncGpuCleanBacking(uint64_t vaddr, uint64_t size) {
 	auto* g = Gpu();
 	if (g == nullptr || !IsGpuAddressRange(vaddr, size)) return true;
-	if (::arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 && Graphics::Spec::Current() != nullptr) {
+	if (::kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 && Graphics::Spec::Current() != nullptr) {
 		if (g->GetTextureCache().IsRegionGpuModified(vaddr, size) || g->GetBufferCache().HasGpuDirtyBytes(vaddr, size) ||
 		    (!Graphics::GuestGpu::IsGpuThread() && ReadFaults(vaddr, size)) || !SpeculationReadsClean(vaddr, size))
 			Graphics::Spec::Refuse("GPU-written guest memory");
@@ -240,7 +240,7 @@ void InstallGpuResources(Graphics::GpuResourceManager* resources) noexcept {
 bool HandleGpuFault(Graphics::PageFaultAccess access, uint64_t fault_vaddr, uint64_t rip, uint64_t rsp) noexcept {
 	auto* g = Gpu();
 	if (g == nullptr) return false;
-	const bool                          note = ::arch_local_speculate_mode.load(std::memory_order_relaxed) != 0;
+	const bool                          note = ::kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0;
 	const Graphics::GuestGpu::FaultSite site {fault_vaddr, rip, rsp};
 	const auto*                         outer   = note ? Graphics::GuestGpu::NoteFault(&site) : nullptr;
 	const bool                          handled = g->HandleFault(access, fault_vaddr);

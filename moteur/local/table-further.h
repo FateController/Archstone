@@ -1,6 +1,6 @@
 #ifndef EMULATOR_SRC_LOCAL_TABLE_FURTHER_H_
 #define EMULATOR_SRC_LOCAL_TABLE_FURTHER_H_
-// ARCH_TABLE_NEEDED_ONLY (PipelineCache::TableNeededOnly): the further table forms a dispatch pair waits for, each with its
+// KYTY_TABLE_NEEDED_ONLY (PipelineCache::TableNeededOnly): the further table forms a dispatch pair waits for, each with its
 // own state (RenderExecutor::TableDispatchForm, table-xpr.inc; the GPU thread's).
 //
 // Why. A pair's image sets may need other forms of its program than its own (RenderExecutor::TableInterchangeable: an image

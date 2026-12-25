@@ -6,8 +6,8 @@
 // IWYU pragma: no_include <processthreadsapi.h>
 // IWYU pragma: no_include <winbase.h>
 
-#if ARCH_PLATFORM != ARCH_PLATFORM_WINDOWS
-// #error "ARCH_PLATFORM != ARCH_PLATFORM_WINDOWS"
+#if KYTY_PLATFORM != KYTY_PLATFORM_WINDOWS
+// #error "KYTY_PLATFORM != KYTY_PLATFORM_WINDOWS"
 #else
 
 #include <windows.h> // IWYU pragma: keep

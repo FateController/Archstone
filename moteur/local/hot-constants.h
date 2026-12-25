@@ -1,6 +1,6 @@
 #ifndef EMULATOR_SRC_LOCAL_HOT_CONSTANTS_H_
 #define EMULATOR_SRC_LOCAL_HOT_CONSTANTS_H_
-// ARCH_HOT_CONSTANTS (live hot_constants, 1 with the weave, LiveSwitch::BaseValues; read as 0 under ARCH_SPECULATE=4): pages the pointer-read (BDA)
+// KYTY_HOT_CONSTANTS (live hot_constants, 1 with the weave, LiveSwitch::BaseValues; read as 0 under KYTY_SPECULATE=4): pages the pointer-read (BDA)
 // syncs upload frame after frame, left out of those syncs for a lease while their entries in the BDA page tables are
 // holes. The GPU thread's table: every caller runs there (GpuResourceManager::PrepareBdaReadRanges and PrepareBda, the
 // buffer collector at each flip, frees and unmaps, the fault buffer's processing).
@@ -80,7 +80,7 @@ public:
 		return region != nullptr && region->holed != 0 ? &region->keep : nullptr;
 	}
 
-	// ARCH_TABLE_UPLOAD (table-uploads.h): whether a 16 KiB page of [address, address + size) is this rule's at `tick`
+	// KYTY_TABLE_UPLOAD (table-uploads.h): whether a 16 KiB page of [address, address + size) is this rule's at `tick`
 	// (the flip's, after Frame and the holes: BufferCache::HotFrame): hot (holed, or its hole due), or not banned with a
 	// streak of 2 or more within StreakGap of its last noted upload (given back at a lapse, or rising), which one more
 	// BDA sync's upload makes hot. Another reader's upload of such a page write-protects it in the middle of the rule's

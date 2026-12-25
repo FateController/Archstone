@@ -24,7 +24,7 @@
 #include <vector>
 
 extern "C" {
-extern volatile std::atomic_uint32_t arch_local_speculate_mode; // ARCH_SPECULATE (graphics/guest_gpu/speculation.cpp)
+extern volatile std::atomic_uint32_t kyty_local_speculate_mode; // KYTY_SPECULATE (graphics/guest_gpu/speculation.cpp)
 }
 
 namespace Libs::Graphics {
@@ -128,7 +128,7 @@ class CommandBuffer {
 public:
 	~CommandBuffer() = default;
 
-	ARCH_CLASS_NO_COPY(CommandBuffer);
+	KYTY_CLASS_NO_COPY(CommandBuffer);
 
 	[[nodiscard]] bool IsInvalid() const;
 
@@ -209,7 +209,7 @@ private:
 		m_rendering    = true;
 		m_secondary_contents = false; // (begun by the part's calls)
 	}
-	// ARCH_WEAVE_SECONDARIES: the open pass was begun with both contents flags (a whole strand's secondary may run in it).
+	// KYTY_WEAVE_SECONDARIES: the open pass was begun with both contents flags (a whole strand's secondary may run in it).
 	[[nodiscard]] bool SecondaryContents() const noexcept { return m_rendering && m_secondary_contents; }
 	void Bind(HW::Context& registers, HW::UserConfig& user_config, HW::Shader& shaders) noexcept {
 		m_registers   = &registers;
@@ -265,11 +265,11 @@ private:
 class RenderExecutor {
 public:
 	explicit RenderExecutor(RenderContext& context): m_context(context) {}
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	// (The weave's executor state, when WeaveStart made it for this executor, goes with it: weave-turn.inc.)
 	~RenderExecutor();
 #endif
-	ARCH_CLASS_NO_COPY(RenderExecutor);
+	KYTY_CLASS_NO_COPY(RenderExecutor);
 
 	void DispatchDirect(uint64_t submit_id, CommandBuffer& buffer, uint32_t thread_group_x,
 	                    uint32_t thread_group_y, uint32_t thread_group_z, uint32_t mode,
@@ -430,10 +430,10 @@ public:
 	// (Mode 4; table-xpr.inc) What a worker made for a draw until its commit publishes it (public: the kept holders' list is
 	// a file-level static there).
 	struct TableEntryHolder;
-	// Runtime entry points for the command processor (arch_local_native_xpr_mode).
+	// Runtime entry points for the command processor (kyty_local_native_xpr_mode).
 	// A direct indexed draw (DRAW_INDEX_2 / DRAW_INDEX_OFFSET_2): its indices, count and instances; or a direct draw
 	// of vertices (DRAW_INDEX_AUTO, not `indexed`: the count is of vertices; table draws only). `indirect` (not
-	// `indexed`; ARCH_SPEC_DRAW_INDIRECT): a draw of vertices whose arguments the GPU reads, one VkDrawIndirectCommand at
+	// `indexed`; KYTY_SPEC_DRAW_INDIRECT): a draw of vertices whose arguments the GPU reads, one VkDrawIndirectCommand at
 	// `commands[0]` (DRAW_INDIRECT; table draws only; the counts here unused).
 	struct NativeXprDirectDraw {
 		uint64_t index_address  = 0;
@@ -441,11 +441,11 @@ public:
 		uint32_t instance_count = 1;
 		bool     indexed        = true;
 		bool     indirect       = false;
-		// ARCH_WEAVE_DRAW_INDIRECT: a draw of vertices whose one VkDrawIndirectCommand the GPU reads at this guest
+		// KYTY_WEAVE_DRAW_INDIRECT: a draw of vertices whose one VkDrawIndirectCommand the GPU reads at this guest
 		// address (as DrawAutoArgs::gpu_args, a count of 1); 0 none.
 		uint64_t gpu_args = 0;
 	};
-	// ARCH_SPEC_DRAW_INDIRECT_VERIFY: the arguments the last `indirect` table draw read (TableDraw): its buffer (identity
+	// KYTY_SPEC_DRAW_INDIRECT_VERIFY: the arguments the last `indirect` table draw read (TableDraw): its buffer (identity
 	// only), offset, stride and count; `copy`: a host-visible ring's copy of the bytes, `copied` them.
 	struct TableArgsEmit {
 		const void*             buffer = nullptr;
@@ -466,10 +466,10 @@ public:
 	// Graphics registers may have changed without the observer seeing it.
 	void NativeXprForgetState();
 	// A clean draw (only user data and index state changed) after a table draw whose bindings still stand:
-	// drawn the same way without the native path's lookups (ARCH_TABLE_XPR=2).
+	// drawn the same way without the native path's lookups (KYTY_TABLE_XPR=2).
 	[[nodiscard]] bool TableContinue(CommandBuffer& buffer, std::span<const uint64_t> commands, uint64_t index_base,
 	                                 uint64_t index_bytes, vk::IndexType index_type, const NativeXprDirectDraw* direct);
-	// Table dispatches (ARCH_TABLE_DISPATCH): a dispatch drawn the table way, and the normal path's dispatches.
+	// Table dispatches (KYTY_TABLE_DISPATCH): a dispatch drawn the table way, and the normal path's dispatches.
 	[[nodiscard]] bool TableDispatch(CommandBuffer& buffer, uint32_t groups_x, uint32_t groups_y, uint32_t groups_z,
 	                                 uint64_t indirect_args, bool thread_dimensions);
 	// Why the last TableDispatch that declined did (the hole's reason when a speculation's dispatch has no other way).
@@ -482,7 +482,7 @@ public:
 	// A speculation's executor draws with what `owner` (the graphics queue's) learned: its table pairs and dispatches,
 	// draw states, linear copy shader and compute clears (RenderExecutor::Catalog); `role` its own proofs' (1..Roles-1:
 	// one per speculation thread). The owner sweeps its catalog only while no translation is going on and no result is
-	// left unfinished (arch_local_speculations_live).
+	// left unfinished (kyty_local_speculations_live).
 	void ReadCatalogOf(RenderExecutor& owner, uint32_t role) noexcept {
 		m_catalog = &owner;
 		m_role    = role;
@@ -508,7 +508,7 @@ private:
 	// Table draws (src/local/table-xpr.inc).
 	struct TableXpr;
 	struct TablePair;
-	void TableMemoRetired(); // ARCH_TABLE_MEMO: a set left service (memo_epoch moves; table-xpr.inc)
+	void TableMemoRetired(); // KYTY_TABLE_MEMO: a set left service (memo_epoch moves; table-xpr.inc)
 	struct TableFlatStage;
 	struct TableVariant;
 	void TablePack(TablePair& pair, const std::array<TableFlatStage, 2>& flat);
@@ -528,16 +528,16 @@ private:
 	// (The GPU thread: the catalog whose write a settle part runs under, held for it by SettleOrQueue / SettleDrain; null:
 	// none.)
 	static inline thread_local const verrous::shared_mutex* t_settle_held = nullptr;
-	// catalog_writer_first (under ARCH_SPECULATE=4, the only mode with readers): the owner raises this while it waits for
+	// catalog_writer_first (under KYTY_SPECULATE=4, the only mode with readers): the owner raises this while it waits for
 	// the lock exclusively, and a worker waits for it to fall before its table try takes the lock shared. verrous::shared_mutex gives a waiting writer no priority: in an
 	// area transition the workers' table tries, taking it shared in turns, held the owner's writes 123-193 us each.
 	mutable std::atomic<int32_t> m_catalog_writer_waiting {0};
 	[[nodiscard]] static bool CatalogWriterFirst() {
-		return ::arch_local_speculate_mode.load(std::memory_order_relaxed) == 4;
+		return ::kyty_local_speculate_mode.load(std::memory_order_relaxed) == 4;
 	}
-	// (Outside ARCH_SPECULATE=4 no other executor reads the catalog: no lock. The mode changes only between submissions.)
+	// (Outside KYTY_SPECULATE=4 no other executor reads the catalog: no lock. The mode changes only between submissions.)
 	[[nodiscard]] std::unique_lock<verrous::shared_mutex> CatalogWrite() const {
-		if (::arch_local_speculate_mode.load(std::memory_order_relaxed) != 4) return std::unique_lock<verrous::shared_mutex>();
+		if (::kyty_local_speculate_mode.load(std::memory_order_relaxed) != 4) return std::unique_lock<verrous::shared_mutex>();
 		// (A settle part run with this catalog's write held for it, SettleOrQueue / SettleDrain: no second take.)
 		if (t_settle_held == &m_catalog_mutex) [[unlikely]]
 			return std::unique_lock<verrous::shared_mutex>();
@@ -566,13 +566,13 @@ private:
 	// user-data pointer at its address and its code hash (ShaderHashAt), stored before the address and generation.
 	std::atomic<uint64_t> m_linear_copy_size {0}, m_linear_copy_user_data {0}, m_linear_copy_hash {0};
 	// Is the shader at `data_addr` the learned linear copy shader: today's rule (the generation it was learned under), or
-	// on a speculation's thread / a state pass under ARCH_SPECULATE=4, its identity proven again.
+	// on a speculation's thread / a state pass under KYTY_SPECULATE=4, its identity proven again.
 	[[nodiscard]] bool LinearCopyKnown(uint64_t data_addr, bool other_thread);
 	// The metadata surfaces compute dispatches cleared (TryConsumeComputeMetaClear), by their shader and user data: a
 	// speculation's hole of such a dispatch clears it (Spec::State::PredictClear). (Not the DCC fills
 	// TryConsumeComputeImageClear tracks: the normal path consumes those only where it can clear the image, 10-06.)
 	std::unordered_map<uint64_t, uint64_t> m_meta_clears;
-	// ARCH_SPEC_PREDICT_DCC (live spec_predict_dcc): the DCC surfaces image-clear dispatches filled with a clear code
+	// KYTY_SPEC_PREDICT_DCC (live spec_predict_dcc): the DCC surfaces image-clear dispatches filled with a clear code
 	// (TryConsumeComputeImageClear's TrackDccFill), by their shader and user data: a speculation's hole of such a
 	// dispatch clears them too (Spec::State::PredictClear), as m_meta_clears' do. Without it the draws after the hole
 	// were translated as on an uncleared surface and the commit stopped there ("commit: a surface cleared"). (The
@@ -619,11 +619,11 @@ private:
 	[[nodiscard]] vk::DeviceAddress TableRingCopy(uint64_t address, uint64_t size, bool shareable,
 	                                              uint64_t& observation, uint64_t& cpu, bool& copied);
 	[[nodiscard]] vk::DeviceAddress TableRingCopy(uint64_t address, uint64_t size);
-	// ARCH_TABLE_UPLOAD (src/local/table-uploads.h): a new ring copy noted, the GPU thread's in the buffer cache's table, a
+	// KYTY_TABLE_UPLOAD (src/local/table-uploads.h): a new ring copy noted, the GPU thread's in the buffer cache's table, a
 	// worker's in its parcel's result, for the open (WeaveNoteTableCopies).
 	template <typename P>
 	void TableUploadNote(uint64_t address, uint64_t size);
-	// ARCH_TABLE_UPLOAD: whether a table draw's small range counts as CPU-written (BufferCache::TableRangeCpuDirty); at 2
+	// KYTY_TABLE_UPLOAD: whether a table draw's small range counts as CPU-written (BufferCache::TableRangeCpuDirty); at 2
 	// a worker's over a page the rule uploaded has the live buffer holding it touched at the turn, as at 1.
 	template <typename P>
 	[[nodiscard]] bool TableRangeCpuDirty(uint64_t address, uint64_t size);
@@ -666,7 +666,7 @@ private:
 	[[nodiscard]] bool           TableSetProven(const TableImageSet& set) const;
 	void                         TableRuns(TablePair& pair);
 	void                         TableReset(TablePair& pair);
-	// (ARCH_TABLE_NEEDED_ONLY) The table program of a dispatch's image set, one that is not the pair's own asked for as
+	// (KYTY_TABLE_NEEDED_ONLY) The table program of a dispatch's image set, one that is not the pair's own asked for as
 	// table-further.h says (`held`: not yet, or being made); whether the set waits for it; and for its pipeline.
 	ShaderProgram                TableDispatchForm(CommandBuffer& buffer, TablePair& pair, ShaderComputeInputInfo& info, uint32_t portable,
 	                                               std::span<const uint32_t> words, bool& held);
@@ -704,7 +704,7 @@ private:
 	// NativeXprEmitTargets would refuse nothing and record nothing: every target live, GPU-owned, with no fast clear
 	// pending since its last emission, its whole image in the target's layout (read only; a weave worker's).
 	[[nodiscard]] bool NativeXprTargetsPlaced(const NativeXprDrawState& draw_state) const;
-	// The shader access a table image set adds to target `id` (ARCH_TABLE_TARGET_READ; none: empty).
+	// The shader access a table image set adds to target `id` (KYTY_TABLE_TARGET_READ; none: empty).
 	[[nodiscard]] static vk::AccessFlags2 TableTargetRead(const TableImageSet& set, ImageId id);
 	// A weave worker's own state for the table path's worker instantiation (weave-draw.inc): its own lookups, entries,
 	// ring copies, emission, last draw and proofs. One a thread, made at its first use.
@@ -759,7 +759,7 @@ private:
 	[[nodiscard]] uint32_t          WeaveMadeCount() const noexcept; // (the register log takes one entry each)
 	void                            WeaveParcelEnd();
 #if !defined(_WIN32)
-	// (Linux, ARCH_WEAVE_TABLE_READS: a register table the walk read itself, noted among the pages the parcel read, so
+	// (Linux, KYTY_WEAVE_TABLE_READS: a register table the walk read itself, noted among the pages the parcel read, so
 	// the turn's mapping and write-ring tests cover it as they cover the draws' reads.)
 	void WeaveNoteRead(uint64_t address, uint64_t bytes);
 #endif
@@ -787,7 +787,7 @@ private:
 	// there (`until` the packet after it); false: the GPU thread makes the draw. WeaveSkip after a splice: the part's
 	// made draws, when its packets may be skipped by the parcel's register log. WeaveClose: the open parcel closed.
 	// WeaveRelease: a parcel's slab released once (`used`: by the GPU thread, with the tick of now). WeaveReclaim: the
-	// slabs whose tick is done freed (`sparing`, ARCH_WEAVE_TURN_CUTS bit 1: only at every 16th call, or at once after a
+	// slabs whose tick is done freed (`sparing`, KYTY_WEAVE_TURN_CUTS bit 1: only at every 16th call, or at once after a
 	// worker found no room).
 	[[nodiscard]] bool WeaveStart(uint32_t workers, const void* processor,
 	                              bool (*same)(const void* processor, const Weave::Registers& start,
@@ -797,17 +797,17 @@ private:
 	void WeaveForget();
 	[[nodiscard]] bool WeaveOpen(Weave::Parcel& parcel, bool copies_matched,
 	                             std::span<const std::pair<uint64_t, uint64_t>> copies_passed);
-	void               WeaveNoteTableCopies(const Weave::Parcel& parcel); // (ARCH_TABLE_UPLOAD, at the open)
+	void               WeaveNoteTableCopies(const Weave::Parcel& parcel); // (KYTY_TABLE_UPLOAD, at the open)
 	[[nodiscard]] bool WeaveTurnAt(const uint32_t* packet, const uint32_t*& until);
 	[[nodiscard]] bool WeaveSkip(uint32_t& begin, uint32_t& end) noexcept;
 	void               WeaveClose() noexcept;
 	void               WeaveRelease(Weave::Parcel& parcel, bool used);
 	void               WeaveReclaim(bool sparing = false);
-	// ARCH_WEAVE_TURN_NOTES (weave_turn_notes; 1 with the weave): the turn emits a draw state's targets and transits a
+	// KYTY_WEAVE_TURN_NOTES (weave_turn_notes; 1 with the weave): the turn emits a draw state's targets and transits a
 	// set only when TableDraw's note of their last placement no longer holds, and notes what it places. WeaveOpen
 	// reads it once a turn; the weave's start line gives it.
 	[[nodiscard]] static std::atomic<int64_t>& WeaveTurnNotes();
-	// ARCH_WEAVE_PAGE_CHAINS (weave_page_chains; 1 with the weave): a worker keeps the bytes it reads as pieces chained
+	// KYTY_WEAVE_PAGE_CHAINS (weave_page_chains; 1 with the weave): a worker keeps the bytes it reads as pieces chained
 	// by page, so the parcel's end sorts its pages, not its ranges, and the open's write-ring test walks the pieces of
 	// a page an entry lands on. WeaveParcelBegin reads it once a make; the weave's start line gives it.
 	[[nodiscard]] static std::atomic<int64_t>& WeavePageChains();
@@ -815,7 +815,7 @@ private:
 	// stamps and image-start test.
 	struct WeaveClear;
 	static void        WeaveBreak();
-	static void        WeaveSecondary(); // (ARCH_WEAVE_SECONDARIES: the strand just ended, as a secondary)
+	static void        WeaveSecondary(); // (KYTY_WEAVE_SECONDARIES: the strand just ended, as a secondary)
 	static void        WeaveNewStretch(const uint32_t* packet);
 	void               WeaveNeedsAt(const uint32_t* packet);
 	void               WeaveTest(uint32_t strand);

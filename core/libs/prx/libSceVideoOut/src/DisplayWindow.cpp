@@ -77,12 +77,12 @@ void require(bool condition, const char* reason) {
 }
 
 int initialDisplayIndex() {
-    const auto value = std::getenv("ARCHPC_DISPLAY_INDEX");
+    const auto value = std::getenv("ANYPS5_DISPLAY_INDEX");
     if (value == nullptr) return 0;
     char* end = nullptr;
     const auto index = std::strtol(value, &end, 10);
     const auto count = SDL_GetNumVideoDisplays();
-    require(end != value && *end == '\0' && index >= 0 && index < count, "ARCHPC_DISPLAY_INDEX is not a connected display index");
+    require(end != value && *end == '\0' && index >= 0 && index < count, "ANYPS5_DISPLAY_INDEX is not a connected display index");
     return static_cast<int>(index);
 }
 
@@ -180,17 +180,17 @@ void DisplayWindow::create(std::uint32_t sourceWidth, std::uint32_t sourceHeight
     const auto boundsHeight = static_cast<std::uint32_t>(static_cast<std::uint64_t>(usable.h) * DisplayWindowInitialSizePercent / 100);
     const auto initialSize = AgcDriver::ComputeContainSize_nid_postfix(sourceWidth, sourceHeight, boundsWidth, boundsHeight, true);
     require(initialSize.width >= DisplayWindowMinimumWidth && initialSize.height >= DisplayWindowMinimumHeight, "initial window extent is smaller than the minimum");
-    const char* fullscreenSetting = std::getenv("ARCHPC_FULLSCREEN");
+    const char* fullscreenSetting = std::getenv("ANYPS5_FULLSCREEN");
     bool unrecognizedFullscreen = false;
     const auto fullscreenMode = ParseHostFullscreenMode(fullscreenSetting, &unrecognizedFullscreen);
     if (unrecognizedFullscreen) std::fprintf(stderr, "%s\n", HostFullscreenWarning(fullscreenSetting).c_str());
     AgcDriverLockVulkanLoader_nid_postfix();
     const auto fullscreenFlag = fullscreenMode == HostFullscreenMode::Borderless ? static_cast<Uint32>(SDL_WINDOW_FULLSCREEN_DESKTOP) : 0u;
-    // ARCHPC_WINDOW_WHEN_READY=1 : la fenetre nait cachee et n'est montree qu'a la
+    // ANYPS5_WINDOW_WHEN_READY=1 : la fenetre nait cachee et n'est montree qu'a la
     // premiere image reelle (DisplayWindow::Reveal, appele par VideoOutDriver au
     // premier flip d'un tampon). Sans la variable, rien ne change : c'est le
     // comportement historique (fenetre visible des la creation).
-    const char* whenReady = std::getenv("ARCHPC_WINDOW_WHEN_READY");
+    const char* whenReady = std::getenv("ANYPS5_WINDOW_WHEN_READY");
     deferShow = (whenReady != nullptr && whenReady[0] != '\0' && whenReady[0] != '0');
     // [passage-2212] Lance par Archstone : la fenetre reste cachee jusqu'a son ecran de chargement, sinon elle couvre le lanceur en noir.
     if (const HANDLE pret = OpenEventW(SYNCHRONIZE, FALSE, L"Local\\ArchstoneJeuPret"); pret != nullptr) {
@@ -212,12 +212,20 @@ void DisplayWindow::create(std::uint32_t sourceWidth, std::uint32_t sourceHeight
 }
 
 void DisplayWindow::Reveal() {
-    // Une seule fois, et seulement si la fenetre a ete creee cachee. SDL_ShowWindow
-    // ne prend pas le focus (pas de RaiseWindow) : c'est le launcher qui met la
-    // fenetre au premier plan, au moment ou il passe lui-meme en retrait.
+    // [premier-plan] (24/12, demande Fate) passe proprement la fenetre du jeu au premier plan au lancement.
     if (window == nullptr || !deferShow || revealed) return;
     revealed = true;
     SDL_ShowWindow(window);
+    SDL_RaiseWindow(window);
+    SDL_SysWMinfo wm {};
+    SDL_VERSION(&wm.version);
+    if (SDL_GetWindowWMInfo(window, &wm) && wm.info.win.window != nullptr) {
+        HWND hwnd = wm.info.win.window;
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        SetForegroundWindow(hwnd);
+        BringWindowToTop(hwnd);
+    }
 }
 
 void DisplayWindow::updateAspectRatio(std::uint32_t sourceWidth, std::uint32_t sourceHeight) {
@@ -401,7 +409,7 @@ namespace VideoOut::ShaderScreen {
 
 namespace {
 
-// Doit rester IDENTIQUE a ArchShim::ShaderScreen::SharedBlock (cote libSceAgcDriver).
+// Doit rester IDENTIQUE a KytyShim::ShaderScreen::SharedBlock (cote libSceAgcDriver).
 struct SharedBlock {
 	std::uint32_t magic;
 	std::uint32_t version;
@@ -494,7 +502,7 @@ static void fgPublish() {
 		std::snprintf(t, sizeof(t), "%d", EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &ecran) && ecran.dmDisplayFrequency > 1 ? static_cast<int>(ecran.dmDisplayFrequency) : 60);
 		SetEnvironmentVariableA("APS5_FG_ECRAN", t);
 		const int live = ::VideoOut::g_live_fps_limit.load(std::memory_order_relaxed);
-		const char* depart = std::getenv("ARCHPC_FPS_LIMIT");
+		const char* depart = std::getenv("ANYPS5_FPS_LIMIT");
 		std::snprintf(t, sizeof(t), "%d", live >= 0 ? live : depart != nullptr ? std::atoi(depart) : 0);
 		SetEnvironmentVariableA("APS5_FG_LIMITE", t);
 	} else {
@@ -876,15 +884,22 @@ void paintFpsBox() {
 		return right - static_cast<int>(size.cx);
 	};
 	if (now_gen > 0) {
-		wchar_t part[48] = {};
-		std::swprintf(part, 48, french ? L"+ %d générées" : L"+ %d generated", now_gen);
-		const int left = text_line(w - 14, y, part, col_gen);
-		std::swprintf(part, 48, french ? L"%d jeu " : L"%d game ", game);
-		text_line(left - 3, y, part, col_game);
-		y += 20;
+		// [fps-longshot] format epure Longshot : "Base 54, DLSS FG" / "Base 54, FSR 3 FG" (gris clair gras #d2d2d2)
+		const wchar_t* maker = (g_fg == 1 || g_fg == 8) ? L"FSR 3 FG" : L"DLSS FG";
+		wchar_t part[64] = {};
+		std::swprintf(part, 64, L"Base %d, %ls", game, maker);
+		SelectObject(mem, f_small);
+		text_line(w - 14, y, part, RGB(210, 210, 210));
+		SelectObject(mem, f_lab);
+		y += 22;
 	} else if (g_fg) {
-		text_line(w - 14, y, french ? L"Frame Gen en attente" : L"Frame Gen pending", doux);
-		y += 20;
+		const wchar_t* maker = (g_fg == 1 || g_fg == 8) ? L"FSR 3 FG" : L"DLSS FG";
+		wchar_t part[64] = {};
+		std::swprintf(part, 64, french ? L"%ls en pause" : L"%ls paused", maker);
+		SelectObject(mem, f_small);
+		text_line(w - 14, y, part, doux);
+		SelectObject(mem, f_lab);
+		y += 22;
 	}
 
 	if (g_level >= 2) {
@@ -1880,6 +1895,12 @@ static const char* V2L(const char* s) {
 	{ "Résolution 3D demandée", "Requested 3D resolution" },
 	{ "Désactivé", "Off" },
 	{ "Haute", "High" },
+	{ "Basse", "Low" },
+	{ "Max (PS5)", "Max (PS5)" },
+	{ "Haute (8 Go)", "High (8 GB)" },
+	{ "Moyenne (6 Go)", "Medium (6 GB)" },
+	{ "Basse (4 Go)", "Low (4 GB)" },
+	{ "Réduit vraiment la VRAM des textures (comme Resident Evil) : Moyenne économise ~3,8 Go, Basse ~4 Go. Prend effet au redémarrage.", "Genuinely reduces texture VRAM (like Resident Evil): Medium saves ~3.8 GB, Low ~4 GB. Takes effect on restart." },
 	{ "FSR et DLSS en jeu. En sélectionnant TAA, le filtrage linéaire prend le relais jusqu’au redémarrage.", "FSR and DLSS in game. When TAA is selected, linear filtering takes over until restart." },
 	{ "La taille change au prochain renouvellement des images par le jeu. Le choix manuel remet le DLSS en automatique.", "Size changes when the game recreates its images. Manual selection resets DLSS to automatic." },
 	{ "Application directe si la taille convient. Sinon le mode actuel reste actif en attendant une taille compatible.", "Applies immediately at a compatible size. Otherwise the current mode stays active until the size is compatible." },
@@ -1979,6 +2000,14 @@ static const char* V2L(const char* s) {
 	{ "Changer", "Change" },
 	{ "Onglets", "Tabs" },
 	{ "Fermer", "Close" },
+	{ "Session", "Session" },
+	{ "Redémarrer le jeu", "Restart game" },
+	{ "Ferme et relance le jeu immédiatement avec tes nouveaux réglages (utile après un changement de qualité des textures). Appuie 2 fois pour confirmer.", "Closes and immediately relaunches the game with your updated settings (useful after changing texture quality). Press twice to confirm." },
+	{ "Fermer le jeu", "Quit game" },
+	{ "Ferme Demon’s Souls proprement et revient au lanceur Archstone. Appuie 2 fois pour confirmer.", "Cleanly closes Demon’s Souls and returns to the Archstone launcher. Press twice to confirm." },
+	{ "Redémarrer", "Restart" },
+	{ "Quitter", "Quit" },
+	{ "Confirmer ?", "Confirm?" },
 	{ "Échap", "Esc" },
 	};
 	static const auto index = [] {
@@ -1999,7 +2028,7 @@ static const int kV2TabCount = 5;
 
 // [menu-b9] (Claude 14/12) reglages PC PROUVES par le code du moteur (liaison\RAPPORT-ARCHSTONE.md + lecture) :
 //  - limite d'images : FramePacer du fil de flip (VideoOutDriver.cpp paceFlip), agit A CHAUD ;
-//  - V-Sync : ARCH_PRESENT_MODE (Config.cpp ReadEnum, Fifo/Mailbox/Immediate), lu au lancement ;
+//  - V-Sync : KYTY_PRESENT_MODE (Config.cpp ReadEnum, Fifo/Mailbox/Immediate), lu au lancement ;
 //  - resolution interne : levier 36 native-res (NativeRes.cpp, 2560x1440|1920x1080|0), lu au lancement.
 // Les choix « au prochain lancement » sont ecrits dans le dossier des leviers (APS5_LEVER_DIR), la ou le
 // lanceur les relit deja (fps-limit.txt, present-mode.txt, native-res.txt).
@@ -2054,7 +2083,7 @@ static void taillesDuMenu() {   // [sortie-direct] refaites quand l'image finale
 static const bool g_v2_rendu_pret = (taillesDuMenu(), true);
 static int g_v2_rendu = [] {
 	// Same priority as RenderSizeAtLoad: launcher override, then saved height.
-	const char* override_height = std::getenv("ARCH_RENDER_HEIGHT");
+	const char* override_height = std::getenv("KYTY_RENDER_HEIGHT");
 	const char* dir = std::getenv("APS5_LEVER_DIR");
 	int height = int(ModesUpscaling::Sortie());
 	if (override_height && *override_height) {
@@ -2074,11 +2103,11 @@ static void menuV2PcInit() {
 	static bool done = false;
 	if (done) { return; }
 	done = true;
-	if (const char* v = std::getenv("ARCHPC_FPS_LIMIT"); v != nullptr) {
+	if (const char* v = std::getenv("ANYPS5_FPS_LIMIT"); v != nullptr) {
 		const int fps = std::atoi(v);
 		for (int i = 0; i < kV2LimiteCount; i++) { if (kV2LimiteFps[i] == fps) { g_v2_limite = i; } }
 	}
-	if (const char* v = std::getenv("ARCH_PRESENT_MODE"); v != nullptr) {
+	if (const char* v = std::getenv("KYTY_PRESENT_MODE"); v != nullptr) {
 		for (int i = 0; i < 3; i++) { if (_stricmp(v, kV2VSyncId[i]) == 0) { g_v2_vsync = i; } }
 	} else {
 		g_v2_vsync = 0;   // defaut du lanceur : Mailbox
@@ -2598,7 +2627,7 @@ static const char* const kLiveUpscaler[] = {"DLSS", "FSR"};
 // [textures] Filtrage anisotrope (Claude 20/12, facon Longshot 4.2.0) : ARCH_ANISO 0 Jeu .. 4 16x, ecrit en variable de
 // processus + ARCH_ANISO.txt (dossier des leviers). Lu par samplerCache.cpp une fois par image : agit en direct.
 static const char* const kTEX_LOD[] = {"Auto", "Très nette", "Nette", "Nette", "Nette", "Douce", "Douce", "Douce", "Très douce", "Auto"};   // [finesse-2212] cinq crans ; les anciens numeros de fichier restent lisibles
-static const char* const kTEX_QUALITY[] = {"Max", "Haute", "Moyenne"};
+static const char* const kTEX_QUALITY[] = {"Max (PS5)", "Haute (8 Go)", "Moyenne (6 Go)", "Basse (4 Go)"};
 static const char* const kV2Aniso[] = {"Jeu", "2x", "4x", "8x", "16x"};
 static const char* const kV2Relief[] = {"Off", "PS5", "PS5 Pro", "Cinématique"};   // [preset-2112]
 static const char* const kV2Ibl[] = {"Demi", "Complet"};
@@ -2625,8 +2654,8 @@ static const V2Row kGraphicsRows[] = {
 	{ "Textures", nullptr, V2Section, nullptr, nullptr, 0, 0, 0, nullptr, 0, 0, 0, nullptr },
 	{ "Finesse des textures", "Auto suit la résolution 3D. Très nette va jusqu’au maximum conseillé par NVIDIA et AMD.",
 	  V2Tune, nullptr, kTEX_LOD, 10, 0, -2, "ARCH_TEX_LOD", 0, 1, 9, nullptr },
-	{ "Qualité des textures", "Max est le détail d’origine. Haute et Moyenne adoucissent les surfaces proches, sans libérer de mémoire pour l’instant.",
-	  V2Tune, nullptr, kTEX_QUALITY, 3, 0, -2, "ARCH_TEX_QUALITY", 0, 1, 2, nullptr },
+	{ "Qualité des textures", "Réduit vraiment la VRAM des textures (comme Resident Evil) : Moyenne économise ~3,8 Go, Basse ~4 Go. Prend effet au redémarrage.",
+	  V2Tune, nullptr, kTEX_QUALITY, 4, 0, -2, "ARCH_TEX_QUALITY", 0, 1, 3, nullptr },
 	{ "Filtrage anisotrope", "Garde les sols et les murs nets au loin. Agit tout de suite.",
 	  V2Tune, nullptr, kV2Aniso, 5, 0, -2, "ARCH_ANISO", 0, 1, 4, nullptr },
 	{ "Lumière et relief", nullptr, V2Section, nullptr, nullptr, 0, 0, 0, nullptr, 0, 0, 0, nullptr },
@@ -2707,7 +2736,16 @@ static const V2Row g_v2_page2[] = {
 	{ "Position du compteur",
 	  "Coin de l’écran où se place le compteur. Agit tout de suite et reste mémorisé.",
 	  V2Choix, &g_fps_corner, kV2Coin, 4, 0, 0, nullptr, 0, 0, 0, nullptr },
+	{ "Session", nullptr, V2Section, nullptr, nullptr, 0, 0, 0, nullptr, 0, 0, 0, nullptr },
+	{ "Redémarrer le jeu",
+	  "Ferme et relance le jeu immédiatement avec tes nouveaux réglages (utile après un changement de qualité des textures). Appuie 2 fois pour confirmer.",
+	  V2Action, nullptr, nullptr, 0, 2, 0, nullptr, 0, 0, 0, nullptr },
+	{ "Fermer le jeu",
+	  "Ferme Demon’s Souls proprement et revient au lanceur Archstone. Appuie 2 fois pour confirmer.",
+	  V2Action, nullptr, nullptr, 0, 3, 0, nullptr, 0, 0, 0, nullptr },
 };
+static int       g_v2_confirm_action = 0;   // [session-f1] 2 = redemarrer, 3 = fermer (confirmation 2 appuis style Longshot)
+static long long g_v2_confirm_ms     = 0;
 static const V2Row g_v2_page4[] = {
 	{"Overlay détaillé","Même niveau de détail que le compteur de l’onglet Jeu.",V2Choix,&g_level,kV2Fps,5,0,0,nullptr,0,0,0,nullptr},
 	{ "Mesures", nullptr, V2Section, nullptr, nullptr, 0, 0, 0, nullptr, 0, 0, 0, nullptr },
@@ -2941,7 +2979,7 @@ static bool menuV2TuneWrite(const char* name, int value) {
 static const char* const kV2TuneNames[45] = {
 	"rearm-backoff", "srt-noexc", "ahead-skip", "submit-why", "rearm-hash", "readback-trace",
 	"ceil-noreadback", "ceil-norearm", "rb-fast", "fault-prof", "rb-lazy", "rb-lazy-us",
-	"vp-merge-prof", "dirty-ring", "idle-backoff", "vp-arch", "vp-diag", "rb-false-dep",
+	"vp-merge-prof", "dirty-ring", "idle-backoff", "vp-kyty", "vp-diag", "rb-false-dep",
 	"rr-local", "fb-local", "res-patch", "ev-count", "mtx-win", "mtx-destroy",
 	"dirty-track", "gpuop-prof", "inv-coalesce", "hot-pages", "orphan-restore", "prot-origin",
 	"no-prot-churn", "phase-prof", "prot-coalesce", "write-memo", "batch-draw", "serve-flip-waits",
@@ -3107,7 +3145,15 @@ static void menuV2ValueText(const V2Row& it, char* out, int size) {
 		}
 		break;
 	case V2Action:
-		std::snprintf(out, static_cast<size_t>(size), "%s", V2L(g_v2_fullscreen ? "Plein écran sans bordure" : "Fenêtré"));
+		if (it.info == 2) {
+			const bool armed = g_v2_confirm_action == 2 && (nowMs() - g_v2_confirm_ms) < 3500;
+			std::snprintf(out, static_cast<size_t>(size), "%s", V2L(armed ? "Confirmer ?" : "Redémarrer"));
+		} else if (it.info == 3) {
+			const bool armed = g_v2_confirm_action == 3 && (nowMs() - g_v2_confirm_ms) < 3500;
+			std::snprintf(out, static_cast<size_t>(size), "%s", V2L(armed ? "Confirmer ?" : "Quitter"));
+		} else {
+			std::snprintf(out, static_cast<size_t>(size), "%s", V2L(g_v2_fullscreen ? "Plein écran sans bordure" : "Fenêtré"));
+		}
 		break;
 	default:
 		break;
@@ -3115,6 +3161,7 @@ static void menuV2ValueText(const V2Row& it, char* out, int size) {
 }
 
 static void menuV2Step(int delta) {
+	g_v2_confirm_action = 0;
 	int count = 0;
 	const V2Row* rows = menuV2Page(g_menu_page, &count);
 	if (rows == nullptr || count <= 0) { return; }
@@ -3281,6 +3328,22 @@ static void menuV2AdjustImpl(int delta) {
 			std::fprintf(stderr, "[menu-v2] plein ecran impossible : fenetre absente\n");
 		}
 		std::fflush(stderr);
+	} else if (row.kind == V2Action && (row.info == 2 || row.info == 3)) {
+		const long long t = nowMs();
+		if (g_v2_confirm_action == row.info && (t - g_v2_confirm_ms) < 3500) {
+			g_v2_confirm_action = 0;
+			if (row.info == 2) {
+				saveMenuNumber("redemarrer.txt", 1);
+				std::fprintf(stderr, "[menu-v2] redemarrage confirme -> ExitProcess(0)\n");
+			} else {
+				std::fprintf(stderr, "[menu-v2] fermeture confirmee -> ExitProcess(0)\n");
+			}
+			std::fflush(stderr);
+			ExitProcess(0);
+		} else {
+			g_v2_confirm_action = row.info;
+			g_v2_confirm_ms = t;
+		}
 	}
 }
 
@@ -3321,6 +3384,7 @@ static void menuV2PresetApply(int p) {
 	static const int kContact[] = { 0, 0, 1, 1 };
 	static const int kAmbient[] = { 0, 0, 1, 1 };
 	static const int kSoleil[]  = { 0, 1, 1, 1 };   // [soleil] allege seulement en Bas
+	static const int kTexQ[]    = { 2, 1, 0, 0 };   // [preset-vram] Moyenne (6 Go, -3.8 Go) en Bas, Haute (8 Go) en Moyen, Max (PS5) en Eleve/Ultra
 	g_v2_preset_busy = true;
 	menuV2PresetSet(&g_q_relief, kRelief[p]);
 	menuV2PresetSet(&g_q_ibl, kIbl[p]);
@@ -3328,6 +3392,12 @@ static void menuV2PresetApply(int p) {
 	menuV2PresetSet(&g_q_contact, kContact[p]);
 	menuV2PresetSet(&g_q_ambient, kAmbient[p]);
 	menuV2PresetSet(&g_q_soleil, kSoleil[p]);
+	{
+		char tq[8]{};
+		std::snprintf(tq, sizeof(tq), "%d", kTexQ[p]);
+		SetEnvironmentVariableA("ARCH_TEX_QUALITY", tq);
+		menuV2LeverWrite("ARCH_TEX_QUALITY.txt", tq);
+	}
 	g_v2_preset_busy = false;
 	std::fprintf(stderr, "[preset-pc] %s applique (relief %s, eclairage %s, ombres %d/%d/%d, au prochain lancement)\n", kV2Preset[p],
 	             kV2Relief[g_q_relief], kV2Ibl[g_q_ibl], g_q_spot, g_q_contact, g_q_ambient);
@@ -3363,6 +3433,7 @@ static bool menuV2TabHas(int i) {
 }
 
 static void menuV2TabStep(int dir) {
+	g_v2_confirm_action = 0;
 	const int step = dir < 0 ? -1 : 1;
 	int n = dir < 0 ? -dir : dir;
 	int p = g_menu_page;
@@ -3439,6 +3510,31 @@ static void v2Tri(ImDrawList* dl, float cx, float cy, float w, float h, int dir,
 
 // touche claire de la barre du bas ; text == nullptr : fleche (arrow 0..3). Rend la largeur.
 static float v2Key(ImDrawList* dl, float x, float cy, const char* text, int arrow) {
+	// [icones-f1] 10=PS Rond, 11=PS Croix, 12=Xbox B, 13=Xbox A
+	if (arrow >= 10 && arrow <= 13) {
+		const float d = V(18.0f);
+		const float r = d * 0.5f;
+		const ImVec2 c(x + r, cy);
+		if (dl != nullptr) {
+			dl->AddCircleFilled(c, r, IM_COL32(28, 30, 36, 245), 24);
+			const ImU32 col = arrow == 10 ? IM_COL32(238, 102, 96, 255)
+			                : arrow == 11 ? IM_COL32(110, 168, 245, 255)
+			                : arrow == 12 ? IM_COL32(232, 76, 76, 255)
+			                              : IM_COL32(82, 200, 96, 255);
+			dl->AddCircle(c, r - V(0.5f), IM_COL32(115, 110, 100, 180), 24, V(1.1f));
+			if (arrow == 10) {
+				dl->AddCircle(c, r * 0.52f, col, 24, V(1.8f));
+			} else if (arrow == 11) {
+				const float e = r * 0.44f;
+				dl->AddLine(ImVec2(c.x - e, c.y - e), ImVec2(c.x + e, c.y + e), col, V(1.8f));
+				dl->AddLine(ImVec2(c.x - e, c.y + e), ImVec2(c.x + e, c.y - e), col, V(1.8f));
+			} else {
+				const char* ch = arrow == 12 ? "B" : "A";
+				v2Text(dl, g_v2_bold11, c.x - v2W(g_v2_bold11, ch) * 0.5f, cy, col, ch);
+			}
+		}
+		return d;
+	}
 	const float h = V(15.0f);
 	const float w = text != nullptr ? v2W(g_v2_bold11, text) + V(12.0f) : V(19.0f);
 	if (dl != nullptr) {
@@ -3454,6 +3550,7 @@ static float v2Key(ImDrawList* dl, float x, float cy, const char* text, int arro
 
 // [menu-conforme-region] rectangles visibles du menu, en pixels de la fenetre du menu
 static int  g_v2_rgn[4][4] = {};
+static bool g_menu_cover_native = false;   // [menu-natif] fond opaque a droite quand ouvert depuis le menu du jeu
 static int  g_v2_rgn_n     = 0;
 static int  g_v2_rgn_round = 0;
 static int  g_v2_rgn_last[4][4] = {};
@@ -3518,8 +3615,15 @@ static void menuDrawFrameV2(int W, int H) {
 	g_menu_hover = -1;
 
 	// ------------------------------------------------------------ bandeau (60 px)
+	const bool  fullOpaque = g_menu_cover_native;
+	const ImU32 colBarre   = fullOpaque ? IM_COL32(0x09, 0x0a, 0x0b, 255) : kV2Barre;
+	const ImU32 colFond    = fullOpaque ? IM_COL32(0x09, 0x0a, 0x0b, 255) : kV2Colonne;
+	if (fullOpaque) {
+		// Fond 100 % opaque sur tout l'ecran en premier : zero fente de 1 px entre bandeau, corps et pied.
+		dl->AddRectFilled(P(0, 0), P(fw, fh), IM_COL32(0x09, 0x0a, 0x0b, 255));
+	}
 	const float headH = V(60.0f);
-	dl->AddRectFilled(P(0, 0), P(fw, headH - px1), kV2Barre);
+	dl->AddRectFilled(P(0, 0), P(fw, headH - px1), colBarre);
 	dl->AddRectFilled(P(0, headH - px1), P(fw, headH), kV2Bord);
 	const float midY = (headH - px1) * 0.5f;
 	if (g_v2_logo != nullptr) {
@@ -3583,15 +3687,29 @@ static void menuDrawFrameV2(int W, int H) {
 		}
 	}
 
-	// ------------------------------------------------------------ colonne de gauche (760 px)
+	// ------------------------------------------------------------ colonne a gauche (fond plein ecran opaque au menu du jeu, transparent en gameplay)
 	const float footH  = V(44.0f);
 	const float colTop = headH;
 	const float colBot = fh - footH;
 	const float colR   = V(700.0f);
-	dl->AddRectFilled(P(0, colTop), P(colR, colBot), kV2Colonne);
-	const float x0 = V(62.0f), x1 = colR - V(28.0f);
+	if (!fullOpaque) {
+		dl->AddRectFilled(P(0, colTop), P(colR, colBot), colFond);
+	}
+	const float x0     = V(62.0f);
+	const float x1     = colR - V(28.0f);
 	const float aideH = V(76.0f), aideY = colBot - V(12.0f) - aideH;   // [f1-orange] conseil en bas de la colonne : le jeu reste degage
-	const float y0 = colTop + V(10.0f), yMax = aideY - V(8.0f);
+	// [vram-f1] (24/12) jauge VRAM style Resident Evil dans l'onglet Graphismes (page 0), juste au-dessus du conseil
+	auto readEnvMib = [](const char* k) -> int {
+		char b[32] {};
+		const auto n = GetEnvironmentVariableA(k, b, sizeof(b));
+		return (n > 0 && n < sizeof(b)) ? std::atoi(b) : 0;
+	};
+	const int vramUsedMib = readEnvMib("ARCHSTONE_VRAM_USED_MIB");
+	const int vramBudgetMib = readEnvMib("ARCHSTONE_VRAM_BUDGET_MIB");
+	const bool showVramBar = (g_menu_page == 0 && vramBudgetMib > 0);
+	const float vramH = showVramBar ? V(38.0f) : 0.0f;
+	const float vramY = aideY - (showVramBar ? V(8.0f) + vramH : 0.0f);
+	const float y0 = colTop + V(10.0f), yMax = (showVramBar ? vramY : aideY) - V(8.0f);
 	float contentH = 0.0f;
 	float pos[32] = {}, hgt[32] = {};
 	// Fit the complete graphics page at the reference 720p design height.
@@ -3648,14 +3766,16 @@ static void menuDrawFrameV2(int W, int H) {
 		const float bx0 = x1 - V(304.0f);   // flex 0 0 330px + padding-left 14px
 		const float bx1 = x1 - V(4.0f);
 		const float by0 = cy - V(compact ? 13.0f : 15.0f), by1 = cy + V(compact ? 13.0f : 15.0f);
-		dl->AddRectFilled(P(bx0, by0), P(bx1, by1), sel ? kV2OrClair : kV2Boite, V(3.0f));
+		const bool isBtn = it.kind == V2Action && it.info >= 2;
+		const bool armed = isBtn && g_v2_confirm_action == it.info && (nowMs() - g_v2_confirm_ms) < 3500;
+		dl->AddRectFilled(P(bx0, by0), P(bx1, by1), armed ? IM_COL32(204, 82, 54, 240) : (sel ? kV2OrClair : kV2Boite), V(3.0f));
 		char val[96] = {};
 		menuV2ValueText(it, val, 96);
 		const bool adj = menuV2Adjustable(it);
 		const bool grise = menuV2Unavailable(it, val);
 		const float tw = v2W(f, val);
-		v2Text(dl, f, o.x + (bx0 + bx1) * 0.5f - tw * 0.5f, o.y + cy, sel ? kV2Sombre : (grise ? kV2Pastille : kV2Texte), val);
-		if (adj) {
+		v2Text(dl, f, o.x + (bx0 + bx1) * 0.5f - tw * 0.5f, o.y + cy, armed ? kV2TexteSel : (sel ? kV2Sombre : (grise ? kV2Pastille : kV2Texte)), val);
+		if (adj && !isBtn) {
 			const ImU32 ac = sel ? kV2Sombre : kV2Fleche;
 			v2Tri(dl, o.x + bx0 + V(16.0f), o.y + cy, V(7.0f), V(8.0f), 0, ac);
 			v2Tri(dl, o.x + bx1 - V(16.0f), o.y + cy, V(7.0f), V(8.0f), 1, ac);
@@ -3674,18 +3794,61 @@ static void menuDrawFrameV2(int W, int H) {
 			if (clk) {
 				g_menu_row = i;
 				const float mx = io.MousePos.x - o.x;
-				if (adj && mx >= bx0) { menuV2Adjust(mx < bx0 + V(32.0f) ? -1 : 1); }
+				if (isBtn) { menuV2Adjust(1); }
+				else if (adj && mx >= bx0) { menuV2Adjust(mx < bx0 + V(32.0f) ? -1 : 1); }
 			}
 		}
 	}
 	dl->PopClipRect();
 
-	dl->AddRectFilled(P(colR, colTop), P(colR + px1, colBot), kV2Bord);
+	if (!fullOpaque) {
+		dl->AddRectFilled(P(colR, colTop), P(colR + px1, colBot), kV2Bord);
+	}
+
+	// ------------------------------------------------------------ jauge VRAM sobre (style Resident Evil / maquette Archstone, onglet Graphismes)
+	if (showVramBar) {
+		static int s_launch_tex_q = -1;
+		const int curTexQ = std::clamp(readEnvMib("ARCH_TEX_QUALITY"), 0, 3);
+		if (s_launch_tex_q < 0) s_launch_tex_q = curTexQ;
+		// Deltas reels mesures a Boletaria (nvidia-smi) : Max=0, Haute=-1500 Mio, Moyenne=-3860 Mio, Basse=-4080 Mio
+		static constexpr int kDeltaMib[4] = {0, -1500, -3860, -4080};
+		const bool texChanged = (curTexQ != s_launch_tex_q);
+		int dispMib = vramUsedMib;
+		if (texChanged) {
+			dispMib = std::max(1536, vramUsedMib + (kDeltaMib[curTexQ] - kDeltaMib[s_launch_tex_q]));
+		}
+		const float pct = std::min(1.0f, static_cast<float>(dispMib) / static_cast<float>(vramBudgetMib));
+		const int pctInt = static_cast<int>(static_cast<float>(dispMib) * 100.0f / static_cast<float>(vramBudgetMib) + 0.5f);
+		const ImU32 barCol = pctInt >= 92 ? IM_COL32(204, 76, 66, 255) : kV2Or;
+		const float vx0 = x0, vx1 = x1;
+		v2Text(dl, g_v2_med13, o.x + vx0, o.y + vramY + V(11.0f), kV2Gris, "VRAM");
+		char vtxt[96] = {};
+		const char* u = V2French() ? "Go" : "GB";
+		if (texChanged) {
+			std::snprintf(vtxt, sizeof(vtxt), "%.1f / %.1f %s (%d %%) · %s",
+			              dispMib / 1024.0f, vramBudgetMib / 1024.0f, u, pctInt,
+			              V2French() ? "redémarrage" : "restart");
+		} else {
+			std::snprintf(vtxt, sizeof(vtxt), "%.1f / %.1f %s (%d %%)",
+			              dispMib / 1024.0f, vramBudgetMib / 1024.0f, u, pctInt);
+		}
+		v2Text(dl, g_v2_med13, o.x + vx1 - v2W(g_v2_med13, vtxt), o.y + vramY + V(11.0f), pctInt >= 92 ? barCol : kV2Texte, vtxt);
+		const float by0 = vramY + V(24.0f), by1 = vramY + V(28.0f);
+		dl->AddRectFilled(P(vx0, by0), P(vx1, by1), kV2LigneFond, V(2.0f));
+		if (pct > 0.005f) {
+			dl->AddRectFilled(P(vx0, by0), P(vx0 + (vx1 - vx0) * pct, by1), barCol, V(2.0f));
+		}
+		dl->AddRectFilled(P(vx0, vramY + vramH - px1), P(vx1, vramY + vramH), kV2Filet);
+	}
 
 	// ------------------------------------------------------------ conseil de la ligne choisie
 	int rgn = 0;
-	menuV2SetRgn(rgn++, 0, 0, fw, headH);
-	menuV2SetRgn(rgn++, 0, colTop, colR + px1, colBot);
+	if (fullOpaque) {
+		menuV2SetRgn(rgn++, 0, 0, fw, fh);
+	} else {
+		menuV2SetRgn(rgn++, 0, 0, fw, headH);
+		menuV2SetRgn(rgn++, 0, colTop, colR + px1, colBot);
+	}
 	g_v2_rgn_round = 0;
 	if (n > 0 && g_menu_row < n && menuV2Selectable(rows[g_menu_row])) {
 		const V2Row& it = rows[g_menu_row];
@@ -3702,16 +3865,16 @@ static void menuDrawFrameV2(int W, int H) {
 	// ------------------------------------------------------------ barre du bas (44 px)
 	{
 		const float fy0 = fh - footH;
-		dl->AddRectFilled(P(0, fy0 + px1), P(fw, fh), kV2Barre);
+		dl->AddRectFilled(P(0, fy0 + px1), P(fw, fh), colBarre);
 		dl->AddRectFilled(P(0, fy0), P(fw, fy0 + px1), kV2Bord);
 		struct Item { const char* label; const char* k1; int a1; const char* k2; int a2; };
 		const bool sony = g_pad_kind.load() == 1 || g_pad_kind.load() == 2;   // [f1-manette] les noms de la manette branchee
 		const bool padNames = Aps5MenuLastInputPad();   // [dernier-appareil]
 		const Item items[4] = {
 			{ V2L("Choisir"), nullptr, 2, nullptr, 3 },
-			{ V2L("Changer"), nullptr, 0, nullptr, 1 },
+			{ V2L("Changer"), nullptr, 0, padNames ? nullptr : (V2French() ? "Entrée" : "Enter"), padNames ? (sony ? 11 : 13) : -1 },
 			{ V2L("Onglets"), padNames ? (sony ? "L1" : "LB") : "Q", -1, padNames ? (sony ? "R1" : "RB") : "E", -1 },
-			{ V2L("Fermer"), padNames ? (sony ? (V2French() ? "Rond" : "Circle") : "B") : kMenuKeys[g_key], -1, !padNames ? (V2French() ? "Échap" : "Esc") : g_pad_kind.load() == 1 ? "Options + Create" : g_pad_kind.load() == 2 ? "Options + Share" : "Start + Select", -1 },
+			{ V2L("Fermer"), padNames ? nullptr : kMenuKeys[g_key], padNames ? (sony ? 10 : 12) : -1, !padNames ? (V2French() ? "Échap" : "Esc") : g_pad_kind.load() == 1 ? "Options + Create" : g_pad_kind.load() == 2 ? "Options + Share" : "Menu + View", -1 },
 		};
 		const float cy  = fy0 + (footH + px1) * 0.5f;
 		const float gap = V(4.0f);
@@ -3730,7 +3893,7 @@ static void menuDrawFrameV2(int W, int H) {
 			v2Key(dl, o.x + kx, o.y + cy, items[i].k2, items[i].a2);
 			x += widths[i] + V(26.0f);
 		}
-		menuV2SetRgn(rgn++, 0, fy0, fw, fh);
+		if (!fullOpaque) { menuV2SetRgn(rgn++, 0, fy0, fw, fh); }
 	}
 	g_v2_rgn_n = rgn;
 }
@@ -4000,7 +4163,7 @@ void toggleMenu() {
 		menuPauseCv().notify_all();
 		g_menu_cache_key = 0;   // [menu-cache] fermeture
 		if (g_menu != nullptr) { ShowWindow(g_menu, SW_HIDE); }
-		menuDeviceShutdown();   // [menu-imgui-device] le device suit l'ouverture : rien ne traine ferme
+		if (archHudEnabled()) ArchHud::hide(true); else menuDeviceShutdown();   // [f1-vif] (Fate, 23/12 17h22) tout le menu etait refabrique a chaque ouverture : garde pret, seulement cache
 		std::fprintf(stderr, "[menu-imgui] ferme\n");
 		std::fflush(stderr);
 		return;
@@ -4050,6 +4213,7 @@ void toggleMenu() {
 		ShowWindow(g_menu, SW_HIDE);
 		return;
 	}
+	if (g_menu_imguictx != nullptr) { ImGui::SetCurrentContext(g_menu_imguictx); ImGui::GetIO().ClearInputKeys(); ImGui::GetIO().ClearEventsQueue(); }   // [f1-vif]
 	paintMenu();
 	std::fprintf(stderr, "[menu-imgui] ouvert (page %d)\n", g_menu_page);
 	std::fflush(stderr);
@@ -4308,14 +4472,27 @@ HWND ensureFpsBox(HWND parent) {
 						}
 					}
 				}
+				// [icones-jeu] + [menu-natif] pont processus (immunise contre le patcher NID)
+				{
+					static int s_last_pm = -1;
+					const int k = g_pad_kind.load(std::memory_order_relaxed);
+					const int pm = !Aps5MenuLastInputPad() ? 2 : ((k == 1 || k == 2) ? 0 : 1);
+					if (pm != s_last_pm) {
+						s_last_pm = pm;
+						SetEnvironmentVariableA("ARCHSTONE_PROMPT_MODE", pm == 0 ? "0" : pm == 1 ? "1" : "2");
+					}
+					char gm[8] {};
+					g_menu_cover_native = (GetEnvironmentVariableA("ARCHSTONE_GAME_MENU", gm, sizeof(gm)) > 0 && gm[0] == '1');
+				}
 				if (g_menu_open) {
-					static bool k_up = false, k_dn = false, k_lf = false, k_rt = false, k_q = false, k_e = false;
+					static bool k_up = false, k_dn = false, k_lf = false, k_rt = false, k_q = false, k_e = false, k_ok = false;
 					const bool u = (GetAsyncKeyState(VK_UP) & 0x8000) != 0;
 					const bool d = (GetAsyncKeyState(VK_DOWN) & 0x8000) != 0;
 					const bool l = (GetAsyncKeyState(VK_LEFT) & 0x8000) != 0;
 					const bool r = (GetAsyncKeyState(VK_RIGHT) & 0x8000) != 0;
 					const bool q = (GetAsyncKeyState(0x51) & 0x8000) != 0;   // Q
 					const bool e = (GetAsyncKeyState(0x45) & 0x8000) != 0;   // E
+					const bool ok = ((GetAsyncKeyState(VK_RETURN) | GetAsyncKeyState(VK_SPACE)) & 0x8000) != 0;
 					// [menu-v2-touches] memes touches pour les deux interfaces : menuStepRow / menuAdjust /
 					// menuTabStep savent laquelle est active. Rien ne change quand le levier est a 0.
 					if (q && !k_q) { menuTabStep(-1); }
@@ -4324,7 +4501,8 @@ HWND ensureFpsBox(HWND parent) {
 					if (d && !k_dn) { menuStepRow(1); }
 					if (l && !k_lf) { menuAdjust(-1); }
 					if (r && !k_rt) { menuAdjust(1); }
-					k_up = u; k_dn = d; k_lf = l; k_rt = r; k_q = q; k_e = e;
+					if (ok && !k_ok) { menuAdjust(1); }
+					k_up = u; k_dn = d; k_lf = l; k_rt = r; k_q = q; k_e = e; k_ok = ok;
 				}
 				// [menu-imgui] le menu se peint a chaque tick du fil (60 ms), jamais dans la boucle du jeu
 				if (g_menu_open) { paintMenu(); }

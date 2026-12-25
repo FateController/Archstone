@@ -34,7 +34,7 @@ class CommandScheduler;
 class RenderExecutor;
 struct TextureCacheTestAccess;
 
-[[nodiscard]] uint64_t ArchGcLiveBudgetValue(const GraphicContext& graphics);
+[[nodiscard]] uint64_t KytyGcLiveBudgetValue(const GraphicContext& graphics);
 
 class TextureCache {
 public:
@@ -52,7 +52,7 @@ public:
 	TextureCache(GraphicContext& graphics, CommandScheduler& scheduler, PageManager& page_manager,
 	             BufferCache& buffer_cache);
 	~TextureCache();
-	ARCH_CLASS_NO_COPY(TextureCache);
+	KYTY_CLASS_NO_COPY(TextureCache);
 
 	// `may_fail` (a sampled texture's lookup): no image when the GPU cannot make one (its memory full, or more layers or
 	// bytes than the format allows), an invalid id, and none tried again for that memory for a while.
@@ -210,7 +210,7 @@ public:
 	struct ReadOnlyScope {
 		ReadOnlyScope() { t_read_only = true; t_read_only_failed = nullptr; }
 		~ReadOnlyScope() { t_read_only = false; }
-		ARCH_CLASS_NO_COPY(ReadOnlyScope);
+		KYTY_CLASS_NO_COPY(ReadOnlyScope);
 	};
 	static void ReadOnlyFail(const char* why) noexcept { if (t_read_only_failed == nullptr) t_read_only_failed = why; }
 	[[nodiscard]] static const char* ReadOnlyFailed() noexcept { return t_read_only_failed; }
@@ -298,7 +298,7 @@ public:
 		bool          fill_known   = false;
 	};
 	[[nodiscard]] bool AcquireDepthDrawAtCommit(ImageId id, uint64_t serial, const ImageDesc& desc, DepthDrawState* out);
-	// ARCH_SPEC_TEXCACHE_SHARED: for mode 4 (`four`), m_lock's shared mode on with the switch on in mode 4 (the GPU
+	// KYTY_SPEC_TEXCACHE_SHARED: for mode 4 (`four`), m_lock's shared mode on with the switch on in mode 4 (the GPU
 	// thread holding no lock, after the performance switches, before the speculation threads; once on, never off), and
 	// the lab's line when it turns on.
 	void ApplySharedMode(bool four);
@@ -337,14 +337,14 @@ public:
 	void               InvalidateMemoryFromGPU(uint64_t address, uint64_t size, const char* source = "",
 	                                           const uint32_t* fill = nullptr);
 	[[nodiscard]] bool HasTrackedDataOverlap(uint64_t address, uint64_t size);
-	// S299 (ARCH_SELF_SERVE): HasTrackedDataOverlap for a thread that must not wait: false (`overlap` untouched) while
+	// S299 (KYTY_SELF_SERVE): HasTrackedDataOverlap for a thread that must not wait: false (`overlap` untouched) while
 	// the lock is held, else true with the answer in `overlap`.
 	[[nodiscard]] bool TryTrackedDataOverlap(uint64_t address, uint64_t size, bool* overlap);
 	// An image over the range holds data the GPU wrote to it (a download of the range must come
 	// from the image, not from the buffer).
 	[[nodiscard]] bool HasGpuWrittenImageOverlap(uint64_t address, uint64_t size);
 	// A speculation's (Spec::Current): whether one of those images is one its own work uses (its commit cannot then
-	// synchronize a texel buffer over it before that work: ARCH_SPECULATE_TEXEL_SYNC). True without a speculation.
+	// synchronize a texel buffer over it before that work: KYTY_SPECULATE_TEXEL_SYNC). True without a speculation.
 	[[nodiscard]] bool SpeculationUsesGpuWrittenImage(uint64_t address, uint64_t size);
 	enum class ReadOnlyBufferOverlap { None, CpuSampled, Unsafe };
 	[[nodiscard]] ReadOnlyBufferOverlap ClassifyReadOnlyBufferOverlap(uint64_t address, uint64_t size);
@@ -371,7 +371,7 @@ public:
 	// target, whose view names it): a change there moves the slot's image serial too (MoveMeta; ImageSerials).
 	void               NoteMetaUse(uint64_t address, uint32_t slot);
 	// (`dcc_ok` false: the caller knows the surface is not DCC, e.g. a depth target's HTile; a speculation's DCC
-	// predictions, ARCH_SPEC_PREDICT_DCC, do not answer for it.)
+	// predictions, KYTY_SPEC_PREDICT_DCC, do not answer for it.)
 	[[nodiscard]] bool IsMetaCleared(uint64_t address, uint32_t slice,
 	                                 uint32_t* fill_value = nullptr, bool* fill_known = nullptr, bool dcc_ok = true);
 	[[nodiscard]] bool ClearMeta(uint64_t address);
@@ -390,10 +390,10 @@ public:
 	void UploadLevelAhead(uint64_t vaddr, uint64_t size);
 	void ProcessDownloadImages();
 	void RunGarbageCollector();
-	// ARCH_TEXTURE_OFFLOAD(_PROBE) (texture-offload.h): the guest bytes of clean sampled textures probed for touches, or
+	// KYTY_TEXTURE_OFFLOAD(_PROBE) (texture-offload.h): the guest bytes of clean sampled textures probed for touches, or
 	// dropped from RAM after a download checked to give them back exactly (RunGarbageCollector).
 	void OffloadScan(uint64_t tick);
-	// ARCH_FILE_OFFLOAD (file-offload.h): APR-read pages still equal to their files probed, or
+	// KYTY_FILE_OFFLOAD (file-offload.h): APR-read pages still equal to their files probed, or
 	// dropped (OffloadScan).
 	void OffloadFiles();
 	// Render thread: the dropped bytes over [vaddr, vaddr + size) downloaded back from their images (texture-offload.h;
@@ -446,7 +446,7 @@ private:
 		uint32_t fill_value = 0xffffffffu;
 		uint64_t fill_size  = 0;
 		bool     fill_known = false;
-		// ARCH_SAMPLE_PENDING_HTILE_CLEAR: the slice whose depth a sample cleared while its clear stays pending for the target
+		// KYTY_SAMPLE_PENDING_HTILE_CLEAR: the slice whose depth a sample cleared while its clear stays pending for the target
 		// bind's stencil (bit 0: one-layer surfaces only), and the clears applied (the line's count).
 		uint32_t sample_depth_done = 0;
 		uint64_t sample_clears     = 0;
@@ -522,7 +522,7 @@ private:
 	void                      UntrackImage(ImageId id, const char* why = "");
 	void                      UntrackImageHead(ImageId id);
 	void                      UntrackImageTail(ImageId id);
-	// Partial CPU writes of large images (ARCH_PARTIAL_IMAGE_DIRTY). Caller holds m_lock.
+	// Partial CPU writes of large images (KYTY_PARTIAL_IMAGE_DIRTY). Caller holds m_lock.
 	[[nodiscard]] static bool PartialDirtyCandidate(const Image& image);
 	// A CPU write into the image now would take it partially (TryInvalidatePartial's precondition).
 	[[nodiscard]] static bool TakesPartialDirty(const Image& image);
@@ -531,7 +531,7 @@ private:
 	                                        uint64_t granule);
 	// True when it released a page the image still watched.
 	bool               UntrackImagePages(Image& image, uint64_t begin, uint64_t end);
-	// ARCH_WRITE_WINDOW_IMAGES (BufferCache::TryInvalidateCpuWriteWindow): every image over [begin, begin + size) lets the
+	// KYTY_WRITE_WINDOW_IMAGES (BufferCache::TryInvalidateCpuWriteWindow): every image over [begin, begin + size) lets the
 	// CPU write window through; then their CPU-dirty notice, their dirty ranges unchanged.
 	[[nodiscard]] bool WriteWindowPassesImages(const ImageIds& images, uint64_t begin, uint64_t size) const;
 	void               NoteWriteWindowImages(const ImageIds& images, uint64_t begin, uint64_t size);
@@ -583,7 +583,7 @@ private:
 	// levels both hold (ExpandImage's copy), `texels` may have more.
 	[[nodiscard]] static const char* BlockTexelRefusal(const ImageInfo& texels, const ImageInfo& blocks,
 	                                                   bool common_levels = false);
-	// ARCH_BLOCK_CLASS_OVERLAP_REPLACE (textureCache.cpp): an image at the requested address of the other block class
+	// KYTY_BLOCK_CLASS_OVERLAP_REPLACE (textureCache.cpp): an image at the requested address of the other block class
 	// (block-compressed against uncompressed) whose bytes are not the requested one's is replaced, not returned for it.
 	[[nodiscard]] static bool BlockClassOverlapReplaceOn();
 	void                      ReplaceBlockClassOverlap(const ImageInfo& requested, ImageId cached_id, const char* why);
@@ -601,7 +601,7 @@ private:
 	// (`window`: mode 4's UploadWindow may open: FindTexture's, FindRenderTarget's, FindDepthTarget's, UpdateImage's.)
 	void                        RefreshImage(ImageId id, bool window = false);
 	void                        PrepareDccClear(ImageId id, const ImageDesc& desc);
-	// ARCH_SAMPLE_PENDING_HTILE_CLEAR (textureCache.cpp): a one-layer depth surface sampled with its HTile fast clear
+	// KYTY_SAMPLE_PENDING_HTILE_CLEAR (textureCache.cpp): a one-layer depth surface sampled with its HTile fast clear
 	// pending gets the clear first (FindTexture, m_lock held): HtileSampleClearLocked decides it before the binding's
 	// upload (a speculation's recorder thread: refused there, RecorderRefusal), ApplyHtileSampleClear records it after.
 	struct HtileSampleClear {
@@ -618,7 +618,7 @@ private:
 	void                                  ApplyHtileSampleClear(ImageId id, const HtileSampleClear& clear);
 
 public:
-	// ARCH_SAMPLE_PENDING_HTILE_CLEAR (default 1; read once): on.
+	// KYTY_SAMPLE_PENDING_HTILE_CLEAR (default 1; read once): on.
 	[[nodiscard]] static bool SampleHtileClearOn();
 	// (With it on) Whether FindTexture would clear this sampled depth view first (a speculation's thread: as after its
 	// holes): the native and table paths, which bind without it, leave such a use to the normal path. `meta`: the HTile's
@@ -701,17 +701,17 @@ private:
 	};
 	std::unordered_map<uint64_t, PartialPlan> m_partial_plans;
 	std::map<uint64_t, MetaDataInfo>                  m_surface_metas;
-	// ARCH_SPEC_PREDICT_DCC: the surfaces a DCC fill has cleared (kept apart from m_surface_metas, whose entries image
+	// KYTY_SPEC_PREDICT_DCC: the surfaces a DCC fill has cleared (kept apart from m_surface_metas, whose entries image
 	// registrations rebuild), and those whose pending clear FindTexture left pending when the normal path sampled them.
 	std::unordered_set<uint64_t> m_dcc_filled, m_dcc_sticky;
-	// ARCH_TABLE_SERIALS: the registered images by their metadata address, as their serial slots (MoveMeta).
+	// KYTY_TABLE_SERIALS: the registered images by their metadata address, as their serial slots (MoveMeta).
 	std::multimap<uint64_t, uint32_t> m_meta_slots;
 	// (Each slot's addresses in m_meta_slots: ForgetMetaSlot erases them alone, not a pass over every entry.)
 	std::unordered_map<uint32_t, std::vector<uint64_t>> m_meta_by_slot;
 	verrous::mutex                        m_meta_slots_lock;
 
 public:
-	// ARCH_SPEC_PREDICT_DCC: the normal path sampled a DCC surface with a pending clear; `sticks`: FindTexture left it
+	// KYTY_SPEC_PREDICT_DCC: the normal path sampled a DCC surface with a pending clear; `sticks`: FindTexture left it
 	// pending. DccClearSticks: with the switch on, whether it was seen to (a speculation does not assume that a hole of
 	// such a use consumes the clear).
 	void               NoteDccClear(uint64_t address, bool sticks);
@@ -766,7 +766,7 @@ private:
 	verrous::mutex                   m_download_mutex; // the priority thread removes finished ones
 	std::vector<PendingDownload> m_pending_downloads;
 	mutable uint32_t m_image_query_epoch      = 0;
-	// ARCH_TEXTURE_RESOLVE_PAGES: a resolution proven at an epoch still holds while no
+	// KYTY_TEXTURE_RESOLVE_PAGES: a resolution proven at an epoch still holds while no
 	// image over its range registered or unregistered since.
 	ImageEpochTable    m_registration_pages;
 	void               StampRegistrationPages(const Image& image, uint64_t epoch);
@@ -779,7 +779,7 @@ private:
 	};
 	std::vector<RegistrationEntry> m_registration_log;
 	// Changed's stamps (mode 4): the epoch of the first registration stamped into the images in the run of stamps made under
-	// mode 4 (UINT64_MAX: none), and the latest stamped. A registration made in another mode (a live ARCH_SPECULATE change)
+	// mode 4 (UINT64_MAX: none), and the latest stamped. A registration made in another mode (a live KYTY_SPECULATE change)
 	// leaves m_overlap_last behind the resolution epoch (no cover), and the next stamp starts a new run.
 	std::atomic<uint64_t> m_overlap_from {UINT64_MAX}, m_overlap_last {0};
 	void                  StampOverlaps(const Image& image, uint64_t epoch);
@@ -789,7 +789,7 @@ private:
 	// view's and the metadata record there is DCC's (an unknown or pending one it would make DCC). A pending fast clear
 	// is the caller's check.
 	[[nodiscard]] bool SameDccSurface(const Image& image, const ImageMetadataInfo& metadata) const;
-	// ARCH_IMAGE_GRANULES: a bit per 64 KiB granule that a registered image covered
+	// KYTY_IMAGE_GRANULES: a bit per 64 KiB granule that a registered image covered
 	// since the last rebuild (a superset); region queries skip the page walk on a miss.
 	// Allocated with the cache (never moved): MayHaveImagesRead reads it without m_lock.
 	mutable std::vector<uint64_t> m_image_granules;
@@ -806,8 +806,7 @@ private:
 	friend class RenderExecutor;
 };
 
-inline thread_local TextureCache::VirtualRanges          TextureCache::t_virtual_ranges;
-inline thread_local std::vector<TextureCache::AdoptPick> TextureCache::t_adopt_picks;
+// [Archstone ThinLTO] Definitions moved to textureCache.cpp (avoids COFF ThinLTO _ZTH bug).
 
 } // namespace Libs::Graphics
 

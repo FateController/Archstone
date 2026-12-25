@@ -18,10 +18,10 @@
 #include <unordered_set>
 
 extern "C" {
-volatile std::atomic<uint32_t> arch_local_srt_predicate_mode {1};
-volatile std::atomic<uint32_t> arch_local_preparation_scratch_mode {1};
-volatile std::atomic<uint32_t> arch_local_preparation_lookup_mode {1};
-volatile std::atomic<uint32_t> arch_local_preparation_trim_mode {1};
+volatile std::atomic<uint32_t> kyty_local_srt_predicate_mode {1};
+volatile std::atomic<uint32_t> kyty_local_preparation_scratch_mode {1};
+volatile std::atomic<uint32_t> kyty_local_preparation_lookup_mode {1};
+volatile std::atomic<uint32_t> kyty_local_preparation_trim_mode {1};
 }
 
 namespace Libs::Graphics::ShaderRecompiler::IR {
@@ -1312,7 +1312,7 @@ static void BuildNativePredicate(const ResourcePlan& program, LinearSrtPlan& roo
 }
 
 static std::optional<uint32_t> SelectNativePredicate(const LinearSrtPlan& root, const SrtRuntime& runtime) {
-    if (arch_local_srt_predicate_mode.load(std::memory_order_relaxed) == 0 || !root.single_condition) return {};
+    if (kyty_local_srt_predicate_mode.load(std::memory_order_relaxed) == 0 || !root.single_condition) return {};
     const auto& predicate = *root.single_condition;
     EXIT_IF(predicate.nodes.size() > 128 || predicate.flat_words.size() != 1);
     std::array<uint64_t, 128> values; // Native code writes every dependency before use.
@@ -1404,8 +1404,8 @@ void BuildLinearSrtPlan(ResourcePlan& program) {
     }
     std::string controlled;
     program.linear_srt=BuildControlledLinearSrt(program, controlled);
-    // ARCH_SRT_LINEAR_LOG: why a plan stays on the SRT interpreter (each evaluation walks the IR).
-    static const bool log = std::getenv("ARCH_SRT_LINEAR_LOG") != nullptr;
+    // KYTY_SRT_LINEAR_LOG: why a plan stays on the SRT interpreter (each evaluation walks the IR).
+    static const bool log = std::getenv("KYTY_SRT_LINEAR_LOG") != nullptr;
     if (log && !program.linear_srt) {
         uint32_t dwords = 0, conditionals = 0;
         for (const auto& source: program.descriptor_sources) dwords += source.dword_count;
@@ -1649,7 +1649,7 @@ bool TraceLinearSrtReads(const ResourcePlan& program, const SrtRuntime& runtime,
 	if (plan->control_variants.empty()) return TraceLinearPlan(program, *plan, runtime, trace);
 	// The leaf EvaluateRuntimeSources selects: by the native predicate when it does (SelectNativePredicate),
 	// whose reads are the plan's, with their roots.
-	if (arch_local_srt_predicate_mode.load(std::memory_order_relaxed) != 0 && plan->single_condition) {
+	if (kyty_local_srt_predicate_mode.load(std::memory_order_relaxed) != 0 && plan->single_condition) {
 		const auto&               predicate = *plan->single_condition;
 		std::array<uint64_t, 128> values;
 		if (predicate.nodes.size() > values.size() || predicate.flat_words.size() != 1 ||

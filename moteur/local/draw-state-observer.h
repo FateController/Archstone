@@ -81,7 +81,7 @@ inline void WriteIndirectBlock(uint32_t space, const uint32_t* packet) {
 	                                                      (uint64_t(packet[2]) << 32u));
 	const uint32_t pairs = packet[4] & 0x3fffu;
 	if (block == nullptr) return;
-	// (ARCH_WRITE_GUARD: a table on a page a pending guest write guards, through the backing view, as the handler
+	// (KYTY_WRITE_GUARD: a table on a page a pending guest write guards, through the backing view, as the handler
 	// reads it: local/write-guard.h.)
 	if (const auto* backing = WriteGuard::GuardedBacking(reinterpret_cast<uint64_t>(block), uint64_t {pairs} * 8u))
 		block = static_cast<const uint32_t*>(backing);
@@ -165,7 +165,7 @@ inline void ObservePacket(uint32_t opcode, const uint32_t* packet, uint32_t pack
 		case Pm4::IT_NOP:
 			// NOP-encoded commands: R_CONTEXT_STATE clears, pushes or pops the graphics
 			// context and R_DISPATCH_RESET resets every register (CommandProcessor::Reset).
-			if (const auto r = ARCH_PM4_R(packet[0]); r == Pm4::R_CONTEXT_STATE || r == Pm4::R_DISPATCH_RESET)
+			if (const auto r = KYTY_PM4_R(packet[0]); r == Pm4::R_CONTEXT_STATE || r == Pm4::R_DISPATCH_RESET)
 				Invalidate();
 			return;
 		case Pm4::IT_NUM_INSTANCES:

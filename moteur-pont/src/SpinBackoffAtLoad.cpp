@@ -1,10 +1,10 @@
-// SpinBackoffAtLoad.cpp - portage du patch Idle de ArchGPU (loader/demonsSoulsIdle.cpp, ARCH_SPIN_BACKOFF_US,
-// 50 us par defaut chez Arch) : les workers du job system du jeu dorment N us a chaque tour de leur boucle
+// SpinBackoffAtLoad.cpp - portage du patch Idle de KytyPS5 (loader/demonsSoulsIdle.cpp, KYTY_SPIN_BACKOFF_US,
+// 50 us par defaut chez Kyty) : les workers du job system du jeu dorment N us a chaque tour de leur boucle
 // d'attente de travail, au lieu de tourner a 100 % d'un coeur.
 //
 // Pourquoi (Claude, 05/12) : avec l'exe 1.07 (test-107), au gel, 12 fils invites tournent a ~100 % dans cette
 // boucle (DSRemake.exe+0x84b6ff..0x84bb9d) sur les 12 unites logiques du Ryzen 5 7600X, le fil du processeur de
-// commandes reste « Ready » et le GPU est inactif 87 % du temps. ArchGPU fait 60 fps avec ce meme code 1.07 et
+// commandes reste « Ready » et le GPU est inactif 87 % du temps. KytyPS5 fait 60 fps avec ce meme code 1.07 et
 // ce patch actif par defaut. Le portage precedent (IdlePatch.cpp, levier J2) est exclu du build : il posait le
 // patch A CHAUD depuis le fil de tune.txt pendant que les workers executaient le site (gels).
 //
@@ -18,12 +18,12 @@
 //   realignee a 16, appel Win64 de la pause ; restauration ; call du helper TSC d'origine ; jmp site+15.
 //
 // Levier : APS5_SPIN_BACKOFF_LOAD = microsecondes de pause par tour (lu une fois au chargement).
-//   0 ou absent (DEFAUT) : inerte, aucune lecture memoire, aucun journal.  Valeur de Arch : 50.
+//   0 ou absent (DEFAUT) : inerte, aucune lecture memoire, aucun journal.  Valeur de Kyty : 50.
 // Journal : [spin-load] a la pose, puis tours comptes toutes les 30 s.
 //
-// Second patch du meme portage (WaitForWork de Arch) : APS5_IDLE_WAIT_LOAD = microsecondes (0/absent = inerte ;
-// Arch = 50). Site = l'appel du poll de travail dans la boucle d'inactivite des workers (motif IdleCall complet de
-// Arch, retrouve tel quel dans nos deux exes : 1.05 image +0x830f2d, 1.07 +0x84b58d) :
+// Second patch du meme portage (WaitForWork de Kyty) : APS5_IDLE_WAIT_LOAD = microsecondes (0/absent = inerte ;
+// Kyty = 50). Site = l'appel du poll de travail dans la boucle d'inactivite des workers (motif IdleCall complet de
+// Kyty, retrouve tel quel dans nos deux exes : 1.05 image +0x830f2d, 1.07 +0x84b58d) :
 //   mov rdi,rbx ; mov rsi,r14 ; mov qword [rbp-0x38],0 ; call poll   (19 o)   puis   test al,al ; je <boucle>
 // Les 19 octets sont remplaces par un saut absolu (14 o) + 5 nops ; aucune branche ne vise leur interieur
 // (desassemblage : seule la boucle `je` revient AVANT le bloc). Thunk : les 3 mov d'origine, call poll, puis si
@@ -409,7 +409,7 @@ void InstallIdle() {
     }
     if (section == nullptr) { return refuse("section .elf0 introuvable"); }
 
-    // Motif IdleCall complet de Arch (loader/demonsSoulsIdle.h) + prologue du poll (taille de cadre libre).
+    // Motif IdleCall complet de Kyty (loader/demonsSoulsIdle.h) + prologue du poll (taille de cadre libre).
     unsigned char pat[64] = {}, msk[64] = {}, pro[32] = {}, pm[32] = {};
     const size_t  plen = ParsePattern("48 89 df 4c 89 f6 48 c7 45 c8 00 00 00 00 e8 ?? ?? ?? ?? 84 c0 74 d7 "
                                       "4c 8b 7d c8 49 8b b7 90 00 00 00 48 85 f6 74", pat, msk, sizeof(pat));

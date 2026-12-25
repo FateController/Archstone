@@ -9,22 +9,22 @@
 
 namespace Libs::LibKernel {
 
-uint64_t ARCH_SYSV_ABI KernelReadTsc() {
+uint64_t KYTY_SYSV_ABI KernelReadTsc() {
     return sceKernelReadTsc();
 }
 
-uint64_t ARCH_SYSV_ABI KernelGetTscFrequency() {
+uint64_t KYTY_SYSV_ABI KernelGetTscFrequency() {
     return sceKernelGetTscFrequency();
 }
 
-uint64_t ARCH_SYSV_ABI KernelGetProcessTime() {
+uint64_t KYTY_SYSV_ABI KernelGetProcessTime() {
     return sceKernelGetProcessTime();
 }
 
-uint64_t ARCH_SYSV_ABI KernelGetProcessTimeCounter() {
+uint64_t KYTY_SYSV_ABI KernelGetProcessTimeCounter() {
     return sceKernelGetProcessTimeCounter();
 }
 
-uint64_t ARCH_SYSV_ABI KernelGetProcessTimeCounterFrequency() { return sceKernelGetProcessTimeCounterFrequency(); }
+uint64_t KYTY_SYSV_ABI KernelGetProcessTimeCounterFrequency() { return sceKernelGetProcessTimeCounterFrequency(); }
 Pthread PthreadSelfOrNull() { return nullptr; }   // [greffe2] sert seulement a nommer un fil dans leurs rapports
 }

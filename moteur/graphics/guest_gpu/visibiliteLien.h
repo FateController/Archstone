@@ -1,5 +1,5 @@
 #pragma once
-// [greffe2] (23/12) raccord au moteur ArchGPU-DSW : les masques sont calcules par nos fils et ECRITS par le fil de rendu, a l'endroit exact des calculs
+// [greffe2] (23/12) raccord au moteur KytyPS5-DSW : les masques sont calcules par nos fils et ECRITS par le fil de rendu, a l'endroit exact des calculs
 // de la carte qu'ils remplacent. 5 = automatique : se compare a la carte, puis passe a 2 si tout est identique, sinon s'eteint.
 // [vis-cpu] Raccord entre visibiliteCpu.h et le moteur (Claude, 21/12). Inclus par graphicsRun.cpp seulement.
 // Reglage : ARCHSTONE_VIS_CPU au lancement, ou vis=N en direct dans le fichier APS5_ACB_LIVE. 0/absent = inerte.

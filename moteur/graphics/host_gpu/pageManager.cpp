@@ -20,7 +20,7 @@
 #include <optional>
 #include <vector>
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -45,7 +45,7 @@ struct PendingRange {
 };
 thread_local std::vector<PendingRange> g_read_protects;
 thread_local uint64_t                  g_observation_epoch = 0; // (PageManager::ObservationEpoch)
-// S299 (ARCH_SELF_SERVE) guard 2 (PageManager::SelfServeArm): armed for game threads' serves (set and cleared by the GPU
+// S299 (KYTY_SELF_SERVE) guard 2 (PageManager::SelfServeArm): armed for game threads' serves (set and cleared by the GPU
 // thread), the serves inside (SelfServeEnter / SelfServeLeave), and the GPU thread's own view: its pending no-access
 // ranges applied checked (Impl::ApplyPendingChecked), and kept within one tracker region each.
 std::atomic<bool>     g_self_serve_armed {false};
@@ -54,16 +54,16 @@ std::atomic<uint32_t> g_self_serve_inside {0};
 std::atomic<uint64_t> g_self_serve_observations {0};
 thread_local bool     g_self_serve_checked = false;
 
-// ARCH_SPEC_PROTECT_ASYNC (live spec_protect_async; on under ARCH_SPECULATE=4, off otherwise, mode-toggle.h; acts under
-// ARCH_SPECULATE=4 only): (1) the GPU thread's deferred no-access ranges pending at a submission handed to the upload worker
+// KYTY_SPEC_PROTECT_ASYNC (live spec_protect_async; on under KYTY_SPECULATE=4, off otherwise, mode-toggle.h; acts under
+// KYTY_SPECULATE=4 only): (1) the GPU thread's deferred no-access ranges pending at a submission handed to the upload worker
 // (PageManager::FlushDeferredProtectionAtSubmit) instead of applied there, the GPU thread's next other flush applying
 // those the worker has not begun; (2) the write watch an upload of a buffer GPU work writes arms (read-only) queued to the
-// upload worker ahead of the upload's copies, as a read-only buffer's is (ARCH_ASYNC_REPROTECT), instead of applied at
+// upload worker ahead of the upload's copies, as a read-only buffer's is (KYTY_ASYNC_REPROTECT), instead of applied at
 // once (PageManager::WrittenArmAsync, ReapplyWrittenProtection).
 // (The mode first: a mode-0 caller reads one global, not the switch. A mode-4 boot or a live flip to mode 4 makes the
 // switch with mode-toggle.h's table before any test here could, so a live `set` finds it.)
 bool ProtectAsyncOn() noexcept {
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) != 4) return false;
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 4) return false;
 	static auto& on = LiveSwitch::Find("spec_protect_async", ModeToggle::Default("spec_protect_async"));
 	return on.load(std::memory_order_relaxed) != 0;
 }
@@ -86,7 +86,7 @@ constexpr uint64_t REGION_SIZE  = TRACKER_REGION_SIZE;
 constexpr uint64_t ADDRESS_SIZE = TRACKER_ADDRESS_SIZE;
 constexpr uint64_t REGION_COUNT = ADDRESS_SIZE / REGION_SIZE;
 
-#if ARCH_PLATFORM != ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM != KYTY_PLATFORM_WINDOWS
 // The tracker reuses Win32 memory-protection tags as internal page-state values.
 // Mirror their canonical numeric values so the shared state-machine logic is identical.
 constexpr uint32_t PAGE_NOACCESS  = 0x01;
@@ -107,7 +107,7 @@ constexpr uint32_t READ_WRITE_PROTECTION = PAGE_READWRITE;
 // The raw return addresses of a fatal end, on stderr (resolve them with the build's map: the end itself names no
 // caller; 10-18 a 1-1 tour ended on "invalid range vaddr=0, size=0x400000" with nothing else).
 void WriteBacktrace() noexcept {
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 	void*      frames[32];
 	const auto count = RtlCaptureStackBackTrace(0, 32, frames, nullptr);
 	std::fprintf(stderr, "--- Backtrace --- (exe base %p)\n", static_cast<void*>(GetModuleHandleW(nullptr)));
@@ -122,7 +122,7 @@ void WriteBacktrace() noexcept {
 	std::fputc('\n', stderr);
 	std::fflush(stderr);
 	WriteBacktrace();
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 	TerminateProcess(GetCurrentProcess(), static_cast<UINT>(EXCEPTION_NONCONTINUABLE_EXCEPTION));
 #endif
 	std::_Exit(322);
@@ -160,7 +160,7 @@ public:
 				if (++spins < 512) {
 					_mm_pause();
 				} else {
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 					SwitchToThread();
 #else
 					sched_yield();
@@ -170,7 +170,7 @@ public:
 		}
 	}
 	~SpinGuard() { m_lock.clear(std::memory_order_release); }
-	ARCH_CLASS_NO_COPY(SpinGuard);
+	KYTY_CLASS_NO_COPY(SpinGuard);
 
 private:
 	std::atomic_flag& m_lock;
@@ -255,7 +255,7 @@ struct PageManager::Impl {
 		// ended the emulator with "read-watcher overflow" (issue #91, an RTX 3050 with 16 GB of RAM). (Atomic: WatchedRuns
 		// reads without the lock.)
 		std::array<std::atomic<uint8_t>, REGION_PAGES> offload {};
-		// ARCH_SPEC_PROTECT_ASYNC (g_track_pending): the pages in a no-access range the GPU thread holds pending
+		// KYTY_SPEC_PROTECT_ASYNC (g_track_pending): the pages in a no-access range the GPU thread holds pending
 		// (g_read_protects): set as it joins, cleared as it is applied or handed to the upload worker; under the lock.
 		// Made by the region's first mark (NaMark), under the lock, so a region never marked holds none (null: none set).
 		std::unique_ptr<uint8_t[]> na_pending;
@@ -280,7 +280,7 @@ struct PageManager::Impl {
 	}
 
 	Impl() {
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 		SYSTEM_INFO info {};
 		GetSystemInfo(&info);
 		if (info.dwPageSize != PAGE_SIZE) {
@@ -305,7 +305,7 @@ struct PageManager::Impl {
 	}
 
 	~Impl() {
-		SettleHanded(); // (ARCH_SPEC_PROTECT_ASYNC: no handed job reads this owner after it)
+		SettleHanded(); // (KYTY_SPEC_PROTECT_ASYNC: no handed job reads this owner after it)
 		for (const auto& region: region_storage) {
 			SpinGuard lock(region->lock);
 			for (size_t page = 0; page < REGION_PAGES; page++) {
@@ -346,7 +346,7 @@ struct PageManager::Impl {
 	}
 
 	// The deferred read protections' no access, by minor mode where the platform can (VirtualMemory::ZapNoAccess:
-	// Linux, ARCH_UFFD_MINOR; live switch uffd_minor, 0: mprotect for the protections made from then on).
+	// Linux, KYTY_UFFD_MINOR; live switch uffd_minor, 0: mprotect for the protections made from then on).
 	struct ZapScope {
 		ZapScope() noexcept {
 			static auto& zap = LiveSwitch::Find("uffd_minor", 1);
@@ -362,7 +362,7 @@ struct PageManager::Impl {
 		g_read_protects.clear();
 	}
 
-	// ARCH_SPEC_PROTECT_ASYNC: the page manager whose pages this thread marks pending (g_track_pending).
+	// KYTY_SPEC_PROTECT_ASYNC: the page manager whose pages this thread marks pending (g_track_pending).
 	static inline thread_local Impl* pending_owner = nullptr;
 
 	// The pages of [begin, end) (in one region) marked or unmarked as held pending (Region::na_pending), under its lock.
@@ -395,7 +395,7 @@ struct PageManager::Impl {
 		ProtectHost(range.begin, range.end - range.begin, NO_ACCESS_PROTECTION);
 	}
 
-	// S299 (ARCH_SELF_SERVE) guard 2: the page manager whose pages this thread's pending no-access ranges are (set as one
+	// S299 (KYTY_SELF_SERVE) guard 2: the page manager whose pages this thread's pending no-access ranges are (set as one
 	// joins, Protect).
 	static inline thread_local Impl* checked_owner = nullptr;
 
@@ -428,7 +428,7 @@ struct PageManager::Impl {
 		}
 	}
 
-	// ARCH_SPEC_PROTECT_ASYNC: a pending range handed to the upload worker at a submission (HandOff). Applied once, by
+	// KYTY_SPEC_PROTECT_ASYNC: a pending range handed to the upload worker at a submission (HandOff). Applied once, by
 	// whichever thread takes it first: the worker's job, or the GPU thread at its next flush that is not a submission's
 	// (TakeOverHanded). The job ends only once it is applied (by either), so the submission's upload sequence, which its
 	// work waits for, comes after the no access.
@@ -439,7 +439,7 @@ struct PageManager::Impl {
 		Impl*                 owner = nullptr;
 		HandedRange*          prev = nullptr, *next = nullptr; // (HandedLive's list, under its mutex)
 	};
-	static inline thread_local std::vector<HandedRange*> handed_ranges; // the GPU thread's, not yet seen applied
+	static thread_local std::vector<HandedRange*> handed_ranges; // the GPU thread's, not yet seen applied
 	// Set at a hand-off, cleared when the GPU thread's list is empty again: a flush in any mode reads this one global (not
 	// the thread-local list) and looks further only while something is handed. (Not ProtectAsyncOn: a live flip to mode
 	// 0 can leave ranges handed while the switch reads off, and they must still be taken over.)
@@ -461,7 +461,7 @@ struct PageManager::Impl {
 		if (++spins < 512) {
 			_mm_pause();
 		} else {
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 			SwitchToThread();
 #else
 			sched_yield();
@@ -664,7 +664,7 @@ struct PageManager::Impl {
 		if (g_defer_read_protect) {
 			// (Every caller of Protect holds the lock of the one region [vaddr, vaddr + size) lies in.)
 			if (protection == NO_ACCESS_PROTECTION) {
-				// ARCH_SPEC_PROTECT_ASYNC: the pages marked pending, from a moment none is pending once wanted
+				// KYTY_SPEC_PROTECT_ASYNC: the pages marked pending, from a moment none is pending once wanted
 				// (TrackWanted), until a moment none is pending, handed or read by a queued arm job once no longer wanted
 				// (UntrackIfUnwanted).
 				if (g_read_protects.empty()) {
@@ -725,7 +725,7 @@ struct PageManager::Impl {
 		uint64_t  range_bytes           = 0;
 		uint64_t  potential_range_bytes = 0;
 		[[maybe_unused]] bool hints_to_clear = false; // (read watchers and offload holds)
-		// ARCH_SPEC_PROTECT_ASYNC: the pages whose watcher edge here takes them to no access, kept only on the thread that
+		// KYTY_SPEC_PROTECT_ASYNC: the pages whose watcher edge here takes them to no access, kept only on the thread that
 		// defers its read protections while the marks are kept or the switch is on (the mode first: mode 0 tests one
 		// global). (The switch turned on live during this call: the run's pages stay unmarked, as a re-applied no access's:
 		// early at worst, never late.)
@@ -737,7 +737,7 @@ struct PageManager::Impl {
 				if (track && !is_read && !offload && g_deferred_write_protect != nullptr) {
 					g_deferred_write_protect->push_back({base_addr + range_begin * PAGE_SIZE, range_bytes});
 				} else if (!reapply && perms == NO_ACCESS_PROTECTION) {
-					// ARCH_SPEC_PROTECT_ASYNC: deferred unmarked, then only the pages of an edge to no access in it marked
+					// KYTY_SPEC_PROTECT_ASYNC: deferred unmarked, then only the pages of an edge to no access in it marked
 					// (the run's other pages, between edges, already had it: due, a mark would have a handed job skip them
 					// and a written buffer's arm job lower them to read only); one call a run still.
 					Protect(base_addr + range_begin * PAGE_SIZE, range_bytes, perms, /*reapply=*/true);
@@ -927,7 +927,7 @@ struct PageManager::Impl {
 		}
 	}
 
-	// ARCH_SPEC_PROTECT_ASYNC: ReapplyProtection for a written buffer's upload, by the pages' marks (Region::na_pending),
+	// KYTY_SPEC_PROTECT_ASYNC: ReapplyProtection for a written buffer's upload, by the pages' marks (Region::na_pending),
 	// read under the region's lock with the state: a page whose no access the GPU thread still holds pending gets what it
 	// has until that flush, its write watchers' (read-only; the offload's hold: no access), not the no access early; any
 	// other page its state's protection, as ReapplyProtection (no access when its range was applied or handed over since:
@@ -981,6 +981,8 @@ struct PageManager::Impl {
 	std::vector<std::unique_ptr<Region>>    region_storage;
 	verrous::mutex                              region_mutex;
 };
+
+thread_local std::vector<PageManager::Impl::HandedRange*> PageManager::Impl::handed_ranges;
 
 static_assert(std::atomic<void*>::is_always_lock_free);
 
@@ -1112,7 +1114,7 @@ template void PageManager::UpdateReadWatchers<false, true>(uint64_t, uint64_t);
 
 void PageManager::DeferReadProtection(bool on) noexcept {
 	if (!on) {
-		// (ARCH_SPEC_PROTECT_ASYNC: those handed at a submission first; none without it.)
+		// (KYTY_SPEC_PROTECT_ASYNC: those handed at a submission first; none without it.)
 		if (Impl::handed_any.load(std::memory_order_relaxed)) Impl::TakeOverHanded();
 		Impl::FlushReadProtect();
 		++g_observation_epoch;
@@ -1121,7 +1123,7 @@ void PageManager::DeferReadProtection(bool on) noexcept {
 }
 
 void PageManager::FlushDeferredProtection() noexcept {
-	// (ARCH_SPEC_PROTECT_ASYNC: those handed at a submission first; none without it: one global's load.)
+	// (KYTY_SPEC_PROTECT_ASYNC: those handed at a submission first; none without it: one global's load.)
 	if (Impl::handed_any.load(std::memory_order_relaxed)) Impl::TakeOverHanded();
 	Impl::FlushReadProtect();
 	++g_observation_epoch;
@@ -1136,7 +1138,7 @@ bool PageManager::FlushDeferredProtectionAtSubmit(HandPush push) noexcept {
 
 // (No new observation epoch: the guest learns nothing new from protections applied early.)
 void PageManager::FlushDeferredProtection(uint64_t vaddr, uint64_t size) noexcept {
-	if (Impl::handed_any.load(std::memory_order_relaxed)) // (ARCH_SPEC_PROTECT_ASYNC: none without it)
+	if (Impl::handed_any.load(std::memory_order_relaxed)) // (KYTY_SPEC_PROTECT_ASYNC: none without it)
 		Impl::TakeOverHandedOverlapping(vaddr, vaddr + size);
 	Impl::FlushReadProtectOverlapping(vaddr, vaddr + size, false);
 }

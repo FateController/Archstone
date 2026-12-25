@@ -1,9 +1,9 @@
 // The weave's switches, start-up gates, threads, parcels, safepoints and free log (weave.h).
 //
-// Threads. The reader (Arch.WeaveRead) and the workers (Arch.Weave1 on) are plain threads the GPU thread starts at
+// Threads. The reader (Kyty.WeaveRead) and the workers (Kyty.Weave1 on) are plain threads the GPU thread starts at
 // queue 0's first draw packet (Start) and joins before the scout stops (StopAll). What they run is the command
 // processor's and the executor's (Bodies); this file only hands work between them. None is pinned: on Windows they
-// take the process's default CPU set, which leaves out the GPU thread's core while ARCH_RENDER_CORE keeps it; on
+// take the process's default CPU set, which leaves out the GPU thread's core while KYTY_RENDER_CORE keeps it; on
 // Linux each leaves the GPU thread's CPUs it was born on (AvoidCpuList).
 //
 // Handing off. Submissions reach the reader through a ring of FeedEntries (PushFeed, under GuestGpu's queue mutex);
@@ -32,7 +32,7 @@
 #include "speculation-ram-gate.h"
 #include "spin-gate.h"
 #include "weave-parcel.h"
-#if defined(ARCH_LOCAL_VULKAN_RECORDING)
+#if defined(KYTY_LOCAL_VULKAN_RECORDING)
 #include "vulkan-recording.h"
 #endif
 
@@ -61,18 +61,18 @@
 extern "C" {
 // 0 until InitializePerformanceSwitches gives it its default (Weave::DefaultMode) or the variable's value: nothing
 // before the switches are read, and no program that never reads them (a test), counts the weave on.
-volatile std::atomic_uint32_t arch_local_weave_mode {0};
-volatile std::atomic_uint32_t arch_local_weave_workers {0};
-volatile std::atomic_uint32_t arch_local_weave_calls {128};
+volatile std::atomic_uint32_t kyty_local_weave_mode {0};
+volatile std::atomic_uint32_t kyty_local_weave_workers {0};
+volatile std::atomic_uint32_t kyty_local_weave_calls {128};
 
 // (Read only: the weave stands down while mode 4 runs, and needs the scout.)
-extern volatile std::atomic_uint32_t arch_local_speculate_mode;    // ARCH_SPECULATE
-extern volatile std::atomic_uint32_t arch_local_speculate_threads; // ARCH_SPECULATE_THREADS
-extern volatile std::atomic_uint32_t arch_local_scout_mode;     // ARCH_SCOUT (graphics/guest_gpu/scout.cpp)
-#if defined(ARCH_LOCAL_VULKAN_RECORDING)
-extern volatile std::atomic_uint32_t arch_local_vulkan_recording_mode; // ARCH_VULKAN_RECORDING
-extern volatile std::atomic_uint32_t arch_local_table_xpr_mode;        // ARCH_TABLE_XPR
-extern volatile std::atomic_uint32_t arch_local_native_xpr_mode;       // ARCH_NATIVE_XPR
+extern volatile std::atomic_uint32_t kyty_local_speculate_mode;    // KYTY_SPECULATE
+extern volatile std::atomic_uint32_t kyty_local_speculate_threads; // KYTY_SPECULATE_THREADS
+extern volatile std::atomic_uint32_t kyty_local_scout_mode;     // KYTY_SCOUT (graphics/guest_gpu/scout.cpp)
+#if defined(KYTY_LOCAL_VULKAN_RECORDING)
+extern volatile std::atomic_uint32_t kyty_local_vulkan_recording_mode; // KYTY_VULKAN_RECORDING
+extern volatile std::atomic_uint32_t kyty_local_table_xpr_mode;        // KYTY_TABLE_XPR
+extern volatile std::atomic_uint32_t kyty_local_native_xpr_mode;       // KYTY_NATIVE_XPR
 #endif
 }
 
@@ -107,7 +107,7 @@ void SpinPause() {
 // A wait on the GPU thread (a hold's, a pause's) and its report. It spins while it is short, about 50 us by the clock
 // (a hold waits one draw at most, usually far less), then sleeps a step at a time, each step the caller's (until
 // woken, or a tick passes): the GPU thread runs above the normal priority, and with the core placement off
-// (ARCH_RENDER_CORE=off, or ARCH_RENDER_CPUS set) the thread it waits for may be on its CPU, which a spin would keep it
+// (KYTY_RENDER_CORE=off, or KYTY_RENDER_CPUS set) the thread it waits for may be on its CPU, which a spin would keep it
 // off. The report: a line once the wait has lasted a second, and again at each doubling, so a wait that never ends (a
 // freeze) says so where it is. The clock is read once every 256 pauses and after each sleep, never in a shorter wait.
 class Stall {
@@ -351,12 +351,12 @@ void ForgetSlotHolds(Runtime& r) {
 }
 
 // A thread the GPU thread made is on its CPUs (Linux: a new thread takes its creator's, one CPU while
-// ARCH_RENDER_CORE keeps a core, else ARCH_RENDER_CPUS): moved to the process's other CPUs, as mode 4's workers and
+// KYTY_RENDER_CORE keeps a core, else KYTY_RENDER_CPUS): moved to the process's other CPUs, as mode 4's workers and
 // the helpers are (AvoidCpuList). Windows gives a new thread the process's CPUs, and its default CPU set leaves the
 // kept core out: nothing to do.
 void LeaveRenderCpus() {
 #if defined(__linux__)
-	LocalPlatform::AvoidCpuList(std::getenv("ARCH_RENDER_CPUS"));
+	LocalPlatform::AvoidCpuList(std::getenv("KYTY_RENDER_CPUS"));
 #endif
 }
 
@@ -380,16 +380,16 @@ void LeaveRenderCpus() {
 }
 
 void ReaderMain(Runtime& r) {
-	LocalPlatform::SetThreadName("Arch.WeaveRead");
+	LocalPlatform::SetThreadName("Kyty.WeaveRead");
 	t_thread = Thread::Reader;
 	LeaveRenderCpus();
 	r.bodies.read();
 }
 
-// Worker `worker` (Arch.Weave<worker + 1>): the parcels in serial order, one ticket at a time.
+// Worker `worker` (Kyty.Weave<worker + 1>): the parcels in serial order, one ticket at a time.
 void WorkerMain(Runtime& r, uint32_t worker) {
 	char name[16];
-	std::snprintf(name, sizeof(name), "Arch.Weave%u", worker + 1);
+	std::snprintf(name, sizeof(name), "Kyty.Weave%u", worker + 1);
 	LocalPlatform::SetThreadName(name);
 	t_thread = Thread::Worker;
 	LeaveRenderCpus();
@@ -421,12 +421,12 @@ void WorkerMain(Runtime& r, uint32_t worker) {
 // The GPU thread's core as the start line names it, from the switches KeepRenderCoreAlone read (the CPU it kept is
 // in the Performance switches line).
 [[nodiscard]] std::string CoreText() {
-	if (const char* core = std::getenv("ARCH_RENDER_CORE"); core != nullptr && *core != '\0')
-		return std::string("ARCH_RENDER_CORE=") + core;
-	if (const char* cpus = std::getenv("ARCH_RENDER_CPUS"); cpus != nullptr && *cpus != '\0')
-		return std::string("placed by ARCH_RENDER_CPUS=") + cpus;
+	if (const char* core = std::getenv("KYTY_RENDER_CORE"); core != nullptr && *core != '\0')
+		return std::string("KYTY_RENDER_CORE=") + core;
+	if (const char* cpus = std::getenv("KYTY_RENDER_CPUS"); cpus != nullptr && *cpus != '\0')
+		return std::string("placed by KYTY_RENDER_CPUS=") + cpus;
 	if (const char* fallback = RenderCoreFallback(); fallback != nullptr)
-		return std::string("ARCH_RENDER_CORE=") + fallback;
+		return std::string("KYTY_RENDER_CORE=") + fallback;
 	return "not kept";
 }
 
@@ -447,13 +447,13 @@ void Shut(Runtime& r) {
 	ForgetSlotHolds(r);
 	g_active.store(false, std::memory_order_seq_cst);
 	SpinGate::Quiet(SpinGate::QuietWeave, false);
-#if defined(ARCH_LOCAL_VULKAN_RECORDING)
+#if defined(KYTY_LOCAL_VULKAN_RECORDING)
 	LocalVulkanRecording::SetSecondaryWeave(false); // (the passes' secondary contents with Active())
 #endif
 }
 
 void StandDown(const char* line) {
-	arch_local_weave_mode.store(0, std::memory_order_relaxed);
+	kyty_local_weave_mode.store(0, std::memory_order_relaxed);
 	g_workers = 0;
 	std::printf("%s This run stays in mode 0.\n", line);
 	std::fflush(stdout);
@@ -486,71 +486,71 @@ bool Predicted() {
 		return text != nullptr && *text != '\0' ? std::strtoull(text, nullptr, 10) : fallback;
 	};
 	const auto now = [](const volatile std::atomic_uint32_t& value) { return value.load(std::memory_order_relaxed); };
-	if (value("ARCH_WEAVE", DefaultMode) == 0) return false;
-#if !defined(ARCH_LOCAL_VULKAN_RECORDING)
+	if (value("KYTY_WEAVE", DefaultMode) == 0) return false;
+#if !defined(KYTY_LOCAL_VULKAN_RECORDING)
 	return false;
 #else
 	// (Mode 4 asked: the weave stands down, unless mode 4 stands down itself, for memory or for the CPUs its threads need,
 	// as InitializePerformanceSwitches decides.)
-	if (value("ARCH_SPECULATE", now(arch_local_speculate_mode)) != 0) {
-		const char* named   = std::getenv("ARCH_SPECULATE_CPUS");
+	if (value("KYTY_SPECULATE", now(kyty_local_speculate_mode)) != 0) {
+		const char* named   = std::getenv("KYTY_SPECULATE_CPUS");
 		const auto  cpus    = LocalPlatform::PerformanceLogicalCpus();
-		const auto  threads = value("ARCH_SPECULATE_THREADS", now(arch_local_speculate_threads));
+		const auto  threads = value("KYTY_SPECULATE_THREADS", now(kyty_local_speculate_threads));
 		const bool  few     = (named == nullptr || *named == '\0') && cpus != 0 && cpus < 3u + threads + 2u;
 		if (!SpeculationRamGate::StandsDown() && !few) return false;
 	}
-	if (value("ARCH_WEAVE_WORKERS", now(arch_local_weave_workers)) == 0 && AutoWorkers(PerformanceCpus()) < 2) return false;
-	return value("ARCH_SCOUT", now(arch_local_scout_mode)) != 0 &&
-	       value("ARCH_VULKAN_RECORDING", now(arch_local_vulkan_recording_mode)) != 0 &&
-	       value("ARCH_TABLE_XPR", now(arch_local_table_xpr_mode)) != 0 &&
-	       value("ARCH_NATIVE_XPR", now(arch_local_native_xpr_mode)) != 0;
+	if (value("KYTY_WEAVE_WORKERS", now(kyty_local_weave_workers)) == 0 && AutoWorkers(PerformanceCpus()) < 2) return false;
+	return value("KYTY_SCOUT", now(kyty_local_scout_mode)) != 0 &&
+	       value("KYTY_VULKAN_RECORDING", now(kyty_local_vulkan_recording_mode)) != 0 &&
+	       value("KYTY_TABLE_XPR", now(kyty_local_table_xpr_mode)) != 0 &&
+	       value("KYTY_NATIVE_XPR", now(kyty_local_native_xpr_mode)) != 0;
 #endif
 }
 
 void ApplyStartGates() {
-	if (arch_local_weave_mode.load(std::memory_order_relaxed) == 0) return;
-#if !defined(ARCH_LOCAL_VULKAN_RECORDING)
+	if (kyty_local_weave_mode.load(std::memory_order_relaxed) == 0) return;
+#if !defined(KYTY_LOCAL_VULKAN_RECORDING)
 	// (Non-x86-64 builds, and the test targets that compile the emulator's sources without it.)
 	StandDown("Weave: needs the Vulkan recording (this build has none).");
 #else
 	// One parallel path at a time: mode 4 wins, as the weave may not write its switch.
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) != 0) {
-		StandDown("Weave: stands down: ARCH_SPECULATE=4 is on (one parallel path at a time).");
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0) {
+		StandDown("Weave: stands down: KYTY_SPECULATE=4 is on (one parallel path at a time).");
 		return;
 	}
-	// The worker count reads the CPUs, and UploadCpuFallback, with ARCH_WEAVE_WORKERS set too.
+	// The worker count reads the CPUs, and UploadCpuFallback, with KYTY_WEAVE_WORKERS set too.
 	g_cpus = PerformanceCpus();
-	// The workers: ARCH_WEAVE_WORKERS, or AutoWorkers; a count set lifts the check.
-	uint32_t workers = arch_local_weave_workers.load(std::memory_order_relaxed);
+	// The workers: KYTY_WEAVE_WORKERS, or AutoWorkers; a count set lifts the check.
+	uint32_t workers = kyty_local_weave_workers.load(std::memory_order_relaxed);
 	if (workers == 0) {
 		workers = AutoWorkers(g_cpus);
 		if (workers < 2) {
-			arch_local_weave_mode.store(0, std::memory_order_relaxed);
+			kyty_local_weave_mode.store(0, std::memory_order_relaxed);
 			std::printf(
 			    "Weave: stands down: %u logical CPUs on the performance cores, under the 10 it needs "
-			    "(ARCH_WEAVE_WORKERS lifts the check). This run stays in mode 0.\n",
+			    "(KYTY_WEAVE_WORKERS lifts the check). This run stays in mode 0.\n",
 			    g_cpus);
 			std::fflush(stdout);
 			return;
 		}
 	}
 	// The workers' draws are the scout's write ring's to check, and the table path's to make.
-	if (arch_local_scout_mode.load(std::memory_order_relaxed) == 0) {
-		StandDown("Weave: needs the scout (ARCH_SCOUT=0).");
+	if (kyty_local_scout_mode.load(std::memory_order_relaxed) == 0) {
+		StandDown("Weave: needs the scout (KYTY_SCOUT=0).");
 		return;
 	}
-	if (arch_local_vulkan_recording_mode.load(std::memory_order_relaxed) == 0 ||
-	    arch_local_table_xpr_mode.load(std::memory_order_relaxed) == 0 ||
-	    arch_local_native_xpr_mode.load(std::memory_order_relaxed) == 0) {
-		StandDown("Weave: needs ARCH_VULKAN_RECORDING, ARCH_TABLE_XPR and ARCH_NATIVE_XPR.");
+	if (kyty_local_vulkan_recording_mode.load(std::memory_order_relaxed) == 0 ||
+	    kyty_local_table_xpr_mode.load(std::memory_order_relaxed) == 0 ||
+	    kyty_local_native_xpr_mode.load(std::memory_order_relaxed) == 0) {
+		StandDown("Weave: needs KYTY_VULKAN_RECORDING, KYTY_TABLE_XPR and KYTY_NATIVE_XPR.");
 		return;
 	}
 	g_workers = std::min(workers, MaxWorkers);
 #endif
 }
 
-// While the weave runs, an unset ARCH_RENDER_CORE means auto: the GPU thread on a core of its own and every other
-// thread of the process kept off it (KeepRenderCoreAlone; ARCH_RENDER_CPUS set, the thread is placed and nothing is
+// While the weave runs, an unset KYTY_RENDER_CORE means auto: the GPU thread on a core of its own and every other
+// thread of the process kept off it (KeepRenderCoreAlone; KYTY_RENDER_CPUS set, the thread is placed and nothing is
 // chosen). Without the weave nothing changes.
 const char* RenderCoreFallback() noexcept {
 	return Enabled() ? "auto" : nullptr;
@@ -561,7 +561,7 @@ uint32_t Workers() noexcept {
 }
 
 // While the weave runs on UploadCpuMinCpus or more logical CPUs of the performance class (weave.h), an unset
-// ARCH_LINUX_UPLOAD_CPU keeps the upload worker alone on a CPU (async-upload.h). Without the weave the worker seldom
+// KYTY_LINUX_UPLOAD_CPU keeps the upload worker alone on a CPU (async-upload.h). Without the weave the worker seldom
 // waits for a CPU.
 bool UploadCpuFallback() noexcept {
 	return Enabled() && g_cpus >= UploadCpuMinCpus;
@@ -571,10 +571,10 @@ bool Start(const Bodies& bodies) {
 	if (g_answer >= 0) return g_answer != 0;
 	if (!Enabled()) return false;
 	// (Not decided while mode 4 runs: a run started in mode 0 may come back to it.)
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) != 0) return false;
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0) return false;
 	const auto decide = [](bool started) {
 		g_answer = started ? 1 : 0;
-		if (!started) arch_local_weave_mode.store(0, std::memory_order_relaxed);
+		if (!started) kyty_local_weave_mode.store(0, std::memory_order_relaxed);
 		return started;
 	};
 	if (!Libs::Graphics::Scout::Running()) {
@@ -584,11 +584,11 @@ bool Start(const Bodies& bodies) {
 	}
 	if (bodies.read == nullptr || bodies.make == nullptr || bodies.release == nullptr || g_workers == 0)
 		return decide(false);
-	// (ARCH_WEAVE_KEEP_DIRTY: made here, before the threads that read it, so a `set` reaches it from the start.)
+	// (KYTY_WEAVE_KEEP_DIRTY: made here, before the threads that read it, so a `set` reaches it from the start.)
 	g_keep_dirty = &LiveSwitch::FindBase("weave_keep_dirty");
-	g_turn_cuts  = &LiveSwitch::FindBase("weave_turn_cuts"); // (ARCH_WEAVE_TURN_CUTS: the same)
-	g_turn_lists = &LiveSwitch::FindBase("weave_turn_lists"); // (ARCH_WEAVE_TURN_LISTS: the same)
-	g_contract   = &LiveSwitch::FindBase("weave_contract");   // (ARCH_WEAVE_CONTRACT: the same)
+	g_turn_cuts  = &LiveSwitch::FindBase("weave_turn_cuts"); // (KYTY_WEAVE_TURN_CUTS: the same)
+	g_turn_lists = &LiveSwitch::FindBase("weave_turn_lists"); // (KYTY_WEAVE_TURN_LISTS: the same)
+	g_contract   = &LiveSwitch::FindBase("weave_contract");   // (KYTY_WEAVE_CONTRACT: the same)
 	auto* r    = new Runtime;
 	r->bodies  = bodies;
 	r->workers = g_workers;
@@ -602,7 +602,7 @@ bool Start(const Bodies& bodies) {
 	g_active.store(true, std::memory_order_seq_cst);
 	// (While Active(), nothing spins beside the shader prefetch: spin-gate.h's Quiet. Pause and Shut clear it.)
 	SpinGate::Quiet(SpinGate::QuietWeave, true);
-#if defined(ARCH_LOCAL_VULKAN_RECORDING)
+#if defined(KYTY_LOCAL_VULKAN_RECORDING)
 	LocalVulkanRecording::SetSecondaryWeave(true); // (the passes' secondary contents with Active())
 #endif
 	try {
@@ -615,14 +615,14 @@ bool Start(const Bodies& bodies) {
 		std::fflush(stdout);
 		return decide(false);
 	}
-	std::printf("Weave: on (ARCH_WEAVE=1): %u workers, %u calls a parcel, the GPU thread's core %s\n", r->workers,
-	            arch_local_weave_calls.load(std::memory_order_relaxed), CoreText().c_str());
+	std::printf("Weave: on (KYTY_WEAVE=1): %u workers, %u calls a parcel, the GPU thread's core %s\n", r->workers,
+	            kyty_local_weave_calls.load(std::memory_order_relaxed), CoreText().c_str());
 	std::fflush(stdout);
 	return decide(true);
 }
 
 void StartFailed() noexcept {
-	arch_local_weave_mode.store(0, std::memory_order_relaxed);
+	kyty_local_weave_mode.store(0, std::memory_order_relaxed);
 	g_workers = 0;
 	LocalPlatform::ReleaseRenderCore();
 	LiveSwitch::FollowWeave(); // (the base's switches 0 again for the run in mode 0)
@@ -640,7 +640,7 @@ void Pause() {
 	if (r == nullptr || r->stopped || Paused(*r)) return;
 	if (!g_told_paused) {
 		g_told_paused = true;
-		std::printf("Weave: paused while ARCH_SPECULATE=4.\n");
+		std::printf("Weave: paused while KYTY_SPECULATE=4.\n");
 		std::fflush(stdout);
 	}
 	// From here the reader cuts nothing (BeginParcel, PublishParcel) and is given no feed (PeekFeed), so it reaches
@@ -671,7 +671,7 @@ void Pause() {
 	ForgetSlotHolds(*r);
 	g_active.store(false, std::memory_order_seq_cst);
 	SpinGate::Quiet(SpinGate::QuietWeave, false);
-#if defined(ARCH_LOCAL_VULKAN_RECORDING)
+#if defined(KYTY_LOCAL_VULKAN_RECORDING)
 	LocalVulkanRecording::SetSecondaryWeave(false); // (the passes' secondary contents with Active())
 #endif
 }
@@ -683,7 +683,7 @@ void Resume() {
 	g_freed_seq.store(g_freed_seq.load(std::memory_order_relaxed) + FreedEntries + 1, std::memory_order_release);
 	g_active.store(true, std::memory_order_seq_cst);
 	SpinGate::Quiet(SpinGate::QuietWeave, true);
-#if defined(ARCH_LOCAL_VULKAN_RECORDING)
+#if defined(KYTY_LOCAL_VULKAN_RECORDING)
 	LocalVulkanRecording::SetSecondaryWeave(true); // (the passes' secondary contents with Active())
 #endif
 	r->epoch.fetch_add(1, std::memory_order_seq_cst);

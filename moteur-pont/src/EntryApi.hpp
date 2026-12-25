@@ -1,5 +1,5 @@
-#ifndef CORE_LIBS_PRX_LIBSCEAGCDRIVER_ARCHSHIM_SRC_ENTRYAPI_HPP
-#define CORE_LIBS_PRX_LIBSCEAGCDRIVER_ARCHSHIM_SRC_ENTRYAPI_HPP
+#ifndef CORE_LIBS_PRX_LIBSCEAGCDRIVER_KYTYSHIM_SRC_ENTRYAPI_HPP
+#define CORE_LIBS_PRX_LIBSCEAGCDRIVER_KYTYSHIM_SRC_ENTRYAPI_HPP
 
 #include "prx/libSceAgcDriver/Execution/include/VideoOutput.hpp"
 #include <cstddef>
@@ -11,7 +11,7 @@ class RenderContext;
 class GuestGpu;
 }
 
-namespace ArchShim::Entry {
+namespace KytyShim::Entry {
 
 Libs::Graphics::RenderContext& Renderer();
 Libs::Graphics::GuestGpu& Gpu();

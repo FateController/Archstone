@@ -1,5 +1,5 @@
-#ifndef ARCH_COMMON_COMMON_H_
-#define ARCH_COMMON_COMMON_H_
+#ifndef KYTY_COMMON_COMMON_H_
+#define KYTY_COMMON_COMMON_H_
 
 #include "common/config.h" // IWYU pragma: export
 
@@ -20,24 +20,24 @@
 #include <cstdio>
 // IWYU pragma: end_exports
 
-#define ARCH_CLASS_NO_COPY(name)                                                                   \
+#define KYTY_CLASS_NO_COPY(name)                                                                   \
 public:                                                                                            \
 	name(const name&)                = delete; /* NOLINT(bugprone-macro-parentheses) */            \
 	name& operator=(const name&)     = delete; /* NOLINT(bugprone-macro-parentheses) */            \
 	name(name&&) noexcept            = delete; /* NOLINT(bugprone-macro-parentheses) */            \
 	name& operator=(name&&) noexcept = delete; /* NOLINT(bugprone-macro-parentheses) */
 
-#define ARCH_CLASS_DEFAULT_COPY(name)                                                              \
+#define KYTY_CLASS_DEFAULT_COPY(name)                                                              \
 public:                                                                                            \
 	name(const name&)                = default; /* NOLINT(bugprone-macro-parentheses) */           \
 	name& operator=(const name&)     = default; /* NOLINT(bugprone-macro-parentheses) */           \
 	name(name&&) noexcept            = default; /* NOLINT(bugprone-macro-parentheses) */           \
 	name& operator=(name&&) noexcept = default; /* NOLINT(bugprone-macro-parentheses) */
 
-#if ARCH_COMPILER == ARCH_COMPILER_GCC
-#define ARCH_FORMAT_PRINTF(a, b) __attribute__((format(gnu_printf, a, b)))
-#elif ARCH_COMPILER == ARCH_COMPILER_CLANG
-#define ARCH_FORMAT_PRINTF(a, b) __attribute__((format(printf, a, b)))
+#if KYTY_COMPILER == KYTY_COMPILER_GCC
+#define KYTY_FORMAT_PRINTF(a, b) __attribute__((format(gnu_printf, a, b)))
+#elif KYTY_COMPILER == KYTY_COMPILER_CLANG
+#define KYTY_FORMAT_PRINTF(a, b) __attribute__((format(printf, a, b)))
 #endif
 
-#endif /* ARCH_COMMON_COMMON_H_ */
+#endif /* KYTY_COMMON_COMMON_H_ */

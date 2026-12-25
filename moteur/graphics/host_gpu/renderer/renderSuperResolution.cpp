@@ -1,5 +1,5 @@
 // Sony's PS5 Pro super resolution as Demon's Souls dispatches it (graphics/guest_gpu/superResolution.h), done here:
-// DLSS (ARCH_UPSCALER=dlss, frame-gen.h) where Streamline offers it, FSR 3 (ARCH_UPSCALER=fsr, fsr-native.h: Linux,
+// DLSS (KYTY_UPSCALER=dlss, frame-gen.h) where Streamline offers it, FSR 3 (KYTY_UPSCALER=fsr, fsr-native.h: Linux,
 // any GPU), else a linear stretch of the input.
 #include "graphics/guest_gpu/gpu_defs.h"
 #include "graphics/guest_gpu/gpu_format.h"
@@ -24,7 +24,7 @@
 #include "gpu_tiler_shaders/sr_sharpen_spv.h"
 #include "speculation-state.h"
 #include "../../../contrat/ReglagesVif.hpp"
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 #include "vulkan-recording.h"
 #endif
 
@@ -132,12 +132,12 @@ const ExposurePass& Exposure(GraphicContext& graphics) {
 	return pass;
 }
 
-// ARCH_DLSS_SHARPNESS=<0-1> (the launcher's "DLSS sharpening"; 0, the default: none): DLSS's image sharpened by RCAS
-// (sr-sharpen.comp) on FSR 3's scale (ARCH_FSR_SHARPNESS, fsr-native.cpp, whose upscaler sharpens itself): 1 the most.
+// KYTY_DLSS_SHARPNESS=<0-1> (the launcher's "DLSS sharpening"; 0, the default: none): DLSS's image sharpened by RCAS
+// (sr-sharpen.comp) on FSR 3's scale (KYTY_FSR_SHARPNESS, fsr-native.cpp, whose upscaler sharpens itself): 1 the most.
 // The game's own TAA sharpens its image; DLSS in its place does not, and its pictures looked softer (issue #224).
 float DlssSharpness() {
 	static const float value = [] {
-		const char* text = std::getenv("ARCH_DLSS_SHARPNESS");
+		const char* text = std::getenv("KYTY_DLSS_SHARPNESS");
 		return text != nullptr && *text != '\0' ? std::clamp(std::strtof(text, nullptr), 0.0f, 1.0f) : 0.0f;
 	}();
 	return value;
@@ -189,7 +189,7 @@ const SharpenTarget* SharpenImage(GraphicContext& graphics, vk::Format format, v
 }
 
 // DLSS records into the command buffer itself (Streamline, NGX), so it runs where the renderer's own commands are
-// recorded, in their order: on the recording worker (ARCH_VULKAN_RECORDING) as a packet, else here.
+// recorded, in their order: on the recording worker (KYTY_VULKAN_RECORDING) as a packet, else here.
 struct UpscaleRecord {
 	vk::CommandBuffer       command;
 	FrameGen::UpscaleInputs inputs;
@@ -199,7 +199,7 @@ struct UpscaleRecord {
 	vk::Buffer              exposure_buffer = nullptr;    // the game's exposure: its float at exposure_index
 	vk::DeviceSize          exposure_base = 0, exposure_range = 0;
 	uint32_t                exposure_index = 0;
-	struct Timing*          timing         = nullptr;     // (ARCH_SR_TIMING)
+	struct Timing*          timing         = nullptr;     // (KYTY_SR_TIMING)
 	uint32_t                timing_entry   = 0;
 	GraphicContext*         graphics       = nullptr;     // FSR 3 (fsr-native.h) in place of DLSS
 	bool                    fsr            = false;
@@ -208,7 +208,134 @@ struct UpscaleRecord {
 	ExposurePass            sharpen_pass;                 // (no pipeline: none)
 	FrameGen::UpscaleImage  game_output;
 	float                   sharpness = 0.0f;             // the lobe's scale
+	// [probe-expo] (24/12) Sonde lecture seule ARCHSTONE_PROBE_EXPO=1 : lit SlotExposure + lum avant/apres SR sans rien muter.
+	vk::Buffer              probe_expo_buf   = nullptr;
+	vk::DeviceSize          probe_expo_off   = 0;
+	uint64_t                probe_expo_vaddr = 0;
+	float                   probe_expo_ram   = 0.0f;
+	uint8_t                 probe_expo_flags = 0;
 };
+
+// [probe-expo] (24/12) Sonde 100% lecture seule : 16 slots x 8192 o (4 o float SlotExposure + 16x16 color avant SR + 16x16 output apres SR).
+namespace ProbeExpo {
+static constexpr uint32_t SlotStride = 8192u;
+inline bool On() { static const bool on = [] { const char* v = std::getenv("ARCHSTONE_PROBE_EXPO"); return v != nullptr && v[0] == '1'; }(); return on; }
+struct State {
+	vk::Buffer       buf = nullptr;
+	vk::DeviceMemory mem = nullptr;
+	uint8_t*         ptr = nullptr;
+	struct Meta { uint32_t frame = 0; uint64_t addr = 0; float ram = 0.0f; uint8_t flags = 0; bool has_buf = false; vk::Format cfmt = vk::Format::eUndefined, ofmt = vk::Format::eUndefined; };
+	std::array<Meta, 16> meta {};
+	uint32_t         n = 0;
+	bool             ready = false;
+};
+inline State& S() { static State s; return s; }
+inline bool Init(GraphicContext& g) {
+	auto& s = S();
+	if (s.ready) return s.ptr != nullptr;
+	s.ready = true;
+	vk::BufferCreateInfo b {}; b.size = 16u * SlotStride; b.usage = vk::BufferUsageFlagBits::eTransferDst;
+	if (g.device.createBuffer(&b, nullptr, &s.buf) != vk::Result::eSuccess) return false;
+	const auto req = g.device.getBufferMemoryRequirements(s.buf); const auto mp = g.physical_device.getMemoryProperties();
+	vk::MemoryAllocateInfo a {}; a.allocationSize = req.size;
+	bool found = false;
+	for (uint32_t i = 0; i < mp.memoryTypeCount; ++i)
+		if (((req.memoryTypeBits >> i) & 1u) != 0 && (mp.memoryTypes[i].propertyFlags & (vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent)) == (vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent)) { a.memoryTypeIndex = i; found = true; break; }
+	if (!found || g.device.allocateMemory(&a, nullptr, &s.mem) != vk::Result::eSuccess) return false;
+	if (g.device.bindBufferMemory(s.buf, s.mem, 0) != vk::Result::eSuccess) return false;
+	if (g.device.mapMemory(s.mem, 0, VK_WHOLE_SIZE, {}, reinterpret_cast<void**>(&s.ptr)) != vk::Result::eSuccess) { s.ptr = nullptr; return false; }
+	std::memset(s.ptr, 0, 16u * SlotStride);
+	return true;
+}
+inline float HalfToFloat(uint16_t h) {
+	const uint32_t sign = (h >> 15u) & 1u; const int exp = (h >> 10u) & 31; const uint32_t mant = h & 1023u;
+	if (exp == 0) return mant == 0 ? 0.0f : (sign ? -1.0f : 1.0f) * std::ldexp(static_cast<float>(mant) / 1024.0f, -14);
+	if (exp == 31) return 0.0f;
+	return (sign ? -1.0f : 1.0f) * std::ldexp(1.0f + static_cast<float>(mant) / 1024.0f, exp - 15);
+}
+inline void PatchMean(const uint8_t* p, vk::Format fmt, float& r, float& g, float& b, float& y) {
+	double sr = 0, sg = 0, sb = 0;
+	if (fmt == vk::Format::eR16G16B16A16Sfloat) {
+		for (int i = 0; i < 256; ++i) {
+			uint16_t h[4]; std::memcpy(h, p + i * 8, 8);
+			sr += HalfToFloat(h[0]); sg += HalfToFloat(h[1]); sb += HalfToFloat(h[2]);
+		}
+	} else {
+		for (int i = 0; i < 256; ++i) { sr += p[i * 4] / 255.0; sg += p[i * 4 + 1] / 255.0; sb += p[i * 4 + 2] / 255.0; }
+	}
+	r = static_cast<float>(sr / 256.0); g = static_cast<float>(sg / 256.0); b = static_cast<float>(sb / 256.0);
+	y = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+}
+inline void Before(const UpscaleRecord& record, const vk::detail::DispatchLoaderDynamic& dispatch) {
+	if (!On() || record.inputs.output.extent.height < 720 || record.inputs.color.extent.width < 32 || record.inputs.color.extent.height < 32) return;
+	if (!Init(*record.graphics)) return;
+	auto& s = S();
+	if (s.n >= 24 && (s.n % 180) == 24) {
+		for (uint32_t k = 0; k < 9; ++k) {
+			const uint32_t fn = s.n - 16 + k;
+			const auto& m = s.meta[fn % 16];
+			const uint8_t* base = s.ptr + (fn % 16) * SlotStride;
+			float gpu_expo = 0.0f;
+			if (m.has_buf) std::memcpy(&gpu_expo, base, 4);
+			float cr, cg, cb, cy, or_, og, ob, oy;
+			PatchMean(base + 16, m.cfmt, cr, cg, cb, cy);
+			PatchMean(base + 2064, m.ofmt, or_, og, ob, oy);
+			std::fprintf(stderr, "[probe-expo] f=%u mod3=%u | expo=0x%llx gpu=%.5f ram=%.5f fl=0x%02x | colorY=%.5f (%.4f,%.4f,%.4f) | outY=%.5f (%.4f,%.4f,%.4f)\n",
+			             m.frame, m.frame % 3u, static_cast<unsigned long long>(m.addr), gpu_expo, m.ram, m.flags, cy, cr, cg, cb, oy, or_, og, ob);
+		}
+		std::fflush(stderr);
+	}
+	const uint32_t slot = s.n % 16;
+	const uint32_t off  = slot * SlotStride;
+	s.meta[slot] = {s.n, record.probe_expo_vaddr, record.probe_expo_ram, record.probe_expo_flags, record.probe_expo_buf != nullptr, record.inputs.color.format,
+	                (record.sharpen_pass.pipeline != nullptr ? record.game_output.format : record.inputs.output.format)};
+	vk::ImageMemoryBarrier2 ib {};
+	ib.srcStageMask = vk::PipelineStageFlagBits2::eAllCommands; ib.srcAccessMask = vk::AccessFlagBits2::eMemoryWrite;
+	ib.dstStageMask = vk::PipelineStageFlagBits2::eTransfer;    ib.dstAccessMask = vk::AccessFlagBits2::eTransferRead;
+	ib.oldLayout = vk::ImageLayout::eShaderReadOnlyOptimal;     ib.newLayout = vk::ImageLayout::eTransferSrcOptimal;
+	ib.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;           ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	ib.image = record.inputs.color.image;
+	ib.subresourceRange = {vk::ImageAspectFlagBits::eColor, record.inputs.color.base_level, 1, record.inputs.color.base_layer, 1};
+	vk::MemoryBarrier2 mb {}; mb.srcStageMask = vk::PipelineStageFlagBits2::eAllCommands; mb.srcAccessMask = vk::AccessFlagBits2::eMemoryWrite; mb.dstStageMask = vk::PipelineStageFlagBits2::eTransfer; mb.dstAccessMask = vk::AccessFlagBits2::eTransferRead;
+	vk::DependencyInfo dep {}; dep.memoryBarrierCount = 1; dep.pMemoryBarriers = &mb; dep.imageMemoryBarrierCount = 1; dep.pImageMemoryBarriers = &ib;
+	record.command.pipelineBarrier2(dep, dispatch);
+	if (record.probe_expo_buf != nullptr) {
+		const vk::BufferCopy bc {record.probe_expo_off, off, 4};
+		record.command.copyBuffer(record.probe_expo_buf, s.buf, 1, &bc, dispatch);
+	}
+	vk::BufferImageCopy rc {};
+	rc.bufferOffset = off + 16;
+	rc.imageSubresource = {vk::ImageAspectFlagBits::eColor, record.inputs.color.base_level, record.inputs.color.base_layer, 1};
+	rc.imageOffset = vk::Offset3D {static_cast<int32_t>(record.inputs.color.extent.width / 2 - 8), static_cast<int32_t>(record.inputs.color.extent.height / 2 - 8), 0};
+	rc.imageExtent = vk::Extent3D {16, 16, 1};
+	record.command.copyImageToBuffer(record.inputs.color.image, vk::ImageLayout::eTransferSrcOptimal, s.buf, 1, &rc, dispatch);
+	ib.srcStageMask = vk::PipelineStageFlagBits2::eTransfer; ib.srcAccessMask = vk::AccessFlagBits2::eNone;
+	ib.dstStageMask = vk::PipelineStageFlagBits2::eAllCommands; ib.dstAccessMask = vk::AccessFlagBits2::eShaderRead;
+	ib.oldLayout = vk::ImageLayout::eTransferSrcOptimal; ib.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+	dep.memoryBarrierCount = 0; dep.pMemoryBarriers = nullptr;
+	record.command.pipelineBarrier2(dep, dispatch);
+}
+inline void After(const UpscaleRecord& record, const vk::detail::DispatchLoaderDynamic& dispatch) {
+	if (!On() || record.inputs.output.extent.height < 720 || record.inputs.color.extent.width < 32 || record.inputs.color.extent.height < 32) return;
+	auto& s = S();
+	if (s.ptr == nullptr) return;
+	const auto& o = record.sharpen_pass.pipeline != nullptr ? record.game_output : record.inputs.output;
+	if (o.extent.width < 32 || o.extent.height < 32) { ++s.n; return; }
+	const uint32_t off = (s.n % 16) * SlotStride;
+	vk::MemoryBarrier2 mb {}; mb.srcStageMask = vk::PipelineStageFlagBits2::eAllCommands; mb.srcAccessMask = vk::AccessFlagBits2::eMemoryWrite; mb.dstStageMask = vk::PipelineStageFlagBits2::eTransfer; mb.dstAccessMask = vk::AccessFlagBits2::eTransferRead;
+	vk::DependencyInfo dep {}; dep.memoryBarrierCount = 1; dep.pMemoryBarriers = &mb;
+	record.command.pipelineBarrier2(dep, dispatch);
+	vk::BufferImageCopy ro {};
+	ro.bufferOffset = off + 2064;
+	ro.imageSubresource = {vk::ImageAspectFlagBits::eColor, o.base_level, o.base_layer, 1};
+	ro.imageOffset = vk::Offset3D {static_cast<int32_t>(o.extent.width / 2 - 8), static_cast<int32_t>(o.extent.height / 2 - 8), 0};
+	ro.imageExtent = vk::Extent3D {16, 16, 1};
+	record.command.copyImageToBuffer(o.image, vk::ImageLayout::eGeneral, s.buf, 1, &ro, dispatch);
+	mb.srcStageMask = vk::PipelineStageFlagBits2::eTransfer; mb.srcAccessMask = vk::AccessFlagBits2::eTransferRead; mb.dstStageMask = vk::PipelineStageFlagBits2::eAllCommands; mb.dstAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite;
+	record.command.pipelineBarrier2(dep, dispatch);
+	++s.n;
+}
+} // namespace ProbeExpo
 
 // [greffe2] ARCHSTONE_SR_TEST=1 (essai hors jeu) : le point du milieu de l'image finie, relu et ecrit dans la sortie.
 void TestPoint(const UpscaleRecord& record, const vk::detail::DispatchLoaderDynamic& dispatch) {
@@ -359,7 +486,7 @@ void Stretch(const UpscaleRecord& record, const vk::detail::DispatchLoaderDynami
 	        vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite);
 }
 
-// ARCH_SR_TIMING=1 (diagnostic): the GPU time of the upscale and of the exposure pass, from timestamps written around
+// KYTY_SR_TIMING=1 (diagnostic): the GPU time of the upscale and of the exposure pass, from timestamps written around
 // them (three per dispatch, a ring of 16), read back 8 dispatches later; their means printed every 300.
 struct Timing {
 	static constexpr uint32_t Entries = 16, Stamps = 3;
@@ -373,7 +500,7 @@ struct Timing {
 };
 Timing* SrTiming(GraphicContext& graphics) {
 	static const bool on = [] {
-		const char* value = std::getenv("ARCH_SR_TIMING");
+		const char* value = std::getenv("KYTY_SR_TIMING");
 		return value != nullptr && *value == '1';
 	}();
 	if (!on) return nullptr;
@@ -438,9 +565,23 @@ void RunUpscale(const UpscaleRecord& record, const vk::detail::DispatchLoaderDyn
 		dependency.pImageMemoryBarriers    = &b;
 		record.command.pipelineBarrier2(dependency, dispatch);
 	}
+	ProbeExpo::Before(record, dispatch);
+	// [fix-clignotement] Barriere memoire legere avant/apres SR (0 copie) : avec KYTY_SR_EXPOSURE=0, ApplyExposure ne
+	// pose plus de barriere, et l'auto-exposition/tone-mapping qui suit pouvait lire une sortie/expo non flushee (1/3).
+	{
+		vk::MemoryBarrier2 pre {};
+		pre.srcStageMask  = vk::PipelineStageFlagBits2::eAllCommands;
+		pre.srcAccessMask = vk::AccessFlagBits2::eMemoryWrite;
+		pre.dstStageMask  = vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eAllGraphics;
+		pre.dstAccessMask = vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite;
+		vk::DependencyInfo dep {};
+		dep.memoryBarrierCount = 1;
+		dep.pMemoryBarriers    = &pre;
+		record.command.pipelineBarrier2(dep, dispatch);
+	}
 	const bool upscaled = record.fsr ? FsrNative::Upscale(*record.graphics, record.command, record.inputs)
 	                                 : FrameGen::Upscale(record.command, record.inputs, dispatch);
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	LocalVulkanRecording::InvalidateReplayState(); // (what DLSS bound)
 #endif
 	if (!upscaled) Stretch(record, dispatch);
@@ -450,14 +591,26 @@ void RunUpscale(const UpscaleRecord& record, const vk::detail::DispatchLoaderDyn
 	} else {
 		ApplyExposure(record, dispatch);
 	}
+	{
+		vk::MemoryBarrier2 post {};
+		post.srcStageMask  = vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eTransfer;
+		post.srcAccessMask = vk::AccessFlagBits2::eShaderWrite | vk::AccessFlagBits2::eTransferWrite;
+		post.dstStageMask  = vk::PipelineStageFlagBits2::eAllCommands;
+		post.dstAccessMask = vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite | vk::AccessFlagBits2::eMemoryRead;
+		vk::DependencyInfo dep {};
+		dep.memoryBarrierCount = 1;
+		dep.pMemoryBarriers    = &post;
+		record.command.pipelineBarrier2(dep, dispatch);
+	}
 	stamp(2);
+	ProbeExpo::After(record, dispatch);
 	TestPoint(record, dispatch);
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	LocalVulkanRecording::InvalidateReplayState(); // (the pass's pipeline)
 #endif
 }
 
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 void ReplayUpscale(std::span<const LocalVulkanRecording::Segment> segments, const vk::detail::DispatchLoaderDynamic& dispatch) {
 	UpscaleRecord record;
 	std::memcpy(static_cast<void*>(&record), segments[0].data, sizeof(record));
@@ -511,7 +664,7 @@ void RenderExecutor::RunSuperResolution(CommandBuffer& buffer, const SuperResolu
 	// in DLSS's place); DLSS's tag of it (its hint towards the current colour) was refused by Streamline every frame,
 	// "[isFormatSupported] Cannot have undefined format" several times a frame on the console (issue #129), so DLSS never
 	// had it. (The effects' flicker of #232 went with the texture LOD bias for the materials only, fa85edb0.) Live switch
-	// sr_reactive (ARCH_SR_REACTIVE its start value): 0 (default) neither, 1 DLSS, 2 FSR 3 too.
+	// sr_reactive (KYTY_SR_REACTIVE its start value): 0 (default) neither, 1 DLSS, 2 FSR 3 too.
 	static auto& reactive_switch = LiveSwitch::Find("sr_reactive", 0);
 	const bool   reactive_wanted = reactive_switch.load(std::memory_order_relaxed) != 0;
 	TextureBinding reactive_binding;
@@ -567,10 +720,10 @@ void RenderExecutor::RunSuperResolution(CommandBuffer& buffer, const SuperResolu
 		const auto level = binding.desc.view_info.base_level;
 		return vk::Extent2D {std::max(image.info.extent.width >> level, 1u), std::max(image.info.extent.height >> level, 1u)};
 	};
-	// ARCH_SR_STRETCH=1 (diagnostic): the stretch where DLSS is ready too (the PS5 Pro path's picture without it).
-	// ARCH_SR_EXPOSURE=0 (diagnostic): the output without the game's exposure.
+	// KYTY_SR_STRETCH=1 (diagnostic): the stretch where DLSS is ready too (the PS5 Pro path's picture without it).
+	// KYTY_SR_EXPOSURE=0 (diagnostic): the output without the game's exposure.
 	static const bool stretch = [] {
-		const char* value = std::getenv("ARCH_SR_STRETCH");
+		const char* value = std::getenv("KYTY_SR_STRETCH");
 		return value != nullptr && *value == '1';
 	}();
 	// [greffe2] en direct (sr_exposure) : en voie PS5 Pro les shaders du jeu d'apres la reconstruction l'appliquent deja, 0 ; en voie PS5 de base, 1.
@@ -646,6 +799,24 @@ void RenderExecutor::RunSuperResolution(CommandBuffer& buffer, const SuperResolu
 	// The exposure: the float the 1x1 32-bit float texture of slot 5 holds (the game's constants), read as a buffer.
 	ShaderTextureResource exposure_texture {};
 	std::memcpy(exposure_texture.fields, packet.textures[SlotExposure], sizeof(exposure_texture.fields));
+	if (ProbeExpo::On() && inputs.output.extent.height >= 720 && (packet.textures_given & (1u << SlotExposure)) != 0 && !exposure_texture.IsNull()) {
+		const uint64_t addr = exposure_texture.Base40();
+		record.probe_expo_vaddr = addr;
+		auto& bc = m_context.GetBufferCache();
+		if (const auto [buf, id] = bc.FindLiveBuffer(addr, sizeof(float)); buf != nullptr) {
+			record.probe_expo_buf = buf->Handle();
+			record.probe_expo_off = buf->Offset(addr);
+		}
+		if (Libs::LibKernel::Memory::TryReadBackingToHost(addr, &record.probe_expo_ram, sizeof(float))) record.probe_expo_flags |= 1u;
+		if (bc.IsRegionGpuModified(addr, sizeof(float))) record.probe_expo_flags |= 2u;
+		if (bc.IsRegionCpuModified(addr, sizeof(float))) record.probe_expo_flags |= 4u;
+		if (const auto img_id = cache.FindImageFromRange(addr, sizeof(float)); img_id) {
+			const auto& img = cache.GetImage(img_id);
+			record.probe_expo_flags |= 8u;
+			if (img.IsGpuModified()) record.probe_expo_flags |= 16u;
+			if (img.IsBufferModified()) record.probe_expo_flags |= 32u;
+		}
+	}
 	if (exposure && (packet.textures_given & (1u << SlotExposure)) != 0 && !exposure_texture.IsNull() &&
 	    exposure_texture.Format() == Prospero::BufferFormat::k32Float) {
 		const auto [values, offset] = m_context.GetBufferCache().ObtainBuffer(exposure_texture.Base40(), sizeof(float), false);
@@ -682,7 +853,7 @@ void RenderExecutor::RunSuperResolution(CommandBuffer& buffer, const SuperResolu
 			inputs.output.base_layer   = 0;
 			inputs.output.image_format = inputs.output.format;
 			if (!reported.exchange(true, std::memory_order_relaxed)) {
-				std::printf("Super resolution: DLSS's image sharpened (ARCH_DLSS_SHARPNESS=%.2f, RCAS)\n", DlssSharpness());
+				std::printf("Super resolution: DLSS's image sharpened (KYTY_DLSS_SHARPNESS=%.2f, RCAS)\n", DlssSharpness());
 				std::fflush(stdout);
 			}
 		} else if (!reported.exchange(true, std::memory_order_relaxed)) {
@@ -705,8 +876,8 @@ void RenderExecutor::RunSuperResolution(CommandBuffer& buffer, const SuperResolu
 		describe("depth", depth, bindings[2]);
 		describe("output", output, bindings[3]);
 		if (has_reactive && inputs.reactive.image) describe("reactive mask", cache.GetImage(reactive_binding.image_id), reactive_binding);
-		else std::printf("Super resolution: no reactive mask (%s)\n", !reactive_wanted ? "off: ARCH_SR_REACTIVE=1 DLSS, 2 FSR 3 too"
-		                                                              : has_reactive  ? "FSR 3 without it: ARCH_SR_REACTIVE=2 gives it"
+		else std::printf("Super resolution: no reactive mask (%s)\n", !reactive_wanted ? "off: KYTY_SR_REACTIVE=1 DLSS, 2 FSR 3 too"
+		                                                              : has_reactive  ? "FSR 3 without it: KYTY_SR_REACTIVE=2 gives it"
 		                                                                              : "the game gave none");
 	}
 	if (static std::atomic<uint32_t> reports {0}; reports.fetch_add(1, std::memory_order_relaxed) < 2) {
@@ -729,7 +900,7 @@ void RenderExecutor::RunSuperResolution(CommandBuffer& buffer, const SuperResolu
 			cache.GetImage(reactive_binding.image_id)
 			    .Transit(vk::ImageLayout::eShaderReadOnlyOptimal, vk::AccessFlagBits2::eShaderRead, range(reactive_binding),
 			             vk_buffer);
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 		const LocalVulkanRecording::Segment segment {&record, sizeof(record)};
 		if (!LocalVulkanRecording::EnqueuePacket(ReplayUpscale, {&segment, 1}))
 			LocalVulkanRecording::ReplayInline(ReplayUpscale, {&segment, 1});

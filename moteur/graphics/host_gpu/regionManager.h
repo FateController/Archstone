@@ -13,7 +13,7 @@
 #include <mutex>
 #include <utility>
 
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -105,7 +105,7 @@ public:
 	}
 
 	static void YieldCpu() noexcept {
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 		SwitchToThread();
 #else
 		sched_yield();
@@ -114,7 +114,7 @@ public:
 
 private:
 	static uint32_t CurrentThread() noexcept {
-#if ARCH_PLATFORM == ARCH_PLATFORM_WINDOWS
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
 		// TEB ClientId.UniqueThread, what GetCurrentThreadId returns: one load instead of a
 		// call into kernel32 on every lock and unlock.
 		return static_cast<uint32_t>(__readgsqword(0x48));
@@ -137,7 +137,7 @@ private:
 static_assert(std::atomic_uint32_t::is_always_lock_free);
 
 // The texture cache's m_lock: TrackingSpinLock's exclusive take (the same lock / unlock code, recursion and owner checks,
-// ReadShared) and, in its shared mode (ARCH_SPEC_TEXCACHE_SHARED: turned on once, never off, by EnableShared under the
+// ReadShared) and, in its shared mode (KYTY_SPEC_TEXCACHE_SHARED: turned on once, never off, by EnableShared under the
 // flag; TextureCache::ApplySharedMode at a mode-4 boot or a live `mode 4`, before the speculation threads are made),
 // shared takes as well:
 // - lock_shared: a reader count raised, then the exclusive flag tested (both sequentially consistent); taken when no one
@@ -297,7 +297,7 @@ public:
 		m_readable.Fill();
 	}
 
-	ARCH_CLASS_NO_COPY(RegionManager);
+	KYTY_CLASS_NO_COPY(RegionManager);
 
 	[[nodiscard]] uint64_t GetCpuAddr() const { return m_cpu_addr; }
 	// See g_cpu_dirty_clock.
@@ -308,10 +308,10 @@ public:
 		if (m_deferred_protects.load(std::memory_order_acquire) != 0) return 0;
 		return m_cpu_epoch.load(std::memory_order_acquire);
 	}
-	// S299 (ARCH_SELF_SERVE, value 2): the epoch as it stands, whatever is queued (CpuModificationEpoch's 0 aside): it
+	// S299 (KYTY_SELF_SERVE, value 2): the epoch as it stands, whatever is queued (CpuModificationEpoch's 0 aside): it
 	// moves whenever a page becomes CPU-dirty, the emulator writes CPU-dirty pages, or GPU-written pages are given back.
 	[[nodiscard]] uint64_t RawEpoch() const noexcept { return m_cpu_epoch.load(std::memory_order_acquire); }
-	// ARCH_SPEC_BDA_CLEAN_SKIP (the caller holds `lock`): the region's CPU epoch when no page of [vaddr, vaddr + size) is
+	// KYTY_SPEC_BDA_CLEAN_SKIP (the caller holds `lock`): the region's CPU epoch when no page of [vaddr, vaddr + size) is
 	// CPU-dirty (m_cpu_dirty: the test SynchronizeBuffer makes before it uploads anything) and the epoch proves something
 	// (no write protection queued: CpuModificationEpoch); else 0.
 	[[nodiscard]] uint64_t CleanRangeEpoch(uint64_t vaddr, uint64_t size) const noexcept {
@@ -320,7 +320,7 @@ public:
 		const auto [start, end] = GetPageRange(vaddr, size);
 		return m_cpu_dirty.AnyInRange(start, end) ? 0 : epoch;
 	}
-	// ARCH_ASYNC_REPROTECT: a write protection of pages in this region is queued.
+	// KYTY_ASYNC_REPROTECT: a write protection of pages in this region is queued.
 	void BeginDeferredProtection() noexcept { m_deferred_protects.fetch_add(1, std::memory_order_acq_rel); }
 	[[nodiscard]] bool DeferredProtectionPending() const noexcept {
 		return m_deferred_protects.load(std::memory_order_acquire) != 0;
@@ -331,7 +331,7 @@ public:
 		m_cpu_epoch.fetch_add(1, std::memory_order_acq_rel);
 		m_deferred_protects.fetch_sub(1, std::memory_order_acq_rel);
 	}
-	// ARCH_SPEC_UPLOAD_PIPE: `count` queued deferred protections of this region over adjacent ranges, [vaddr, vaddr + size)
+	// KYTY_SPEC_UPLOAD_PIPE: `count` queued deferred protections of this region over adjacent ranges, [vaddr, vaddr + size)
 	// together, as one: the pages' protection as each would give it (it is read per page when it runs), the epoch and the
 	// pending count moved by `count`, as `count` calls would.
 	void ApplyDeferredProtections(uint64_t vaddr, uint64_t size, uint32_t count) {
@@ -339,7 +339,7 @@ public:
 		m_cpu_epoch.fetch_add(count, std::memory_order_acq_rel);
 		m_deferred_protects.fetch_sub(count, std::memory_order_acq_rel);
 	}
-	// ARCH_SPEC_PROTECT_ASYNC: the two above for an upload of a buffer GPU work writes (PageManager::
+	// KYTY_SPEC_PROTECT_ASYNC: the two above for an upload of a buffer GPU work writes (PageManager::
 	// ReapplyWrittenProtection: a page whose no access is still pending on the GPU thread gets read-only, not it early).
 	void ApplyDeferredWrittenProtection(uint64_t vaddr, uint64_t size) {
 		m_page_manager.ReapplyWrittenProtection(vaddr, size, 1);
@@ -435,7 +435,7 @@ public:
 		ForEachRange(mask, std::forward<Func>(func));
 	}
 
-	// ARCH_HOT_CONSTANTS (hot-constants.h): ForEachModifiedRange<Cpu, true> leaving the CPU-dirty pages of `keep` dirty
+	// KYTY_HOT_CONSTANTS (hot-constants.h): ForEachModifiedRange<Cpu, true> leaving the CPU-dirty pages of `keep` dirty
 	// and writable. Only the others are made clean, write-protected (UpdateCpuProtection re-arms only pages that turned
 	// clean) and passed to `func`; the epoch doesn't move for the kept ones, which stay dirty. Returns the pages kept. Its
 	// twin is ForEachModifiedRange: a change there belongs here too.

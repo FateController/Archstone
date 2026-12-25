@@ -22,7 +22,7 @@ struct GraphicContext;
 void SetUpscaleLodBias(float bias);
 
 // Whether a shader's samplers are the materials' (the upscaler's LOD bias applies): a pixel shader writing at least
-// ARCH_UPSCALE_LOD_BIAS_TARGETS color targets (default 3: the G-buffer's, 5 or 6 at 1-1) or none (the depth passes,
+// KYTY_UPSCALE_LOD_BIAS_TARGETS color targets (default 3: the G-buffer's, 5 or 6 at 1-1) or none (the depth passes,
 // whose alpha tests must keep the G-buffer's coverage); not a forward one of one or two (flames, smoke, glows drawn over
 // the scene), whose finer texture levels flickered under DLSS and FSR 3 (issues #232, #85). 0: every pixel shader's.
 // (1-1: 224 pixel shaders without a color target, 195 of 5-8, 21 of one and 6 of two.)
@@ -34,7 +34,7 @@ public:
 		EXIT_NOT_IMPLEMENTED(!Common::Thread::IsMainThread());
 	}
 	~SamplerCache();
-	ARCH_CLASS_NO_COPY(SamplerCache);
+	KYTY_CLASS_NO_COPY(SamplerCache);
 
 	// `material`: UpscaleBiasApplies for the shader that reads it.
 	vk::Sampler GetSampler(const ShaderSamplerResource& r, bool material);

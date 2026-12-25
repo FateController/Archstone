@@ -159,7 +159,7 @@ void OnDevice(const GraphicContext& graphics) {
 	g_device = graphics.device;
 	g_on.store(true, std::memory_order_release);
 	const auto value = static_cast<long long>(g_switch->load(std::memory_order_relaxed));
-	std::printf("Pipeline keys: %s (ARCH_PIPELINE_KEY_IDS=%lld)\n",
+	std::printf("Pipeline keys: %s (KYTY_PIPELINE_KEY_IDS=%lld)\n",
 	            value == 1   ? "from the shaders' identifiers"
 	            : value == 2 ? "from the shaders' SPIR-V, compared with the identifiers'"
 	                         : "from the shaders' SPIR-V",

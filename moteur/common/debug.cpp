@@ -3,9 +3,9 @@
 namespace Common {
 
 std::string Debug::GetCompiler() {
-#if ARCH_COMPILER == ARCH_COMPILER_CLANG
+#if KYTY_COMPILER == KYTY_COMPILER_CLANG
 	return "clang";
-#elif ARCH_COMPILER == ARCH_COMPILER_GCC
+#elif KYTY_COMPILER == KYTY_COMPILER_GCC
 	return "gcc";
 #else
 	return "????";
@@ -13,11 +13,11 @@ std::string Debug::GetCompiler() {
 }
 
 std::string Debug::GetLinker() {
-#if ARCH_LINKER == ARCH_LINKER_LD
+#if KYTY_LINKER == KYTY_LINKER_LD
 	return "ld";
-#elif ARCH_LINKER == ARCH_LINKER_LLD
+#elif KYTY_LINKER == KYTY_LINKER_LLD
 	return "lld";
-#elif ARCH_LINKER == ARCH_LINKER_LLD_LINK
+#elif KYTY_LINKER == KYTY_LINKER_LLD_LINK
 	return "lld_link";
 #else
 	return "??";

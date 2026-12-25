@@ -1,5 +1,5 @@
-#ifndef CORE_LIBS_PRX_LIBSCEAGCDRIVER_ARCHSHIM_SRC_RUNTIME_HPP
-#define CORE_LIBS_PRX_LIBSCEAGCDRIVER_ARCHSHIM_SRC_RUNTIME_HPP
+#ifndef CORE_LIBS_PRX_LIBSCEAGCDRIVER_KYTYSHIM_SRC_RUNTIME_HPP
+#define CORE_LIBS_PRX_LIBSCEAGCDRIVER_KYTYSHIM_SRC_RUNTIME_HPP
 
 #include "kernel/eventQueue.h"
 
@@ -8,7 +8,7 @@ class RenderContext;
 struct GraphicContext;
 }
 
-namespace ArchShim {
+namespace KytyShim {
 
 inline constexpr Libs::LibKernel::EventQueue::KernelEqueue InterruptRoute = 0x4b59545900000000ll;
 inline constexpr int GraphicsInterruptEvent = 0;

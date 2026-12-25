@@ -201,7 +201,7 @@ Value ResolveInvariantPhi(const ResourcePlan& program, Value value) {
 }
 
 bool ValidationEnabled() {
-	static const bool enabled = ARCH_BUILD != ARCH_BUILD_RELEASE || std::getenv("ARCH_IR_VALIDATE") != nullptr;
+	static const bool enabled = KYTY_BUILD != KYTY_BUILD_RELEASE || std::getenv("KYTY_IR_VALIDATE") != nullptr;
 	return enabled;
 }
 

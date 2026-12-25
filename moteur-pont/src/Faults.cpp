@@ -14,7 +14,7 @@
 #include <atomic>
 #include <cstdint>
 
-namespace ArchShim {
+namespace KytyShim {
 namespace { std::atomic<std::uint64_t> g_fautes {0}, g_perdues {0}; }
 extern "C" std::uint64_t ArchstoneGreffe2Fautes(int quoi) { return (quoi == 0 ? g_fautes : g_perdues).load(std::memory_order_relaxed); }
 
@@ -51,6 +51,31 @@ extern "C" void ArchstoneGreffe2Origines(unsigned images) {
 
 static bool PrepareHostWrite(std::uintptr_t address, std::size_t bytes) { return Libs::LibKernel::Memory::TryPrepareHostWrite(address, bytes); }
 
+// [boucle-2312] Gel de Boletaria : le fil graphique refaisait SANS FIN la meme faute d'ecriture (dite traitee, page
+// toujours fermee). A la 64e d'affilee au meme endroit : etat exact dans le journal, puis la page est rendue au jeu.
+static void Boucle(std::uint64_t rip, std::uint64_t adresse, bool ecrit) {
+	thread_local std::uint64_t d_rip = 0, d_adr = 0;
+	thread_local unsigned      n     = 0;
+	if (rip != d_rip || adresse != d_adr) { d_rip = rip; d_adr = adresse; n = 1; return; }
+	if (++n % 64 != 0) return;
+	MEMORY_BASIC_INFORMATION m {};
+	auto* page = reinterpret_cast<void*>(static_cast<std::uintptr_t>(adresse & ~std::uint64_t {0xfff}));
+	const bool lu = VirtualQuery(page, &m, sizeof m) == sizeof m;
+	const DWORD p = m.Protect & 0xffu;
+	const bool ouverte = p == PAGE_READWRITE || p == PAGE_EXECUTE_READWRITE || (!ecrit && (p == PAGE_READONLY || p == PAGE_EXECUTE_READ));
+	int   fait = 0;
+	DWORD avant = 0;
+	if (lu && m.State == MEM_COMMIT && !ouverte) fait = VirtualProtect(page, 0x1000, PAGE_READWRITE, &avant) != 0 ? 1 : -static_cast<int>(GetLastError());
+	static std::atomic<unsigned> lignes {0};
+	if (lignes.fetch_add(1, std::memory_order_relaxed) < 200) {
+		std::fprintf(stderr, "[boucle] %s %llx rip=%llx fois=%u etat=%lx prot=%lx type=%lx base=%p taille=%llx rendue=%d\n", ecrit ? "ecriture" : "lecture",
+		             static_cast<unsigned long long>(adresse), static_cast<unsigned long long>(rip), n, m.State, m.Protect, m.Type, m.AllocationBase,
+		             static_cast<unsigned long long>(m.RegionSize), fait);
+		std::fflush(stderr);
+	}
+	if (fait != 1) Sleep(1);
+}
+
 bool HandleHostFault(void* pointeurs) {
 	auto* e = static_cast<EXCEPTION_POINTERS*>(pointeurs);
 	if (e == nullptr || e->ExceptionRecord == nullptr || e->ContextRecord == nullptr) return false;
@@ -63,11 +88,16 @@ bool HandleHostFault(void* pointeurs) {
 	if (Common::ResumeGuardedCopy(e->ContextRecord)) return true;
 	using Acces = Libs::Graphics::PageFaultAccess;
 	const auto acces = r.ExceptionInformation[0] == 8 ? Acces::Execute : r.ExceptionInformation[0] == 1 ? Acces::Write : Acces::Read;
+	static const bool tracer_origines = [] {
+		const char* v = std::getenv("ARCHSTONE_FAULT_ORIGINS");
+		return v != nullptr && v[0] == '1';
+	}();
 	const DWORD erreur = GetLastError();
-	const std::uint64_t t0 = __rdtsc();
+	const std::uint64_t t0 = tracer_origines ? __rdtsc() : 0;
 	const bool  traite = Libs::LibKernel::Memory::HandleGpuFault(acces, adresse, e->ContextRecord->Rip, e->ContextRecord->Rsp);
 	(traite ? g_fautes : g_perdues).fetch_add(1, std::memory_order_relaxed);
-	Origine(e->ContextRecord->Rip, acces == Acces::Write, __rdtsc() - t0);
+	if (tracer_origines) [[unlikely]] Origine(e->ContextRecord->Rip, acces == Acces::Write, __rdtsc() - t0);
+	if (traite) Boucle(e->ContextRecord->Rip, adresse, acces == Acces::Write);
 	SetLastError(erreur);
 	return traite;
 }
@@ -79,4 +109,4 @@ void RemoveFaultChain() {
 	GuestArena::GuestArenaSetGpuFaultHandler_nid_no_patch(nullptr);
 	GuestArena::GuestArenaSetHostWritePreparer_nid_no_patch(nullptr);
 }
-}   // namespace ArchShim
+}   // namespace KytyShim

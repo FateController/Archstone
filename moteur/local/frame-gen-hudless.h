@@ -1,6 +1,6 @@
 #ifndef EMULATOR_SRC_LOCAL_FRAME_GEN_HUDLESS_H_
 #define EMULATOR_SRC_LOCAL_FRAME_GEN_HUDLESS_H_
-// DLSS-G's HUD-less color (ARCH_FG_HUDLESS=1, off by default): the game image without its interface, so that the
+// DLSS-G's HUD-less color (KYTY_FG_HUDLESS=1, off by default): the game image without its interface, so that the
 // generated frames do not drag the HUD along with the scene behind it. Demon's Souls draws its final image into the
 // flip image with one draw (the composite) that samples the HUD layer and the 3D scene from separate textures. On the
 // renderer thread that draw is recorded once more just before it, with the HUD texture cleared to transparent; the
@@ -8,9 +8,9 @@
 // follows unchanged. The copy goes with the presented frame (FrameInputs::hudless); the present thread lays it out as
 // the backbuffer (ScaleHudless), which BeforePresent tags as kBufferTypeHUDLessColor.
 //
-// ARCH_FG_HUDLESS_UI=n: the HUD texture is the composite's candidate n (the log lists them), not the one its pixel
+// KYTY_FG_HUDLESS_UI=n: the HUD texture is the composite's candidate n (the log lists them), not the one its pixel
 // shader or the guess gives.
-// ARCH_FG_HUDLESS_DEBUG=1: the HUD texture is left cleared, so the screen shows what DLSS-G gets (the HUD gone).
+// KYTY_FG_HUDLESS_DEBUG=1: the HUD texture is left cleared, so the screen shows what DLSS-G gets (the HUD gone).
 #include "frame-gen.h"
 
 #include <cstdint>
@@ -23,7 +23,7 @@ struct RenderState;
 struct TextureBinding;
 namespace FrameGen {
 
-// ARCH_FG_HUDLESS=1 with DLSS-G ready (InitializeHudless).
+// KYTY_FG_HUDLESS=1 with DLSS-G ready (InitializeHudless).
 extern bool g_hudless;
 [[nodiscard]] inline bool HudlessOn() noexcept {
 	return g_hudless;
@@ -36,7 +36,7 @@ extern bool g_hudless;
 // OnDevice, once DLSS-G is ready: the switches, read once.
 void InitializeHudless();
 
-// Renderer thread (Arch.Gpu), normal draw path, while HudlessCapturing(), not in a speculative translation. FlipSlot:
+// Renderer thread (Kyty.Gpu), normal draw path, while HudlessCapturing(), not in a speculative translation. FlipSlot:
 // the slot of `targets` that is a recent flip image while this frame's composite is still to come (-1: none). Such a
 // draw is recorded directly and stored for neither the table nor the native XPR path. BeforeFlipDraw, with everything
 // of the draw (`state`) bound and before its render pass begins, when the frame has DLSS-G's inputs so far

@@ -76,11 +76,11 @@ inline std::vector<uint32_t> g_data_counts; // calls stored per hash in the curr
 constexpr uint32_t           DataCallsPerFrame = 4;
 inline std::atomic<bool> g_active {false};
 inline std::atomic<int>  g_done {0};     // frames finished by the current request
-inline verrous::mutex        g_mutex;        // guards g_dir (live thread -> Arch.Gpu)
+inline verrous::mutex        g_mutex;        // guards g_dir (live thread -> Kyty.Gpu)
 inline std::string       g_dir;
-inline FILE*             g_file  = nullptr; // Arch.Gpu only from here on
+inline FILE*             g_file  = nullptr; // Kyty.Gpu only from here on
 inline uint32_t          g_frame = 0, g_seq = 0;
-inline thread_local Call g_call;
+extern thread_local Call g_call;
 
 [[nodiscard]] inline bool Active() { return g_active.load(std::memory_order_relaxed); }
 
@@ -113,7 +113,7 @@ inline void OpenFrame() {
 	if (g_file != nullptr) std::fprintf(g_file, "{\"t\":\"frame\",\"frame\":%u}\n", g_frame);
 }
 
-// Arch.Gpu, at every guest flip.
+// Kyty.Gpu, at every guest flip.
 inline void OnFlip() {
 	if (g_active.load(std::memory_order_relaxed)) {
 		if (g_file != nullptr) {
@@ -254,7 +254,7 @@ inline void Write(const Call& call, double microseconds) {
 	std::fwrite(line.data(), 1, line.size(), g_file);
 }
 
-// Brackets one guest draw or dispatch on Arch.Gpu; the renderer fills g_call.
+// Brackets one guest draw or dispatch on Kyty.Gpu; the renderer fills g_call.
 class Scope {
 public:
 	Scope(const char* name, bool dispatch): m_on(Active()) {

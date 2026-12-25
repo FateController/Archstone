@@ -7,7 +7,7 @@
 #include <cstdlib>
 
 extern "C" {
-extern volatile std::atomic_uint32_t arch_local_speculate_mode; // ARCH_SPECULATE (graphics/guest_gpu/speculation.cpp)
+extern volatile std::atomic_uint32_t kyty_local_speculate_mode; // KYTY_SPECULATE (graphics/guest_gpu/speculation.cpp)
 }
 
 namespace LiveCounters {
@@ -66,7 +66,7 @@ enum Id : uint32_t {
 	XprMissValidate,       // ... the record's words or resources failed validation (record dropped)
 	XprStores,             // records stored after a normal-path draw
 	Vblanks,               // video-out vblanks signalled (present thread)
-	AsyncImageBytes,       // image staging bytes copied by the upload worker (ARCH_ASYNC_UPLOAD=2)
+	AsyncImageBytes,       // image staging bytes copied by the upload worker (KYTY_ASYNC_UPLOAD=2)
 	BackingLockWaits,      // render-thread waits for the guest backing store mutex
 	BackingLockWaitUs,     // ... their time in microseconds
 	BackingHoldZeroUs,     // backing store mutex held to zero new allocations (any thread), microseconds
@@ -74,7 +74,7 @@ enum Id : uint32_t {
 	BackingHoldMapUs,      // ... held for mapping changes
 	UnmapFinishes,         // guest unmaps that waited for a download of an image over the range (GpuResourceManager::UnmapMemory)
 	UnmapFinishUs,         // ... their wait in microseconds
-	PartialDirtyFaults,    // CPU writes into large images recorded as dirty ranges (ARCH_PARTIAL_IMAGE_DIRTY)
+	PartialDirtyFaults,    // CPU writes into large images recorded as dirty ranges (KYTY_PARTIAL_IMAGE_DIRTY)
 	PartialUploads,        // ... refreshes that uploaded only the dirty subresources
 	PartialUploadBytes,    // ... guest bytes those refreshes staged
 	PartialFallbacks,      // ... refreshes that fell back to the whole image
@@ -87,12 +87,12 @@ enum Id : uint32_t {
 	TextureUnmapDeletes,   // ... images they deleted
 	FullUploads,           // whole-image uploads (InitializeImage)
 	FullUploadBytes,       // ... their guest bytes
-	AsyncPipelines,        // pipelines handed to the compile workers (ARCH_ASYNC_XPR_PIPELINES)
+	AsyncPipelines,        // pipelines handed to the compile workers (KYTY_ASYNC_XPR_PIPELINES)
 	XprStorePending,       // native XPR stores skipped while their pipeline variant compiles
-	DispatchKeyNew,        // dispatches whose (shader, user data, groups) last frame did not dispatch (ARCH_DISPATCH_KEYS)
+	DispatchKeyNew,        // dispatches whose (shader, user data, groups) last frame did not dispatch (KYTY_DISPATCH_KEYS)
 	DispatchKeySame,       // ... repeated from last frame with the same materialized resources
 	DispatchKeyChanged,    // ... repeated with other resources
-	DrawKeyNew,            // ARCH_DISPATCH_KEYS: a DrawIndex object key (native XPR key) not drawn last frame
+	DrawKeyNew,            // KYTY_DISPATCH_KEYS: a DrawIndex object key (native XPR key) not drawn last frame
 	DrawKeySame,           // ... drawn last frame too
 	XprDirectTries,        // native records tried for a direct indexed draw (DRAW_INDEX_2 / _OFFSET_2)
 	XprDirectHits,         // ... emitted from the record
@@ -101,14 +101,14 @@ enum Id : uint32_t {
 	XprRefuseReads,        // ... the SRT read log (alignment, span or total size)
 	XprRefuseBind,         // ... resource binding for the record's set
 	XprRefuseDraw,         // store requests the normal path did not store (mesh, non-indexed, vertex buffers)
-	XprRelocated,          // uses of relocatable native records (ARCH_NATIVE_XPR_RELOCATE)
+	XprRelocated,          // uses of relocatable native records (KYTY_NATIVE_XPR_RELOCATE)
 	XprRelocatedStored,    // ... relocated records stored
 	DepthOverlaps,         // images recreated between depth and colour use (ResolveDepthOverlap)
 	DepthOverlapBytes,     // ... their guest bytes
 	XprMissBlocked,        // native record misses (xpr_miss_key) of a pair that never stores (blocked, unstorable)
 	XprMissRefused,        // ... of a relocated key whose store was refused lately
 	XprMissUnseen,         // ... of a key no earlier frame drew (no store yet)
-	XprMissBudget,         // native record store requests past the frame's budget (ARCH_NATIVE_XPR_STORE_BUDGET)
+	XprMissBudget,         // native record store requests past the frame's budget (KYTY_NATIVE_XPR_STORE_BUDGET)
 	ReadbackRegions,       // copy regions of the guest readbacks started (their parts' envelopes merged)
 	TableDraws,            // draws the table path emitted (src/local/table-xpr.inc)
 	TableEvaluations,      // table image sets made (T#/S# words not seen in the last second)
@@ -140,7 +140,7 @@ enum Id : uint32_t {
 	UploadCallUs,          // ... the upload worker spent in calls (deferred write protections, partly mapped reads)
 	UploadSharedRuns,      // runs of upload copies of 1 MiB or more, shared with the helper threads
 	UploadGuardStops,      // guarded upload copies stopped at a page the guest mapping cannot read
-	TableProofMismatches,  // table set image uses a proof held for that a full check failed (ARCH_TABLE_SET_PROOFS=2)
+	TableProofMismatches,  // table set image uses a proof held for that a full check failed (KYTY_TABLE_SET_PROOFS=2)
 	TableRingCopies,       // guest-written V# ranges table mode copied into the table upload ring (TableXpr::RingCopy)
 	TableRingBytes,        // ... their bytes
 	TableRingShared,       // uses that read a copy an earlier use made (no copy)
@@ -152,11 +152,11 @@ enum Id : uint32_t {
 	BackingSpanWrites,     // backing data writes over several guest mappings (written a mapping at a time)
 	DiscardedGpuBytes,     // GPU-written bytes a host write replaced whole, dropped instead of read back
 	GuestMoveBytes,        // bytes the game's large memmoves (>= 256 KiB, DemonsSoulsCopy) moved
-	GuestMoveSameBytes,    // ... into pages that already held them (left clean: arch_local_move_compare)
+	GuestMoveSameBytes,    // ... into pages that already held them (left clean: kyty_local_move_compare)
 	GuestMoveGpuBytes,     // ... into pages the GPU wrote
 	UnmapBufferSplits,     // buffers cut to their mapped parts after a guest unmap (BufferCache::SplitUnmappedBuffers)
 	UnmapSplitFreedBytes,  // ... the unmapped bytes they no longer hold
-	ShortcutMismatches,    // verified shortcuts that disagreed (arch_local_state_key_cache / targets_shortcut 2)
+	ShortcutMismatches,    // verified shortcuts that disagreed (kyty_local_state_key_cache / targets_shortcut 2)
 	RemappedViews,         // views a partial unmap mapped again (Windows: the view's other parts, GuestBackingStore::UnmapOne)
 	WriteBackRetries,      // GPU write-backs written after waiting for a partial unmap of their view (Memory::WriteBacking)
 	RemapWindowWrites,     // write faults on watched pages of a view being mapped again (unseen when it came back writable)
@@ -180,24 +180,24 @@ enum Id : uint32_t {
 	UploadSleeps,          // times the upload worker went to sleep (its next push pays a wake-up system call)
 	RecordSleeps,          // ... the recording worker (its next publish)
 	SpinGateShuts,         // times the workers stopped spinning: the process's CPUs had fewer than three idle (spin-gate.h)
-	ReadGuardFaults,       // ARCH_READ_GUARD: faults of guest pages' read guards (each armed again at once)
+	ReadGuardFaults,       // KYTY_READ_GUARD: faults of guest pages' read guards (each armed again at once)
 	ReadGuardSettles,      // ... served pages still guarded after, given their trackers' protection
-	ReadHotLocks,          // ARCH_HOT_READS: guest pages read back, their backing pages locked (no access, not guards)
+	ReadHotLocks,          // KYTY_HOT_READS: guest pages read back, their backing pages locked (no access, not guards)
 	ReadHotCools,          // ... not read back for a while: guards again, unlocked
 	ReadHotFull,           // ... read back but not locked: as many locked already (GuestAddressSpace::HotReadsMax)
 	UnmappedUploadBytes,   // whole-image upload bytes over unmapped guest memory, zeros written on the GPU instead
 	Presents,              // frames the presenter gave the swapchain (Windows: its own thread with direct presentation off)
 	PresentsReplaced,      // ... frames a newer one replaced while they waited, never shown
 	PresentsNotDue,        // ... frames dropped because the display could not take them yet
-	ReadGuardRaces,        // ARCH_READ_GUARD_RACES=1: read guard faults whose page another thread read before it was guarded again
-	RbSpans,               // ARCH_READBACK_SPAN: readbacks copied from more than one host buffer
+	ReadGuardRaces,        // KYTY_READ_GUARD_RACES=1: read guard faults whose page another thread read before it was guarded again
+	RbSpans,               // KYTY_READBACK_SPAN: readbacks copied from more than one host buffer
 	GuestBarrierCs,        // the game's compute partial flushes (full barriers: CommandProcessor::EmitGlobalBarrier)
 	GuestBarrierGfx,       // ... vertex and pixel partial flushes (full barriers)
 	GuestBarrierCache,     // ... render target cache flush events (full barriers)
 	GuestBarrierRelease,   // ... end-of-pipe releases with a cache action (full barriers)
 	UploadHelpUs,          // the render thread's time running upload jobs itself while it drained them (AsyncUpload::Drain)
-	TableGatherMemoHits,   // ARCH_TABLE_GATHER_MEMO (table-xpr.inc TableGather): V#s whose words equalled the last gathered at their index (no hash)
-	ScoutChecks,           // table draws TableDraw evaluated with the scout running (ARCH_SCOUT, scout.h)
+	TableGatherMemoHits,   // KYTY_TABLE_GATHER_MEMO (table-xpr.inc TableGather): V#s whose words equalled the last gathered at their index (no hash)
+	ScoutChecks,           // table draws TableDraw evaluated with the scout running (KYTY_SCOUT, scout.h)
 	ScoutUsed,             // ... whose ticket held (1: used; 2: compared)
 	ScoutLostNoView,       // ... none: the pair has no view (not the flat form)
 	ScoutLostMissing,      // ... none: the scout made no ticket for the draw
@@ -206,7 +206,7 @@ enum Id : uint32_t {
 	ScoutLostRegisters,    // ... other user data than the render thread's
 	ScoutLostEpoch,        // ... the mapping epoch moved
 	ScoutLostWatched,      // ... a page of its tables has read watchers now
-	ScoutMismatches,       // ARCH_SCOUT=2: tickets that differ from the render thread's evaluation
+	ScoutMismatches,       // KYTY_SCOUT=2: tickets that differ from the render thread's evaluation
 	ScoutMismatchRefused,  // ... the render thread's evaluation failed
 	ScoutMismatchSlots,    // ... in the slots
 	ScoutMismatchWords,    // ... in the T#/S# words
@@ -251,31 +251,31 @@ enum Id : uint32_t {
 	ScoutLostChanged,      // ... none: such a range's bytes differ from the ticket's now
 	ScoutWriteBacks,       // GPU results copied into guest memory, noted in the scout's write ring
 	ScoutLostWriteBack,    // table draws whose ticket such a write refused (counted in ScoutLostWritten too)
-	ScoutWaitChecks,       // ARCH_SCOUT=2 (Scout::CheckWait): queue 0's met waits the scout's rule passes
+	ScoutWaitChecks,       // KYTY_SCOUT=2 (Scout::CheckWait): queue 0's met waits the scout's rule passes
 	ScoutWaitChanged,      // ... of which a word holds another value than the command processor's last
 	ScoutWaitOther,        // ... queue 0's met waits it doesn't pass
-	ScoutMismatchApply,    // ARCH_SCOUT=2: tickets whose slots are right and whose apply's block differs
+	ScoutMismatchApply,    // KYTY_SCOUT=2: tickets whose slots are right and whose apply's block differs
 	ScoutApplyRuns,        // ... compared tickets: their stages' runs
 	ScoutApplySegments,    // ... and their segments
 	ScoutStoodDown,        // the scout thread: submissions it left or didn't walk while the spin gate was shut (spin-gate.h)
-	ScoutFenced,           // ARCH_SCOUT: draws with no ticket while a submission before them was not walked whole (State::fence)
+	ScoutFenced,           // KYTY_SCOUT: draws with no ticket while a submission before them was not walked whole (State::fence)
 	EagerWritten,           // live eager_feedback: completed snapshots written back before any fault
 	EagerStale,             // ... dropped: the slot invalidated (a later GPU write) or reused
 	EagerClean,             // ... dropped: no GPU-modified page left (a fault or a CPU write took it first)
 	EagerRefused,           // ... refused by TryGuestReadFromFeedback (a pending readback, unregistered, ...)
 	EagerVerified,          // live eager_feedback_verify N: write-backs checked against a synchronous readback
 	EagerMismatch,          // ... whose snapshot bytes differed (zero is the bar)
-	FeedbackBatches,        // copy-feedback batches recorded as an open buffer closed (ARCH_FEEDBACK_BATCH)
-	SerialsUnattributed,    // image state changes no image was named for (every serial sum moves: ARCH_TABLE_SERIALS)
+	FeedbackBatches,        // copy-feedback batches recorded as an open buffer closed (KYTY_FEEDBACK_BATCH)
+	SerialsUnattributed,    // image state changes no image was named for (every serial sum moves: KYTY_TABLE_SERIALS)
 	SerialsSkipped,         // dirty table draws' targets or set checks a serial sum proved unneeded (the epoch had moved)
-	SerialsUnsafe,          // ARCH_TABLE_SERIALS=2: ... that the check then needed (refused, or moved an image): must be 0
-	SerialsExtra,           // ARCH_TABLE_SERIALS=2: checks the sum asked for that the epoch had not
-	TableMemoHits,          // ARCH_TABLE_MEMO (table-xpr.inc TableTry): table draws that took their pair and key's last variant, state and set
+	SerialsUnsafe,          // KYTY_TABLE_SERIALS=2: ... that the check then needed (refused, or moved an image): must be 0
+	SerialsExtra,           // KYTY_TABLE_SERIALS=2: checks the sum asked for that the epoch had not
+	TableMemoHits,          // KYTY_TABLE_MEMO (table-xpr.inc TableTry): table draws that took their pair and key's last variant, state and set
 	TableMemoVerified,      // live table_memo_verify N: table memo hits whose variant, draw state and set were looked up the full way as well
 	TableMemoMismatch,      // ... that differed (a TABLE_MEMO_MISMATCH line each, the first 8; the full path's taken)
-	Pm4RegfileFast,        // ARCH_PM4_REGFILE: indirect-table register values stored without their handler call (raw / ign)
-	Pm4RegfileMismatch,    // ... ARCH_PM4_REGFILE=2: values whose handler result differed from the plain store (must stay 0)
-	UploadLaneRuns,        // ARCH_UPLOAD_LANES: runs whose write protections were split over the two upload lanes
+	Pm4RegfileFast,        // KYTY_PM4_REGFILE: indirect-table register values stored without their handler call (raw / ign)
+	Pm4RegfileMismatch,    // ... KYTY_PM4_REGFILE=2: values whose handler result differed from the plain store (must stay 0)
+	UploadLaneRuns,        // KYTY_UPLOAD_LANES: runs whose write protections were split over the two upload lanes
 	UploadLaneJobs,        // ... protection jobs the second lane ran
 	UploadLaneMismatch,    // ... =3: order-rule violations found (must stay 0)
 	UploadLaneJoinUs,      // ... the worker's wait for the second lane after its own lane's jobs, us
@@ -285,8 +285,8 @@ enum Id : uint32_t {
 	DrawIndirectMismatch, // ... that differed in a field it checks (a DRAW_INDIRECT_VERIFY line each, the first 8)
 	SpecOneSetVerified,   // live spec_read_one_set_verify N: reads pending_set cleared, every Nth put through the four searches
 	SpecOneSetMismatch,   // ... of them, ones the four searches did not clear (a SPEC_ONE_SET_MISMATCH line each, the first 8)
-	KeptPasses,            // segments that recorded nothing, the open buffer and its pass kept (ARCH_SPECULATE_KEEP_PASS)
-	FillBufferClears,      // image-clear fills over plain buffer memory made as transfer fills (ARCH_FILL_BUFFER_CLEARS)
+	KeptPasses,            // segments that recorded nothing, the open buffer and its pass kept (KYTY_SPECULATE_KEEP_PASS)
+	FillBufferClears,      // image-clear fills over plain buffer memory made as transfer fills (KYTY_FILL_BUFFER_CLEARS)
 	SpecWalkDirect,       // live spec_walk_from_stamp: clean-read walks the latest stamp's entry answered
 	SpecCommitVerified,   // live spec_commit_verify N: filter skips and stamp-led walks checked the old way as well
 	SpecCommitMismatch,   // ... that disagreed (zero is the bar)
@@ -294,7 +294,7 @@ enum Id : uint32_t {
 	AddressSpaceUnmapWaitKt, // ... guest unmaps waited for another one (GuestAddressSpace::UnmapBacking)
 	AddressSpaceUnmapCallKt, // ... in their views' unmaps (GuestBackingStore::Unmap)
 	AddressSpaceMapCallKt,   // ... guest maps in their placeholder splits and view maps (MapBacking)
-	AddressSpaceTrimKt,      // ... Arch.Trim in VirtualUnlock of parked ranges (TrimParked), each 16 MiB a busy window
+	AddressSpaceTrimKt,      // ... Kyty.Trim in VirtualUnlock of parked ranges (TrimParked), each 16 MiB a busy window
 	GuestSyncQueueKt,        // kilo-TSC-ticks the GPU thread's waited-for guest commands (SendCommandSync) waited for it
 	GuestSyncRunKt,          // ... ran on it
 	GuestSyncWakeKt,         // ... from their end until the waiting thread ran again
@@ -330,7 +330,7 @@ enum Id : uint32_t {
 	SpecChangedHullHits,     // ... segments whose hull an unmap since met, or the list could not answer: per item
 	SpecChangedHullSkips,    // ... segments whose per-item unmap tests the hull skipped
 	SpecChangedFromChecked,  // ... calls after Before checked from the first call's epochs
-	Rp1Handed,          // ARCH_SPEC_PROTECT_ASYNC: no-access ranges handed to the upload worker at a submission
+	Rp1Handed,          // KYTY_SPEC_PROTECT_ASYNC: no-access ranges handed to the upload worker at a submission
 	Rp1Failed,          // ... a handed range's protection that failed (fatal: counted, then the emulator ends)
 	Wa1Queued,          // ... a written buffer's upload ranges whose write-watch arm went to the upload worker
 	AsSerialBroadStale, // protections whose wait for maps and unmaps was the broad one under protect_serial_pressure only
@@ -338,7 +338,7 @@ enum Id : uint32_t {
 	SpecCompletedKeptSnapshotN, // live spec_completed_snapshot: Before's K1 keeps by the completion's snapshot (part-transited)
 	SpecCompletedKeptWholeN,    // Before's K1 keeps as before (whole, the completion's layout, shader read)
 	SpecCompletedStopDiffersN,  // live spec_completed_snapshot: K1 stops, the state not the snapshot (or snapshots differ)
-	TexcacheDrainsN,      // ARCH_SPEC_TEXCACHE_SHARED: the texture cache lock's exclusive takes and window closes that
+	TexcacheDrainsN,      // KYTY_SPEC_TEXCACHE_SHARED: the texture cache lock's exclusive takes and window closes that
 	                      // found readers inside and waited them out
 	TexcacheDrainNs,      // ... their waits, ns
 	SpecPoolLayersPassDirtyN,    // spec_pool_layers: depth-array uses the CPU-dirty stop passed (its bound layers clean)
@@ -365,7 +365,7 @@ enum Id : uint32_t {
 	SpecPoolLayersHeldReadN,       // ... DepthLayersClean reads under a hold of the cache's lock the GPU thread had already
 	SpecPoolLayersTryReadN,        // ... DepthLayersClean reads under the cache's lock taken by its try (shared mode off)
 	SpecPoolLayersHeldSharedN,     // ... DepthLayersClean reads under a shared take by its try (shared mode on)
-	// ARCH_SPEC_PAIR_PUSH_FIT (GetGraphicsPrograms' retry, per retry lookup): the pair's programs taken; the reduced pixel
+	// KYTY_SPEC_PAIR_PUSH_FIT (GetGraphicsPrograms' retry, per retry lookup): the pair's programs taken; the reduced pixel
 	// program or the vertex program pending; the reduced pixel program refused; reduced, no earlier cursor; the vertex
 	// program refused at the earlier cursor; and Get's find passing over a refusal made at another cursor
 	SpecPairPushFitTaken,
@@ -375,7 +375,7 @@ enum Id : uint32_t {
 	SpecPairPushFitVsRefused,
 	SpecPairPushFitOtherCursor,
 	SpecPairPushFitDraws, // table draws of a pair whose programs are the retry's (the reduced pixel form), any thread
-	// ARCH_SPEC_PAIR_DENSE_INDIRECT (a vertex or pixel table program's dense indirect image, any thread): TableEvaluate's
+	// KYTY_SPEC_PAIR_DENSE_INDIRECT (a vertex or pixel table program's dense indirect image, any thread): TableEvaluate's
 	// enumerations (a stage of a draw) taken; declined (the draw to the normal path): the table not readable (or its heap
 	// form), more candidates than the 16 elements, another reason; enumerations with more than 15 distinct non-null T#s;
 	// with minority-class candidates nulled; TableResolveSet's sets resolved for a dense pair, refused as another
@@ -391,7 +391,7 @@ enum Id : uint32_t {
 	SpecPairDenseSetDiffer,
 	SpecPairDenseCompiles,
 	SpecPairDenseCompileUs,
-	// ... per draw: declined for ARCH_TABLE_INDIRECT=0, for keys over 64 or a mapping that does not pair up; per refused
+	// ... per draw: declined for KYTY_TABLE_INDIRECT=0, for keys over 64 or a mapping that does not pair up; per refused
 	// vertex / pixel table translation with the switch on (RunTableJob, by the refusal's text): another root form, more
 	// than 4 roots, the image's form (written / dynamic mips / storage), its search, its elements (not 16), its address, a
 	// candidate without its root, the push constants
@@ -406,7 +406,7 @@ enum Id : uint32_t {
 	SpecPairDenseRootCandidate,
 	SpecPairDenseRootPush,
 	SpecPairRefusedHolesN, // holes run whose refusal is 'table: pair refused' (Speculation::RunHole; any switch)
-	// The weave (ARCH_WEAVE, weave.h), each counted once a parcel or a strand.
+	// The weave (KYTY_WEAVE, weave.h), each counted once a parcel or a strand.
 	WeaveParcels,                  // parcels the reader cut and published
 	WeaveParcelsOpened,            // parcels the GPU thread opened
 	WeaveParcelsRefusedRegisters,  // ... refused at the open: the start registers not the GPU thread's
@@ -431,10 +431,10 @@ enum Id : uint32_t {
 	WeaveSafepoints,               // holds the GPU thread took while workers ran (Weave::Hold)
 	WeavePlacementsSkipped,        // targets or a set's images the turn left as they were, their notes holding
 	WeavePageChainsFallbacks,      // parcels tested whose worker's page chains filled its table: noted today's way
-	WeaveKeepTaken,                // ARCH_WEAVE_KEEP_DIRTY: V#s over 16 KiB a worker took over CPU-dirty pages (E)
+	WeaveKeepTaken,                // KYTY_WEAVE_KEEP_DIRTY: V#s over 16 KiB a worker took over CPU-dirty pages (E)
 	WeaveKeepUploads,              // ... held V#s the turn uploaded instead of cutting (E)
 	WeaveKeepPending,              // ... takes and tests passed by own pages that a queued protection alone refused (F)
-	// ARCH_HOT_CONSTANTS (hot-constants.h): pages are its 16 KiB pages unless named.
+	// KYTY_HOT_CONSTANTS (hot-constants.h): pages are its 16 KiB pages unless named.
 	HotPages,       // hot, summed at each flip (a frame: the number hot)
 	HotNew,         // made hot
 	HotLapsed,      // leases ended
@@ -447,7 +447,7 @@ enum Id : uint32_t {
 	HotLifts,       // holes lifted: the entries written again (the owner's, or 0 where no buffer holds the page)
 	HotLiftWrites,  // lifts written mid-frame (a preparation's batch, before its syncs)
 	HotHoleFaults,  // pointer reads of a hole (faulted): the page banned and lifted
-	// ARCH_RESULT_SNAPSHOTS (result-snapshots.h; in ResultSnapshots::Stat's order).
+	// KYTY_RESULT_SNAPSHOTS (result-snapshots.h; in ResultSnapshots::Stat's order).
 	SnapMarks,        // read faults marked
 	SnapNotes,        // pages noted
 	SnapCopies,       // copy regions recorded (runs of pages)
@@ -463,22 +463,22 @@ enum Id : uint32_t {
 	SnapWindowPages,  // pages served beside a fault's own
 	SnapVerified,     // live result_snapshots_verify N: serves checked against a synchronous readback
 	SnapMismatch,     // ... whose bytes differed (zero is the bar)
-	ArgsUploads,      // ARCH_ARGS_UPLOAD: indirect argument ranges uploaded before the GPU thread read them
-	WeaveReclaimsSkipped, // ARCH_WEAVE_TURN_CUTS bit 1: the GPU thread's reclaims skipped
-	WeaveIndexLists, // ARCH_WEAVE_TURN_CUTS bit 2: strand tests that walked a worker's list of CPU-index draws
-	WeaveMarkedParts, // ARCH_WEAVE_TURN_CUTS bit 4: parts whose layouts pushed on the worker's marks
-	WeaveSkipTallies, // ARCH_WEAVE_TURN_CUTS bit 8: spliced parts skipped by the tally and the log's sums
+	ArgsUploads,      // KYTY_ARGS_UPLOAD: indirect argument ranges uploaded before the GPU thread read them
+	WeaveReclaimsSkipped, // KYTY_WEAVE_TURN_CUTS bit 1: the GPU thread's reclaims skipped
+	WeaveIndexLists, // KYTY_WEAVE_TURN_CUTS bit 2: strand tests that walked a worker's list of CPU-index draws
+	WeaveMarkedParts, // KYTY_WEAVE_TURN_CUTS bit 4: parts whose layouts pushed on the worker's marks
+	WeaveSkipTallies, // KYTY_WEAVE_TURN_CUTS bit 8: spliced parts skipped by the tally and the log's sums
 	SnapCoarsePassed, // result snapshots: 4 MiB superblocks an invalidation passed over
-	WeaveTurnListParts, // ARCH_WEAVE_TURN_LISTS bit 2: marked parts whose layouts loop walked the worker's events
+	WeaveTurnListParts, // KYTY_WEAVE_TURN_LISTS bit 2: marked parts whose layouts loop walked the worker's events
 	WeaveTurnListEvents, // ... the events walked
 	WeaveTurnListVerified, // ... at bit 4: marked parts whose events were compared with the marks
 	WeaveTurnListMismatch, // ... of them, a difference (zero is the bar)
-	WeaveIndirectTables, // ARCH_WEAVE_DRAW_INDIRECT: DRAW_INDIRECT packets drawn as table draws
+	WeaveIndirectTables, // KYTY_WEAVE_DRAW_INDIRECT: DRAW_INDIRECT packets drawn as table draws
 	WeaveIndirectRefused, // ... of GPU-written arguments the table path refused (its handler's)
 	WeaveIndirectCpu, // ... of arguments the normal path reads on the CPU (its handler's)
 	WeaveIndirectVerified, // ... at 2: records checked against a fresh lookup
 	WeaveIndirectMismatch, // ... of them, another buffer or offset (zero is the bar)
-	// S299 (ARCH_SELF_SERVE): a game thread's guest reads probed for a copy-feedback self-serve, and the answers.
+	// S299 (KYTY_SELF_SERVE): a game thread's guest reads probed for a copy-feedback self-serve, and the answers.
 	SelfServeTried,
 	SelfServeWould,
 	SelfServeNoSlot,
@@ -506,7 +506,7 @@ enum Id : uint32_t {
 	SelfServeRetired,     // value 1: serves the GPU thread retired (the ranges subtracted)
 	SelfServeRetiredEarly, // value 1: of them, retired by a GPU write over their region (after its mark, before its add)
 	SelfServeNaSkipped,   // guard 2: pages a deferred no-access left alone (their state no longer wants it)
-	WeaveContractStrands,  // ARCH_WEAVE_CONTRACT: strands its worker made contract ones
+	WeaveContractStrands,  // KYTY_WEAVE_CONTRACT: strands its worker made contract ones
 	WeaveContractToday,    // ... strands left today's: their first draw's ranges at two layouts
 	WeaveContractDeclines, // ... draws made holes: a range their strand used at another layout
 	WeaveContractMarked,   // ... the turn's calls for marked draws (its placements)
@@ -515,7 +515,7 @@ enum Id : uint32_t {
 	WeaveContractMismatch, // value 2: of them, a call that moved the images epoch itself (zero is the bar)
 	WeaveContractOthers,   // value 2, 3: checked calls during which only another thread moved it (no mismatch)
 	WeaveContractPlanted,  // value 3: moves planted in checked calls' windows (each must be a mismatch)
-	WeaveSecondaries,         // ARCH_WEAVE_SECONDARIES: whole strands executed from their workers' secondaries
+	WeaveSecondaries,         // KYTY_WEAVE_SECONDARIES: whole strands executed from their workers' secondaries
 	WeaveSecondariesRecorded, // ... secondaries the workers recorded
 	WeaveSecondariesUnused,   // ... of them, released unexecuted (the strand replayed, cut or dropped)
 	WeaveSecondariesPasses,   // ... strands not recorded: a later draw of theirs begins a pass
@@ -523,14 +523,14 @@ enum Id : uint32_t {
 	WeaveSecondariesStencil,  // ... strands not recorded: a draw of theirs tests stencil
 	WeaveSecondariesFailed,   // ... strands not recorded: no secondary (pool, cap, begin, record or end failed)
 	WeaveSecondariesMoved,    // ... strands not recorded: since their first draw a pair, set, state, slot or pipeline went
-	WeaveLeanLists,           // ARCH_WEAVE_LEAN_MAKE bit 1: parcels whose end deduplicated its lists by hash
+	WeaveLeanLists,           // KYTY_WEAVE_LEAN_MAKE bit 1: parcels whose end deduplicated its lists by hash
 	WeaveLeanListsIn,         // ... their objects and touches before (each draw's, with repeats)
 	WeaveLeanListsOut,        // ... and after (each once)
-	WeaveLeanKeys,            // ARCH_WEAVE_LEAN_MAKE bit 4: a worker's draw-state keys from the observer's changes
+	WeaveLeanKeys,            // KYTY_WEAVE_LEAN_MAKE bit 4: a worker's draw-state keys from the observer's changes
 	WeaveLeanKeysKept,        // ... of them, with no change of the context or the configuration to hash
 	WeaveLeanKeysVerified,    // ... bit 8: of them, checked against the full key
 	WeaveLeanKeyMismatches,   // ... of those, different (zero is the bar; the full key kept)
-	// ARCH_TABLE_UPLOAD (table-uploads.h): ranges are table V# ranges, pages 4 KiB tracker pages.
+	// KYTY_TABLE_UPLOAD (table-uploads.h): ranges are table V# ranges, pages 4 KiB tracker pages.
 	TableUploadNoted,     // new ring copies noted (the GPU thread's, and the workers' at their parcels' open)
 	TableUploadDue,       // ranges queued: noted in two frames running
 	TableUploadRanges,    // ranges uploaded at a flip
@@ -556,19 +556,19 @@ enum Id : uint32_t {
 	TableUploadAgainFar,  // ... more than 32 frames after it (table_upload_again less the three: probes, a lease's end)
 	TableUploadProbeWaits, // stale table buffers past a flip's 16 probes, left untouched for the next flips' probes
 	TableUploadShort,      // due ranges no buffer holds refused with video memory short (no buffer made: on the ring)
-	TableUploadVerified,   // ARCH_TABLE_UPLOAD=2: shadows of the rule's uploads compared with a table draw's bytes
+	TableUploadVerified,   // KYTY_TABLE_UPLOAD=2: shadows of the rule's uploads compared with a table draw's bytes
 	TableUploadMismatch,   // ... of them, different: the buffer's bytes are not today's (a verify count: must read 0)
 	TableUploadVerifyDropped, // ... shadows to take again: an upload or GPU write over their pages since their copy
 	TableUploadVerifyUnkept,  // ... uploads marked but given no shadow (past the bounds)
 	TableUploadForgotten,  // due and deferred ranges dropped at a free or an unmap over them
 	TableUploadEvicted,    // notes whose range replaced, in its set, a range noted the frame before or in this one
-	TableUploadVerifyTaken, // ARCH_TABLE_UPLOAD=2: shadows that took their copy of the buffer's bytes
-	TableFormHeld,    // ARCH_TABLE_NEEDED_ONLY: dispatches left to the normal path for a further form that has not settled
+	TableUploadVerifyTaken, // KYTY_TABLE_UPLOAD=2: shadows that took their copy of the buffer's bytes
+	TableFormHeld,    // KYTY_TABLE_NEEDED_ONLY: dispatches left to the normal path for a further form that has not settled
 	TableFormWaits,   // ... for one asked for, its translation or pipeline being made
 	TableFormAsked,   // ... further forms not in memory asked for
 	TableFormSettled, // ... of them, those that had to settle first (a flat texture where the code declares a volume)
 	TableVertexWaits, // ... vertex table programs not looked up, their pixel program being made
-	LightAheadFiles,     // ARCH_LIGHT_AHEAD: lighting files the game finished, noted by the GPU thread
+	LightAheadFiles,     // KYTY_LIGHT_AHEAD: lighting files the game finished, noted by the GPU thread
 	LightAheadMade,      // ... runs of their pages given a buffer ahead of their first use
 	LightAheadMadeBytes, // ... their bytes
 	LightAheadUs,        // ... microseconds of the flips' looks and makes
@@ -581,7 +581,7 @@ enum Id : uint32_t {
 	LightAheadLost,      // ... buffers made ahead that went before their first use, their file still there
 	LightAheadAgain,     // ... used runs given a buffer again after theirs went
 	LightAheadGone,      // ... files the game let go
-	LightAheadVerifiedBytes, // ARCH_LIGHT_AHEAD=2: bytes on the card compared with the game's memory and the same
+	LightAheadVerifiedBytes, // KYTY_LIGHT_AHEAD=2: bytes on the card compared with the game's memory and the same
 	LightAheadUnjudgedBytes, // ... bytes that couldn't be compared (pages written meanwhile, by the game or the GPU)
 	LightAheadMismatch,      // ... pages of 4 KiB that differ (a verify count: must read 0)
 	LightAheadPlanted,       // ... wrong words planted on the card and looked for
@@ -606,8 +606,8 @@ inline std::atomic<uint64_t> g_values[Count];
 // instruction (a locked add also drains the store buffer). Readers add both (Value).
 inline std::atomic<uint64_t> g_render_values[Count];
 inline thread_local bool     g_single_writer = false; // set on the render thread (live-control.h Start)
-// Local diagnostic (ARCH_DISPATCH_KEYS): classify every dispatch against last frame's (renderCompute.cpp).
-inline std::atomic_bool g_dispatch_keys_on {std::getenv("ARCH_DISPATCH_KEYS") != nullptr};
+// Local diagnostic (KYTY_DISPATCH_KEYS): classify every dispatch against last frame's (renderCompute.cpp).
+inline std::atomic_bool g_dispatch_keys_on {std::getenv("KYTY_DISPATCH_KEYS") != nullptr};
 // Live `vma <path>`: writes the GPU allocator's detailed statistics (set by vma.cpp).
 inline void (*g_vma_report)(const char* path) = nullptr;
 // Live "images <path>": the texture cache's images as a tab-separated table (TextureCache::WriteReport).
@@ -664,14 +664,14 @@ inline std::atomic<uint64_t> g_pm4[256];
 inline void AddPm4(uint32_t opcode) {
 	// Only the render thread counts: no locked add. (A speculation's threads and state pass skip it: their unlocked adds
 	// to the render thread's counts moved its cache lines between up to ten threads on every packet.)
-	// (ARCH_SPECULATE unset or 0: only the render thread runs packets; the global first, no thread-local read.)
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 && !g_single_writer) return;
+	// (KYTY_SPECULATE unset or 0: only the render thread runs packets; the global first, no thread-local read.)
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 && !g_single_writer) return;
 	auto& value = g_pm4[opcode & 0xffu];
 	value.store(value.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
 }
-// `n` packets of one opcode at once (the weave's skip of a spliced part, ARCH_WEAVE_TURN_CUTS bit 8).
+// `n` packets of one opcode at once (the weave's skip of a spliced part, KYTY_WEAVE_TURN_CUTS bit 8).
 inline void AddPm4(uint32_t opcode, uint64_t n) {
-	if (arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 && !g_single_writer) return;
+	if (kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 && !g_single_writer) return;
 	auto& value = g_pm4[opcode & 0xffu];
 	value.store(value.load(std::memory_order_relaxed) + n, std::memory_order_relaxed);
 }

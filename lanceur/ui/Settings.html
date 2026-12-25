@@ -75,8 +75,8 @@ a{color:#f0a262}a:hover{color:#f6b27a}
         </div>
         <div class="op si-fg" data-tip-title="Multiplicateur">
           <span class="op-l">Multiplicateur</span>
-          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qFgx" data-quick="1" aria-label="Multiplicateur"><option value="a">Adaptatif</option><option value="2">x2</option><option value="3">x3</option><option value="4">x4</option><option value="5">x5</option><option value="6">x6</option></select></div>
-          <span class="op-t">Adaptatif ajoute juste ce qu’il faut pour atteindre la limite d’images, sans trop ralentir le jeu. x2 ajoute une image entre deux vraies, x4 en ajoute trois. FSR s’arrête à x2, DLSS va jusqu’à x6 sur une carte RTX 50.</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qFgx" data-quick="1" aria-label="Multiplicateur"><option value="2">x2</option><option value="3">x3</option><option value="4">x4</option><option value="5">x5</option><option value="6">x6</option></select></div>
+          <span class="op-t">x2 ajoute une image entre deux vraies, x4 en ajoute trois. Plus il est grand, plus le jeu lui-même ralentit. FSR s’arrête à x2, DLSS va jusqu’à x6 sur une carte RTX 50.</span>
         </div>
       <h2>Fréquence et écran</h2>
         <div class="op" data-tip-title="Limite d’images">
@@ -107,8 +107,8 @@ a{color:#f0a262}a:hover{color:#f6b27a}
       <h2>Textures</h2>
         <div class="op" data-tip-title="Qualité des textures">
           <span class="op-l">Qualité des textures</span>
-          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qTexq" data-quick="1" aria-label="Qualité des textures"><option value="2">Moyenne</option><option value="1">Haute</option><option value="0">Max</option></select></div>
-          <span class="op-t">Max est le détail d’origine. Haute et Moyenne adoucissent les surfaces proches, sans libérer de mémoire pour l’instant.</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qTexq" data-quick="1" aria-label="Qualité des textures"><option value="3">Basse (4 Go)</option><option value="2">Moyenne (6 Go)</option><option value="1">Haute (8 Go)</option><option value="0">Max (PS5)</option></select></div>
+          <span class="op-t">Réduit vraiment la VRAM des textures (comme Resident Evil) : Moyenne économise ~3,8 Go, Basse ~4 Go. Prend effet au redémarrage.</span>
         </div>
         <div class="op" data-tip-title="Finesse des textures">
           <span class="op-l">Finesse des textures</span>
@@ -126,10 +126,10 @@ a{color:#f0a262}a:hover{color:#f6b27a}
           <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qRelief" data-quick="1" aria-label="Relief (tessellation)"><option value="0">Désactivé</option><option value="1">PS5</option><option value="2">PS5 Pro</option><option value="3">Cinématique</option></select></div>
           <span class="op-t">Le relief des sols et des murs. PS5 est le réglage d’origine.</span>
         </div>
-        <div class="op" data-tip-title="Ombres des lumières" style="display:none">
+        <div class="op" data-tip-title="Ombres des lumières">
           <span class="op-l">Ombres des lumières</span>
-          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qSpot" data-quick="1" aria-label="Ombres des lumières"><option value="1">Moyen</option><option value="2">Complet</option></select></div>
-          <span class="op-t">Les ombres des lampes et des flammes. Moyen les calcule moins souvent et rend le jeu plus fluide.</span>
+          <div class="op-v"><button type="button" data-step="-1" aria-label="Précédent">◂</button><span class="op-c"></span><button type="button" data-step="1" aria-label="Suivant">▸</button><select id="qSpot" data-quick="1" aria-label="Ombres des lumières"><option value="0">Désactivé</option><option value="1">Moyen</option><option value="2">Complet</option></select></div>
+          <span class="op-t">Les ombres des lampes et des flammes. Moyen les calcule moins souvent et rend le jeu plus fluide. Sans elles, la lumière peut traverser les murs.</span>
         </div>
         <div class="op" data-tip-title="Ombres de contact">
           <span class="op-l">Ombres de contact</span>

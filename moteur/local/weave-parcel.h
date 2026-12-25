@@ -103,11 +103,11 @@ struct Made {
 	bool                    indexed    = false;
 	uint64_t                index_base = 0, index_bytes = 0;
 	bool                    cpu_indices = false; // its indices are a CPU-written range the turn uploads first
-	bool                    gbuffer     = false; // ARCH_FRAMEGEN: its vertex shader is a G-buffer one
-	// ARCH_WEAVE_TURN_CUTS bit 4 (Result::firsts_marked): the strand's first draw of its draw state, and of its (set,
+	bool                    gbuffer     = false; // KYTY_FRAMEGEN: its vertex shader is a G-buffer one
+	// KYTY_WEAVE_TURN_CUTS bit 4 (Result::firsts_marked): the strand's first draw of its draw state, and of its (set,
 	// draw state) (WeaveLists).
 	bool first_state = false, first_set = false;
-	// ARCH_WEAVE_CONTRACT (Result::contract): its draw state brings a target range its strand hadn't used (the turn
+	// KYTY_WEAVE_CONTRACT (Result::contract): its draw state brings a target range its strand hadn't used (the turn
 	// places its targets), and its (set, draw state) a set image range (the turn transits the set).
 	bool contract_state = false, contract_set = false;
 };
@@ -151,7 +151,7 @@ struct Lists {
 	std::vector<const void*> pipelines; // in first-bind order
 	std::vector<uint32_t>    touches;   // Result::touched indices, in last-use order
 	std::vector<const void*> placed;    // draw states whose targets were found in place, in last-use order
-	// ARCH_WEAVE_TURN_LISTS (Result::turn_listed): the made draws (Result::made indices) that are a first use of their
+	// KYTY_WEAVE_TURN_LISTS (Result::turn_listed): the made draws (Result::made indices) that are a first use of their
 	// strand's (Made::first_state, first_set) or begin a pass, ascending.
 	std::vector<uint32_t> events;
 };
@@ -162,13 +162,13 @@ struct Strand {
 	uint32_t                                     stretch = 0;
 	std::shared_ptr<LocalVulkanRecording::Apart> buffer; // null: discarded (a call didn't hold the marker)
 	Range                                        items, ranges, stamps, pipelines, touches, placed; // in Result::lists
-	Range                                        events; // in Result::lists (ARCH_WEAVE_TURN_LISTS; else empty)
+	Range                                        events; // in Result::lists (KYTY_WEAVE_TURN_LISTS; else empty)
 	uint64_t mapping = 0, registration = 0, resolution = 0; // its draws' least epochs
 	uint32_t log_first = 0;                                 // its first made draw's entry in Result::log.draws
 	// The registers at its first draw: at a strand that follows a hole, or is first seen past its first draw, the GPU
 	// thread's are compared with them whole, and the strand is cut on a difference.
 	Registers start;
-	// ARCH_WEAVE_CONTRACT: its draws marked (Made::contract_state, contract_set), none of its image ranges used at two
+	// KYTY_WEAVE_CONTRACT: its draws marked (Made::contract_state, contract_set), none of its image ranges used at two
 	// layouts; at value 1 its target and transit needs left to those marks.
 	bool contract = false;
 };
@@ -177,7 +177,7 @@ struct Strand {
 // from a 64-byte boundary) that changed since the previous made draw, with their values at its end; its draw packets
 // and the draws they make; and the other packets before it by opcode (LiveCounters::AddPm4 at the skip). The GPU thread
 // skips a spliced part's packets by applying the last write of each block (block_next). Made only while
-// arch_local_write_guard_mode != 1; without it (`on` false) the GPU thread passes the spliced packets one by one.
+// kyty_local_write_guard_mode != 1; without it (`on` false) the GPU thread passes the spliced packets one by one.
 inline constexpr uint32_t LogBlockBytes = 64;
 struct RegisterLog {
 	struct Draw {
@@ -185,7 +185,7 @@ struct RegisterLog {
 		uint32_t        packets = 0, draws = 0;         // its draw packets, and the draws they make
 		uint32_t        opcode = 0;                     // its draw packets' opcode
 		const uint32_t* last   = nullptr;               // its last draw packet (the guest's)
-		// The draw packets and draws of the log's draws up to and including this one (ARCH_WEAVE_TURN_CUTS bit 8).
+		// The draw packets and draws of the log's draws up to and including this one (KYTY_WEAVE_TURN_CUTS bit 8).
 		uint32_t packets_sum = 0, draws_sum = 0;
 	};
 	struct Count {
@@ -199,7 +199,7 @@ struct RegisterLog {
 	bool                  on = false;
 };
 
-// With page chains (ARCH_WEAVE_PAGE_CHAINS): a page a worker read, and the newest of the pieces it read there, each
+// With page chains (KYTY_WEAVE_PAGE_CHAINS): a page a worker read, and the newest of the pieces it read there, each
 // piece [begin, end) within the page and chained to the page's piece before it (UINT32_MAX ends the chain).
 struct ChainPage {
 	uint64_t page = 0; // its number (address >> 12)
@@ -216,7 +216,7 @@ struct Result {
 	std::vector<HeldUse>                       held_uses;
 	std::vector<HeldBuffer>                    held_buffers;
 	std::vector<RingUse>                       ring_uses;
-	std::vector<RingUse>                       table_copies; // ARCH_TABLE_UPLOAD: its new slab copies (none shared)
+	std::vector<RingUse>                       table_copies; // KYTY_TABLE_UPLOAD: its new slab copies (none shared)
 	std::vector<uint32_t>                      held_words; // five a held use
 	std::vector<Touch>                         touched;
 	std::vector<Touch>                         touched_unique; // each buffer once: touched at the open
@@ -230,20 +230,20 @@ struct Result {
 	std::vector<std::pair<uint64_t, uint64_t>> pages;   // the byte ranges read, [begin, end), sorted and merged
 	std::vector<const void*>                   objects; // the made draws' pairs, sets and draw states, sorted, unique
 	std::vector<uint64_t>                      copies_used; // the linear copies read through (their records)
-	// ARCH_WEAVE_TURN_CUTS bit 2 as its worker began (`cpu_index_listed`): the made draws whose indices are a CPU-written
+	// KYTY_WEAVE_TURN_CUTS bit 2 as its worker began (`cpu_index_listed`): the made draws whose indices are a CPU-written
 	// range (Made::cpu_indices), ascending, each once. The strand test walks them instead of every draw.
 	std::vector<uint32_t> cpu_index_draws;
 	bool                  cpu_index_listed = false;
-	// ARCH_WEAVE_TURN_CUTS bit 4 as its worker began: its end marked each strand's firsts (Made::first_state, first_set).
+	// KYTY_WEAVE_TURN_CUTS bit 4 as its worker began: its end marked each strand's firsts (Made::first_state, first_set).
 	bool firsts_marked = false;
-	// ARCH_WEAVE_TURN_LISTS bit 2 or 4 as its worker began, with firsts_marked: its end listed each strand's events.
+	// KYTY_WEAVE_TURN_LISTS bit 2 or 4 as its worker began, with firsts_marked: its end listed each strand's events.
 	bool turn_listed = false;
-	// ARCH_WEAVE_CONTRACT as its worker began (Weave::Contract(): 0 to 3).
+	// KYTY_WEAVE_CONTRACT as its worker began (Weave::Contract(): 0 to 3).
 	uint32_t contract = 0;
-	// ARCH_WEAVE_SECONDARIES at 1 (with the device's maintenance7) as its worker began: each whole strand in one pass
+	// KYTY_WEAVE_SECONDARIES at 1 (with the device's maintenance7) as its worker began: each whole strand in one pass
 	// recorded by it as a secondary too (RenderExecutor::WeaveSecondary).
 	bool secondaries = false;
-	// The form its worker noted in, set as it began (ARCH_WEAVE_PAGE_CHAINS) and followed by its end and the open:
+	// The form its worker noted in, set as it began (KYTY_WEAVE_PAGE_CHAINS) and followed by its end and the open:
 	// with `chains`, the bytes read are pieces chained by page, the pages sorted at the end, and `pages` holds their
 	// page-edge ranges, merged; without, `pages` holds the bytes read as above. `chains_fell_back`: its pages outgrew
 	// the worker's page table, so from there it noted today's way (`chains` false; counted at the open).

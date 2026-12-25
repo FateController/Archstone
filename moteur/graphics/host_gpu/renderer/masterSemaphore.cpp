@@ -26,7 +26,7 @@ MasterSemaphore::MasterSemaphore(GraphicContext& graphics): m_graphics(graphics)
 	const auto result = m_graphics.device.createSemaphore(&create_info, nullptr, &m_semaphore);
 	EXIT_NOT_IMPLEMENTED(result != vk::Result::eSuccess || m_semaphore == nullptr);
 
-	const char* setting = std::getenv("ARCH_TIMELINE_WATCHER");
+	const char* setting = std::getenv("KYTY_TIMELINE_WATCHER");
 	if (setting != nullptr && setting[0] != '\0') {
 		m_watched = setting[0] == '1';
 	} else {
@@ -51,7 +51,7 @@ MasterSemaphore::MasterSemaphore(GraphicContext& graphics): m_graphics(graphics)
 		if (!told.exchange(true)) {
 			std::printf("Timeline reads: %.2f us each%s: %s\n", us,
 			            system_call ? ", a system call (RADV)" : "",
-			            m_watched ? "a thread watches the GPU's progress (ARCH_TIMELINE_WATCHER=0: "
+			            m_watched ? "a thread watches the GPU's progress (KYTY_TIMELINE_WATCHER=0: "
 			                        "read where asked)"
 			                      : "read where asked");
 			std::fflush(stdout);
@@ -80,7 +80,7 @@ void MasterSemaphore::Publish(uint64_t counter) noexcept {
 // The watcher: each tick past the known one waited for (one not submitted yet too: a timeline wait may come first),
 // then the timeline read once (the GPU may be further).
 void MasterSemaphore::Watch(const std::stop_token& stop) {
-	LocalPlatform::SetThreadName("Arch.Timeline");
+	LocalPlatform::SetThreadName("Kyty.Timeline");
 	while (!stop.stop_requested()) {
 		const uint64_t        next = KnownGpuTick() + 1;
 		vk::SemaphoreWaitInfo wait_info {};
@@ -128,10 +128,10 @@ void MasterSemaphore::Wait(uint64_t tick) {
 	wait_info.pSemaphores    = &m_semaphore;
 	wait_info.pValues        = &tick;
 
-	// (A tick that does not come says every 5 s where the timeline is: a stalled GPU, 8 GB sim 10-12. ARCH_STALL_SECONDS:
+	// (A tick that does not come says every 5 s where the timeline is: a stalled GPU, 8 GB sim 10-12. KYTY_STALL_SECONDS:
 	// another period - under Windows' 2 s GPU timeout, a hung GPU is reported before the reset.)
 	static const uint64_t StallSeconds = [] {
-		const char* value = std::getenv("ARCH_STALL_SECONDS");
+		const char* value = std::getenv("KYTY_STALL_SECONDS");
 		const auto  seconds = value != nullptr ? std::strtoull(value, nullptr, 10) : 0;
 		return seconds != 0 ? seconds : uint64_t {5};
 	}();

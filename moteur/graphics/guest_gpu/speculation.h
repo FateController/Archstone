@@ -23,21 +23,21 @@
 extern "C" {
 // 1: graphics command buffers are translated speculatively and committed; 3: the graphics queue's command buffers
 // queued after one translated ahead; 4: ahead on the speculation's threads, from when they are submitted
-// (ARCH_SPECULATE).
-extern volatile std::atomic_uint32_t arch_local_speculate_mode;
-// ARCH_SPECULATE=4: its threads (ARCH_SPECULATE_THREADS).
-extern volatile std::atomic_uint32_t arch_local_speculate_threads;
+// (KYTY_SPECULATE).
+extern volatile std::atomic_uint32_t kyty_local_speculate_mode;
+// KYTY_SPECULATE=4: its threads (KYTY_SPECULATE_THREADS).
+extern volatile std::atomic_uint32_t kyty_local_speculate_threads;
 }
 
 namespace Libs::Graphics {
 
 class StreamBuffer;
 
-// ARCH_SPEC_DRAW_INDIRECT_VERIFY: a sampled DRAW_INDIRECT table draw against what the normal path would draw there (on
+// KYTY_SPEC_DRAW_INDIRECT_VERIFY: a sampled DRAW_INDIRECT table draw against what the normal path would draw there (on
 // the GPU thread, where its arguments are current; graphicsRun.cpp).
 void VerifyDrawIndirect(RenderContext& renderer, const Spec::DrawIndirectVerify& entry);
 
-// Speculative translation of graphics command buffers (ARCH_SPECULATE, docs/PARALLEL-TRANSLATION.md): a command
+// Speculative translation of graphics command buffers (KYTY_SPECULATE, docs/PARALLEL-TRANSLATION.md): a command
 // buffer is translated into command buffers of its own, by its own processor and executors, without changing what
 // other translations see (src/local/speculation-state.h), then committed in guest order: the uploads, page-table
 // preparation and image transitions its work needs before it, its command buffers, then the effects it noted after.
@@ -49,15 +49,15 @@ void VerifyDrawIndirect(RenderContext& renderer, const Spec::DrawIndirectVerify&
 // (RenderExecutor::ReadCatalogOf); its holes and the rest of the command buffer are translated by those.
 class Speculation {
 public:
-	// `interrupt_id`: the queue's processor's (0: the graphics queue; an async compute queue's: ARCH_SPECULATE_ASYNC);
+	// `interrupt_id`: the queue's processor's (0: the graphics queue; an async compute queue's: KYTY_SPECULATE_ASYNC);
 	// `base`: the first speculation thread's packet slot and executor role less one (after another speculation's).
-	// `pass_thread`: ARCH_SPEC_PASS_THREAD, one translator after the `threads` that takes only the state pass.
+	// `pass_thread`: KYTY_SPEC_PASS_THREAD, one translator after the `threads` that takes only the state pass.
 	explicit Speculation(RenderContext& renderer, int interrupt_id = 0, uint32_t base = 0, uint32_t threads = 0,
 	                     bool pass_thread = false);
 	// Its translators (the workers and the pass thread): the next instance's packet slots and roles start after them.
 	[[nodiscard]] uint32_t TranslatorCount() const { return static_cast<uint32_t>(m_translators.size()); }
 	~Speculation();
-	ARCH_CLASS_NO_COPY(Speculation);
+	KYTY_CLASS_NO_COPY(Speculation);
 	// (Tooling, the live mode toggle: on the GPU thread, between submissions.) The threads stopped and every result not
 	// committed finished as a lost one (Finish: its recorded command buffers discarded, their ticks given up, its
 	// pending writes dropped, the live count down), so the destructor waits for no tick that will never be submitted.
@@ -86,13 +86,13 @@ public:
 		bool                      reset = false;
 		Kind                      kind  = Kind::Graphics;
 	};
-	// ARCH_SPECULATE=3 (run-ahead): the command buffer committed from its start as TranslateAndCommit does, from the
+	// KYTY_SPECULATE=3 (run-ahead): the command buffer committed from its start as TranslateAndCommit does, from the
 	// speculation translated ahead for it when that started from the state `cp` has, and the graphics queue's command
 	// buffers queued after it (`queued`, in order) translated ahead, each from the state the one before leaves (and with
 	// its pending guest memory writes: Spec::State::previous).
 	[[nodiscard]] Outcome CommitAhead(CommandProcessor& cp, const Job& job, std::span<const Job> queued,
 	                                  Pm4Execution& execution);
-	// ARCH_SPECULATE=4: the graphics queue's submissions, as they are submitted (Push), pass a state pass (in order:
+	// KYTY_SPECULATE=4: the graphics queue's submissions, as they are submitted (Push), pass a state pass (in order:
 	// the processor state each leaves, CommandProcessor::SetStateOnly), which cuts them into chunks (ChunkWork draws
 	// and dispatches) whose start states and positions it gives, and the speculation's threads translate the chunks,
 	// each from the state the pass gave it (reading through the pending writes of the chunk before: its translation, or
@@ -108,7 +108,7 @@ public:
 	// lock, taken and released here; the caller holds no other instance's).
 	[[nodiscard]] bool    FrontReady(uint64_t serial, uint32_t chunk);
 	static constexpr uint32_t ChunkWork = 128;
-	// ARCH_SPEC_CHUNK_IN_ORDER (live spec_chunk_in_order, default off): a chunk the state pass has not cut when the GPU
+	// KYTY_SPEC_CHUNK_IN_ORDER (live spec_chunk_in_order, default off): a chunk the state pass has not cut when the GPU
 	// thread comes for it ("not passed yet") is translated in order up to where the pass will end it (ChunkWork draws
 	// and dispatches from its start), not to the command buffer's end; the chunks after it stay the speculation's
 	// threads' (~1.3 ms of in-order translation each, 0.4-0.9 ms a frame at the arch, 1 Nov).
@@ -119,7 +119,7 @@ public:
 	// commits).
 	[[nodiscard]] Spec::EffectsLog& Log() noexcept { return m_log; }
 	[[nodiscard]] static uint64_t NowNs() noexcept;
-	// The GPU thread (ARCH_SPEC_GPU_AFFINITY, live spec_gpu_affinity; on under ARCH_SPECULATE=4): its CPUs without the
+	// The GPU thread (KYTY_SPEC_GPU_AFFINITY, live spec_gpu_affinity; on under KYTY_SPECULATE=4): its CPUs without the
 	// speculation workers' cores, taken at a guest flip in mode 4 and given back out of it (speculation.cpp).
 	static void GpuThreadAffinityAtFlip();
 
@@ -194,13 +194,13 @@ private:
 	};
 	// What translates: a processor, executors that read the graphics queue's catalog, upload rings, its finished
 	// results (for reuse) and what the commits released of them (pending tick, tick: applied before its next
-	// translation, on its thread); its thread (ARCH_SPECULATE=4; the first translates on the GPU thread in modes 1 and
+	// translation, on its thread); its thread (KYTY_SPECULATE=4; the first translates on the GPU thread in modes 1 and
 	// 3), the serial it translates, its latest result (the commits unlink it), when the translation going on began
 	// (m_clock; 0: none: it walks no speculation before it).
 	struct Translator {
 		explicit Translator(RenderContext& renderer, uint32_t number, int interrupt_id);
 		uint32_t                                   index = 0;
-		bool                                       pass_only = false; // (ARCH_SPEC_PASS_THREAD: the state pass's own thread)
+		bool                                       pass_only = false; // (KYTY_SPEC_PASS_THREAD: the state pass's own thread)
 		std::unique_ptr<RenderExecutor>            draw, compute;
 		RenderContext::Executors                   executors;
 		std::unique_ptr<CommandProcessor>          cp;
@@ -253,7 +253,7 @@ private:
 	// (`since`: the epochs to check from instead of the result's: Changed's stamps, mode 4, the call after Before.)
 	[[nodiscard]] const char* Changed(const Result& result, size_t index, bool skip_registered = false,
 	                                  const Epochs* since = nullptr) const;
-	// ARCH_SPECULATE=4 (Spec::State::reloc_on): whether a segment Changed() stopped with `why` passes with its
+	// KYTY_SPECULATE=4 (Spec::State::reloc_on): whether a segment Changed() stopped with `why` passes with its
 	// relocatable buffer references patched: each range a registration moved over is covered whole by them, each resolves
 	// to one live registered buffer now, and no other buffer reference of the segment has a range a registration moved
 	// over. RelocPatch writes them (after its Before, before its splice); false: stop as before. RelocPatch's non-null
@@ -265,7 +265,7 @@ private:
 	[[nodiscard]] bool SampledLevelsMapped(const Spec::ImageUse& use, uint64_t mapping) const;
 	// The segments committed, the holes after them run: all, or up to what the work after it no longer holds
 	// (Result::next: the segments committed).
-	// Under ARCH_SPECULATE=4 (Spec::State::read_values_on): whether a clean read of segment `index` that a processor
+	// Under KYTY_SPECULATE=4 (Spec::State::read_values_on): whether a clean read of segment `index` that a processor
 	// write was logged over since the speculation began still gives the translation's bytes.
 	[[nodiscard]] bool     ReadValuesHold(const Result& result, size_t index, const Spec::Range& read) const;
 	[[nodiscard]] Progress CommitSegments(Result& result, CommandProcessor& cp);
@@ -275,15 +275,15 @@ private:
 	// The hole translated the normal way: changed what the work after it assumed, or a wait not satisfied yet.
 	// `copy_state` false: `cp` is already at the hole in the state it runs from (a segment run as a hole, its state checked).
 	[[nodiscard]] HoleRun RunHole(Result& result, CommandProcessor& cp, size_t index, bool copy_state = true);
-	// Under ARCH_SPECULATE=4: segment `index`, which Changed stopped, run by `cp` the normal way
+	// Under KYTY_SPECULATE=4: segment `index`, which Changed stopped, run by `cp` the normal way
 	// as a hole (its recorded work dropped), so the commit can go on; NotTaken: the stop stands, nothing run. Reached or
 	// NotReached: result.resume_at is where `cp` stopped. Blocked: stopped at a wait inside it not satisfied yet
 	// (result.resume_at there); `resume` goes on from there.
 	[[nodiscard]] AsHole SegmentAsHole(Result& result, CommandProcessor& cp, size_t index, bool resume = false);
-	// At segment `index`'s commit (ARCH_SPECULATE=4): why a word it read from the journal that an earlier segment's
+	// At segment `index`'s commit (KYTY_SPECULATE=4): why a word it read from the journal that an earlier segment's
 	// write gave no longer holds (null: all hold).
 	[[nodiscard]] const char* JournalReadsMoved(const Result& result, size_t index) const;
-	// ARCH_SPECULATE=4: a speculation thread; the state pass of a submission (the state it starts from, null: none to
+	// KYTY_SPECULATE=4: a speculation thread; the state pass of a submission (the state it starts from, null: none to
 	// translate, or the pass could not follow it); the state pass on from the GPU thread's last submission when it
 	// cannot follow or is behind (under m_mutex).
 	void AheadRun(Translator& translator);
@@ -309,14 +309,14 @@ private:
 	// The segments from `first` on dropped (none of them submitted), and what the result fenced given the tick of the
 	// scheduler's open command buffer (after all it submitted); the result kept for reuse.
 	void Finish(std::unique_ptr<Result> result, size_t first);
-	// ARCH_SPEC_RESULT_POOL_CAP: a result taken out of a translator's `free` freed (its recorder destroyed; on the
+	// KYTY_SPEC_RESULT_POOL_CAP: a result taken out of a translator's `free` freed (its recorder destroyed; on the
 	// thread that translates with it).
 	void FreeResult(std::unique_ptr<Result> result);
 	void Report();
 
 	RenderContext&                           m_renderer;
 	std::vector<std::unique_ptr<Translator>> m_translators;
-	bool                                     m_pass_thread = false; // (ARCH_SPEC_PASS_THREAD: the last of m_translators)
+	bool                                     m_pass_thread = false; // (KYTY_SPEC_PASS_THREAD: the last of m_translators)
 	std::deque<std::unique_ptr<Result>>      m_ahead;     // translated ahead (under m_mutex in mode 4)
 	// (Mode 4) moved by every worker's push into m_ahead (written under m_mutex: no locked add): CommitReady's spin.
 	std::atomic<uint64_t>                    m_ahead_gen {0};
@@ -335,12 +335,12 @@ private:
 	// Time (ns) translating the segments committed and the others, committing (holes apart), in holes, in the graphics
 	// queue; the frame of the last report.
 	uint64_t m_kept_ns = 0, m_lost_ns = 0, m_commit_ns = 0, m_hole_ns = 0, m_queue_ns = 0, m_report_frame = 0;
-	uint32_t m_held_commits = 0; // commits since the last flush (ARCH_SPECULATE_FLUSH_EVERY; this instance's)
-	uint32_t m_stamp_trim_commits = 0; // commits since the stamps' leaves were last looked at (ARCH_SPEC_STAMP_TRIM)
+	uint32_t m_held_commits = 0; // commits since the last flush (KYTY_SPECULATE_FLUSH_EVERY; this instance's)
+	uint32_t m_stamp_trim_commits = 0; // commits since the stamps' leaves were last looked at (KYTY_SPEC_STAMP_TRIM)
 	verrous::mutex m_mutex;
 	bool       m_quit  = false;
 	uint64_t   m_clock = 0; // (under m_mutex) orders translations beginning and results retired
-	// ARCH_SPECULATE=4 (under m_mutex): the submissions the GPU thread has not done; the state pass's processor, the
+	// KYTY_SPECULATE=4 (under m_mutex): the submissions the GPU thread has not done; the state pass's processor, the
 	// last submission it passed, which pass (a pass that went wrong starts another: what began from it is dropped),
 	// whether a thread runs it and whether it cannot follow the submission broken_at; the last submission the GPU
 	// thread took the normal way and the last it did, with its state after it.
@@ -370,7 +370,7 @@ private:
 	// (The report's: the late target stops whose segment has no pending target that clears: no DCC clear its acquisition
 	// consumes, no layered-depth draw, whose acquisition may clear.)
 	uint64_t                          m_target_noclear = 0;
-	// (Why SegmentAsHole last said NotTaken, as a stop reason's suffix; null: not under ARCH_SPECULATE=4.)
+	// (Why SegmentAsHole last said NotTaken, as a stop reason's suffix; null: not under KYTY_SPECULATE=4.)
 	const char*                       m_not_taken = nullptr;
 	// (The report's: the GPU thread's time waiting for a translation; from a push to its translation's start; the
 	// translations by duration: < 0.5, 1, 2, 4, 8 ms and longer, and the longest.)

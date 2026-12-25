@@ -9,7 +9,7 @@
 #include "graphics/host_gpu/regionManager.h"
 #include "anti-lag.h"
 #include "async-upload.h"
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 #include "vulkan-recording.h"
 #include "device-fault.h"
 #endif
@@ -23,34 +23,34 @@
 #include <optional>
 
 extern "C" {
-// Dispatches recorded per submission (ARCH_DISPATCH_BATCH).
-volatile std::atomic_uint32_t arch_local_dispatch_batch {128};
-// Draws recorded per submission (ARCH_DRAW_BATCH, 0: no limit): about 0.5 ms of translated draws.
-volatile std::atomic_uint32_t arch_local_draw_batch {256};
+// Dispatches recorded per submission (KYTY_DISPATCH_BATCH).
+volatile std::atomic_uint32_t kyty_local_dispatch_batch {128};
+// Draws recorded per submission (KYTY_DRAW_BATCH, 0: no limit): about 0.5 ms of translated draws.
+volatile std::atomic_uint32_t kyty_local_draw_batch {256};
 // Buffer uploads of pages dirty since before the open command buffer began go into its upload prologue
 // (CommandScheduler::UploadPrologue).
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_upload_prologue {1};
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_upload_prologue {1};
 // 0: refresh the master timeline before every drain attempt.
 // 1: prove the pending-operation queue empty before the timeline query and the
 //    operation lock. Draws and dispatches call this with nothing to retire.
-volatile std::atomic<uint32_t> arch_local_pending_drain_mode {1};
+volatile std::atomic<uint32_t> kyty_local_pending_drain_mode {1};
 // Flush points nothing waits on (a label without an interrupt, the end of a queue's slice) leave the open buffer open
-// while the GPU still runs work it was handed (CommandScheduler::DeferrableFlush; ARCH_FLUSH_DEFER=0: flush at once).
-[[gnu::used]] volatile std::atomic<uint32_t> arch_local_flush_defer {2};
+// while the GPU still runs work it was handed (CommandScheduler::DeferrableFlush; KYTY_FLUSH_DEFER=0: flush at once).
+[[gnu::used]] volatile std::atomic<uint32_t> kyty_local_flush_defer {2};
 }
 
 extern "C" {
-extern volatile std::atomic_uint32_t arch_local_speculate_mode; // ARCH_SPECULATE (graphics/guest_gpu/speculation.cpp)
+extern volatile std::atomic_uint32_t kyty_local_speculate_mode; // KYTY_SPECULATE (graphics/guest_gpu/speculation.cpp)
 }
 
 namespace Libs::Graphics {
 
 static thread_local CommandScheduler* g_deferred_callback_scheduler = nullptr;
 static thread_local CommandScheduler::Recorder* t_recorder           = nullptr;
-// (ARCH_SPECULATE unset or 0: no recorder on any thread. The global is read first, so mode 0's per-draw and per-bind
+// (KYTY_SPECULATE unset or 0: no recorder on any thread. The global is read first, so mode 0's per-draw and per-bind
 // callers read no thread-local, as the base.)
 static CommandScheduler::Recorder* Rec() noexcept {
-	return arch_local_speculate_mode.load(std::memory_order_relaxed) != 0 ? t_recorder : nullptr;
+	return kyty_local_speculate_mode.load(std::memory_order_relaxed) != 0 ? t_recorder : nullptr;
 }
 
 namespace {
@@ -140,7 +140,7 @@ CommandScheduler::CommandScheduler(RenderContext& context, GraphicContext& graph
       m_command_pool(graphics, m_master), m_command(*this), m_prologue(*this),
       m_priority_thread([this](std::stop_token stop) { PriorityOperationsThread(stop); }),
       m_tick_monitor([this](std::stop_token stop) {
-	      LocalPlatform::SetThreadName("Arch.TickMon");
+	      LocalPlatform::SetThreadName("Kyty.TickMon");
 	      {
 		      vk::QueryPoolCreateInfo info {};
 		      info.queryType  = vk::QueryType::eTimestamp;
@@ -215,7 +215,7 @@ void CommandScheduler::CompleteDispatch() {
 	// the same chain barriers at any size. (A recorder's buffers are submitted later, whole.)
 	if (Rec() != nullptr) return;
 	if (FlushedDeferred(4)) return;
-	const auto batch = std::clamp(arch_local_dispatch_batch.load(std::memory_order_relaxed), 1u, 65536u);
+	const auto batch = std::clamp(kyty_local_dispatch_batch.load(std::memory_order_relaxed), 1u, 65536u);
 	if (++m_recorded_dispatches < batch) {
 		return;
 	}
@@ -241,7 +241,7 @@ void CommandScheduler::CompleteDispatch() {
 // next frame, where the next frame's culling readbacks waited for it.
 void CommandScheduler::CompleteDraws(uint32_t draws) {
 	if (Rec() == nullptr && FlushedDeferred(draws)) return;
-	const auto batch = arch_local_draw_batch.load(std::memory_order_relaxed);
+	const auto batch = kyty_local_draw_batch.load(std::memory_order_relaxed);
 	if (Rec() != nullptr || batch == 0 || (m_recorded_draws += draws) < batch) {
 		return;
 	}
@@ -277,7 +277,7 @@ bool CommandScheduler::GpuBusy() {
 }
 
 // A flush point nothing waits on (a label without an interrupt, the end of a queue's slice: CommandProcessor::
-// BufferFlushDeferrable) while the GPU has arch_local_flush_defer (or more) submissions still to run: the buffer stays
+// BufferFlushDeferrable) while the GPU has kyty_local_flush_defer (or more) submissions still to run: the buffer stays
 // open, and goes with the next flush, or once the GPU is down to its last submission (FlushedDeferred: asked every 16
 // draws or 4 dispatches, so it never runs dry waiting for this one), or before the GPU thread waits for work
 // (FlushDeferred). Each submission costs the GPU a drain between back-to-back command buffers (~8 us) and the recording
@@ -286,7 +286,7 @@ bool CommandScheduler::GpuBusy() {
 // (Ended as a submission ends it: the render pass and a compute chain's pending barrier, so the commands after it are
 // recorded as they would be into the next buffer.)
 void CommandScheduler::DeferrableFlush() {
-	if (const auto backlog = arch_local_flush_defer.load(std::memory_order_relaxed);
+	if (const auto backlog = kyty_local_flush_defer.load(std::memory_order_relaxed);
 	    backlog != 0 && Rec() == nullptr && !m_command.IsInvalid() && BacklogAtLeast(backlog)) {
 		m_command.EndRendering();
 		(void)m_command.Handle();
@@ -455,7 +455,7 @@ void CommandScheduler::PopPendingOperations() {
 	// Refresh() issues a Vulkan timeline query and the drain takes the operation
 	// mutex, so let an atomic count prove there is nothing to retire first. The
 	// count is only a hint: the queue is still re-checked under the lock.
-	if (arch_local_pending_drain_mode.load(std::memory_order_relaxed) != 0) {
+	if (kyty_local_pending_drain_mode.load(std::memory_order_relaxed) != 0) {
 		if (m_pending_operation_count.load(std::memory_order_acquire) == 0) return;
 		// Nor while the oldest waits for a submission the driver has not been handed yet (the open buffer, or one still
 		// with the recording worker: the GPU cannot have run it), and no timeline read when the GPU was seen past it
@@ -619,7 +619,7 @@ CommandBuffer& CommandScheduler::BeginCommand() {
 	return m_command;
 }
 
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 namespace {
 // vkEndCommandBuffer + vkQueueSubmit executed by the recording worker, in order with
 // the commands it has replayed. The tick is assigned on the producer as before.
@@ -635,7 +635,7 @@ struct DeferredSubmit {
 	VkSemaphore          signal_semaphores[SubmitInfo::MaxSemaphores];
 	uint64_t             signal_ticks[SubmitInfo::MaxSemaphores];
 	uint64_t             tick;
-	uint64_t             upload_sequence; // ARCH_ASYNC_UPLOAD copies these buffers read
+	uint64_t             upload_sequence; // KYTY_ASYNC_UPLOAD copies these buffers read
 	uint32_t             timestamp_slot;  // live trace (the last buffer the stream ends)
 	std::atomic<uint64_t>* driver_tick;   // CommandScheduler::m_driver_tick (GpuBusy)
 	// Last: the stream copies count of them (offsetof + count entries), not MaxSubmitEntries.
@@ -707,7 +707,7 @@ void ReplayDiscard(std::span<const LocalVulkanRecording::Segment> segments,
 #endif
 
 vk::CommandBuffer CommandScheduler::UploadPrologue(uint64_t last_dirty, uint64_t written_serial) {
-	if (Rec() != nullptr || arch_local_upload_prologue.load(std::memory_order_relaxed) == 0 ||
+	if (Rec() != nullptr || kyty_local_upload_prologue.load(std::memory_order_relaxed) == 0 ||
 	    m_command.IsInvalid() || last_dirty > m_command_clock || written_serial == m_command_serial)
 		return nullptr;
 	if (m_prologue.IsInvalid()) {
@@ -741,7 +741,7 @@ uint64_t CommandScheduler::Submit(SubmitInfo submit) {
 	if (Rec() != nullptr) throw RecorderRefusal {"Submit"};
 	EXIT_IF(m_command.IsInvalid());
 	m_command.EndRendering();
-	if (m_epilogue_hook) m_epilogue_hook(m_command); // (ARCH_FEEDBACK_BATCH)
+	if (m_epilogue_hook) m_epilogue_hook(m_command); // (KYTY_FEEDBACK_BATCH)
 	// A compute chain's pending barrier closes this buffer (left pending, the next Begin recorded it into a buffer
 	// that had not begun).
 	(void)m_command.Handle();
@@ -762,7 +762,7 @@ uint64_t CommandScheduler::Submit(SubmitInfo submit) {
 }
 
 uint64_t CommandScheduler::SubmitBuffers(std::span<const SubmitEntry> entries, SubmitInfo submit) {
-	// The work may run once submitted: the pages it writes are read-protected first. ARCH_SPEC_PROTECT_ASYNC (mode 4): by
+	// The work may run once submitted: the pages it writes are read-protected first. KYTY_SPEC_PROTECT_ASYNC (mode 4): by
 	// the upload worker, ahead of the upload sequence taken below, which the work waits for
 	// (PageManager::FlushDeferredProtectionAtSubmit).
 	PageManager::HandPush push = nullptr;
@@ -775,7 +775,7 @@ uint64_t CommandScheduler::SubmitBuffers(std::span<const SubmitEntry> entries, S
 	        submit.num_signal_semaphores >= SubmitInfo::MaxSemaphores);
 	EXIT_IF(m_graphics.queue == nullptr || entries.empty() || entries.size() > MaxSubmitEntries);
 
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	if (LocalVulkanRecording::DeferredSubmitEnabled()) {
 		DeferredSubmit deferred {};
 		// This thread alone allocates ticks and the worker submits them in stream order: no queue
@@ -846,7 +846,7 @@ uint64_t CommandScheduler::SubmitBuffers(std::span<const SubmitEntry> entries, S
 		submit_info.pCommandBuffers      = buffers.data();
 		submit_info.signalSemaphoreCount = submit.num_signal_semaphores;
 		submit_info.pSignalSemaphores    = submit.signal_semaphores.data();
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 		static_assert(sizeof(vk::CommandBuffer) == sizeof(VkCommandBuffer));
 		DeviceFault::NoteSubmit((uint64_t)(static_cast<VkSemaphore>(m_master.Handle())), tick, // NOLINT
 		                        reinterpret_cast<const VkCommandBuffer*>(buffers.data()),
@@ -901,7 +901,7 @@ void CommandScheduler::BeginRecording(Recorder& recorder, HW::Context& registers
 	auto& command = *recorder.command;
 	command.Bind(registers, user_config, shaders);
 	if (!command.IsInvalid()) return;
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	if (recorder.packets) {
 		// Worker packets: no command buffer; the commands go to this thread's passive producer, against the placeholder.
 		LocalVulkanRecording::BeginSegment();
@@ -939,7 +939,7 @@ void CommandScheduler::BeginRecording(Recorder& recorder, HW::Context& registers
 	recorder.open                  = index;
 	command.m_buffer               = recorder.buffers[index].first;
 	command.Begin();
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	recorder.begin_work = LocalVulkanRecording::RecordedWork(); // (after its begin: what it records is counted from here)
 #endif
 }
@@ -947,7 +947,7 @@ void CommandScheduler::BeginRecording(Recorder& recorder, HW::Context& registers
 void CommandScheduler::EndRecording(Recorder& recorder) {
 	auto& command = *recorder.command;
 	if (command.IsInvalid()) return;
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	if (recorder.open == Recorder::PacketsOpen) {
 		Recorder::Recorded recorded {.index = SIZE_MAX, .ended = true};
 		recorded.packets = true;
@@ -977,12 +977,12 @@ void CommandScheduler::EndRecording(Recorder& recorder) {
 	command.EndRendering();
 	(void)command.Handle(); // (a pending compute chain barrier)
 	Recorder::Recorded recorded {.index = recorder.open, .timestamp_slot = command.m_timestamp_slot};
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	recorded.empty = empty && LocalVulkanRecording::RecordedWork() == recorder.begin_work;
 #else
 	(void)empty;
 #endif
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	// Through a recording stream the commands are replayed later: the submission ends the buffer, in order.
 	const bool streamed = LocalVulkanRecording::DeferredSubmitEnabled() && !recorder.own_thread;
 #else
@@ -1002,11 +1002,11 @@ uint64_t CommandScheduler::SubmitRecorded(Recorder& recorder, size_t count) {
 	// This scheduler's open buffer first (its commands precede the recorded ones), its next one begun after them:
 	// what is recorded into a buffer is fenced with the tick the buffer is submitted with (CurrentTick).
 	CheckActive();
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	if (count > 0 && recorder.recorded.front().packets) return SpliceRecorded(recorder, count);
 #endif
 	const bool open = !m_command.IsInvalid();
-	// ARCH_SPECULATE_KEEP_PASS (live speculate_keep_pass, on by default under ARCH_SPECULATE=4): a segment that
+	// KYTY_SPECULATE_KEEP_PASS (live speculate_keep_pass, on by default under KYTY_SPECULATE=4): a segment that
 	// recorded nothing (its buffers empty: two holes with only state between them) does not close the open buffer: its
 	// buffers are dropped and the open buffer, with its render pass, goes on into the next hole. Nothing is submitted:
 	// no tick (the dropped buffers read none of the translation's rings; its earlier segments' ticks cover those).
@@ -1025,7 +1025,7 @@ uint64_t CommandScheduler::SubmitRecorded(Recorder& recorder, size_t count) {
 	size_t                                    n = 0;
 	if (open) {
 		m_command.EndRendering();
-		if (m_epilogue_hook) m_epilogue_hook(m_command); // (ARCH_FEEDBACK_BATCH)
+		if (m_epilogue_hook) m_epilogue_hook(m_command); // (KYTY_FEEDBACK_BATCH)
 		(void)m_command.Handle(); // (a pending compute chain barrier closes it, as Submit's)
 		if (!m_prologue.IsInvalid()) entries[n++] = ClosePrologue();
 		entries[n++]          = {m_command.m_buffer, false, m_command.m_timestamp_slot};
@@ -1086,7 +1086,7 @@ void CommandScheduler::FlushRecorded() {
 	Flush(submit); // (with the open buffer: SubmitRecorded)
 }
 
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 // Worker packets: the segments' packets spliced into the open buffer's recording stream, after everything recorded
 // into it so far, so the recording worker replays them into it in order. What they record is fenced with the tick the
 // open buffer is submitted with (CurrentTick), as a batched segment's buffer is. The open buffer goes on: what this
@@ -1132,7 +1132,7 @@ uint64_t CommandScheduler::SpliceRecorded(Recorder& recorder, size_t count) {
 #endif
 
 void CommandScheduler::DiscardOne(Recorder& recorder, const Recorder::Recorded& recorded) {
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	if (recorded.packets) return; // (its chunks go with it: ChunkList's destructor discards them)
 #endif
 	const VkCommandBuffer command = recorder.buffers[recorded.index].first;
@@ -1140,7 +1140,7 @@ void CommandScheduler::DiscardOne(Recorder& recorder, const Recorder::Recorded& 
 		recorder.buffers[recorded.index].second = 0;
 		return;
 	}
-#ifdef ARCH_LOCAL_VULKAN_RECORDING
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
 	const LocalVulkanRecording::Segment segments[] {{&command, sizeof(command)}};
 	if (!recorded.ended && LocalVulkanRecording::EnqueueDeferred(ReplayDiscard, segments, false)) {
 		recorder.buffers[recorded.index].second = 0; // (reset by the stream, before any later use of it there)

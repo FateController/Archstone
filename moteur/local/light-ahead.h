@@ -1,6 +1,6 @@
 #ifndef EMULATOR_SRC_LOCAL_LIGHT_AHEAD_H_
 #define EMULATOR_SRC_LOCAL_LIGHT_AHEAD_H_
-// ARCH_LIGHT_AHEAD (live light_ahead; 0 without the weave and under ARCH_SPECULATE): a level's baked lighting gets its
+// KYTY_LIGHT_AHEAD (live light_ahead; 0 without the weave and under KYTY_SPECULATE): a level's baked lighting gets its
 // buffers on the graphics card when the game finishes loading it, and keeps them until they are first used.
 //
 // Why. Demon's Souls loads a level's baked light probes with the level, in files of five streams each (.cgpd), and reads
@@ -13,7 +13,7 @@
 //   DemonsSoulsLightAhead) posts the object's address and its five streams' addresses and sizes (Posted). The object's
 //   streams are whole by then: the game fills each by a plain copy before the store. The game's thread waits for nothing.
 // - A run: a file's streams rounded out to 16 KiB, those that touch joined.
-// - Made: once a flip, where ARCH_TABLE_UPLOAD makes its buffers (BufferCache::RunGarbageCollector), on the command
+// - Made: once a flip, where KYTY_TABLE_UPLOAD makes its buffers (BufferCache::RunGarbageCollector), on the command
 //   buffer being recorded and outside a speculation: the waiting runs in the order they came, at most 4 MiB and 16 runs
 //   a flip, a larger one alone. By the two functions a first use calls (BufferCache::CreateBuffer, SynchronizeBuffer), so
 //   a buffer made early is one as any other: registered, its pages watched before they are copied, a later write of the

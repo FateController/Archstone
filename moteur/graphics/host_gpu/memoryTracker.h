@@ -16,8 +16,8 @@
 
 extern "C" {
 // 1: write protection of pages an upload marks clean runs on the upload worker, queued ahead
-// of their copies (needs ARCH_ASYNC_UPLOAD; otherwise it applies before the copies as before).
-extern volatile std::atomic<uint32_t> arch_local_async_reprotect_mode;
+// of their copies (needs KYTY_ASYNC_UPLOAD; otherwise it applies before the copies as before).
+extern volatile std::atomic<uint32_t> kyty_local_async_reprotect_mode;
 }
 
 namespace Libs::Graphics {
@@ -27,7 +27,7 @@ public:
 	explicit MemoryTracker(PageManager& page_manager);
 	~MemoryTracker();
 
-	ARCH_CLASS_NO_COPY(MemoryTracker);
+	KYTY_CLASS_NO_COPY(MemoryTracker);
 
 	// Zero means untracked, disabled, invalid, or spanning several regions: do not cache.
 	[[nodiscard]] uint64_t CpuModificationEpoch(uint64_t vaddr, uint64_t size) const {
@@ -36,7 +36,7 @@ public:
 		const auto* manager = m_regions[vaddr / TRACKER_REGION_SIZE].load(std::memory_order_acquire);
 		return manager == nullptr ? 0 : manager->CpuModificationEpoch();
 	}
-	// ARCH_SPEC_BDA_CLEAN_SKIP: RegionManager::CleanRangeEpoch for a range within one region, under its lock; no region
+	// KYTY_SPEC_BDA_CLEAN_SKIP: RegionManager::CleanRangeEpoch for a range within one region, under its lock; no region
 	// manager made (never tracked, all its pages CPU-dirty) or a range over several regions: 0.
 	[[nodiscard]] uint64_t CleanRangeEpoch(uint64_t vaddr, uint64_t size) const {
 		if (!GuestRange {vaddr, size}.Valid() || vaddr / TRACKER_REGION_SIZE != (vaddr + size - 1) / TRACKER_REGION_SIZE)
@@ -46,13 +46,13 @@ public:
 		std::scoped_lock lock(manager->lock);
 		return manager->CleanRangeEpoch(vaddr, size);
 	}
-	// A write protection of the region's pages is queued (ARCH_ASYNC_REPROTECT): their copies are taken
+	// A write protection of the region's pages is queued (KYTY_ASYNC_REPROTECT): their copies are taken
 	// after it lands, so a write before it is uploaded and one after it faults.
 	[[nodiscard]] bool DeferredProtectionPending(uint64_t vaddr) const {
 		const auto* manager = m_regions[vaddr / TRACKER_REGION_SIZE].load(std::memory_order_acquire);
 		return manager != nullptr && manager->DeferredProtectionPending();
 	}
-	// ARCH_TABLE_UPLOAD=2: the latest LastDirtyClock of the regions [vaddr, vaddr + size) lies in (g_cpu_dirty_clock: it
+	// KYTY_TABLE_UPLOAD=2: the latest LastDirtyClock of the regions [vaddr, vaddr + size) lies in (g_cpu_dirty_clock: it
 	// moves only when a page of them becomes CPU-dirty); 0 when one has no region manager.
 	[[nodiscard]] uint64_t RegionDirtyClock(uint64_t vaddr, uint64_t size) const {
 		if (!GuestRange {vaddr, size}.Valid()) return 0;
@@ -65,7 +65,7 @@ public:
 		return clock;
 	}
 	[[nodiscard]] bool IsRegionCpuModified(uint64_t vaddr, uint64_t size);
-	// S299 (ARCH_SELF_SERVE): `step(manager)` under the lock of the region holding `vaddr`, taken by a try (no wait, no
+	// S299 (KYTY_SELF_SERVE): `step(manager)` under the lock of the region holding `vaddr`, taken by a try (no wait, no
 	// recursion check: a thread that holds it gets `busy` too); `busy` as well when no manager is made there, or on a
 	// thread inside an upload's callback.
 	template <typename Result, typename Step>
@@ -76,7 +76,7 @@ public:
 		std::unique_lock<TrackingSpinLock> lock(manager->lock, std::adopt_lock);
 		return step(*manager);
 	}
-	// S299 (ARCH_SELF_SERVE, value 2): RegionManager::RawEpoch of the region holding `vaddr`; 0 when no manager is made.
+	// S299 (KYTY_SELF_SERVE, value 2): RegionManager::RawEpoch of the region holding `vaddr`; 0 when no manager is made.
 	[[nodiscard]] uint64_t RegionEpoch(uint64_t vaddr) const {
 		if (vaddr >= TRACKER_ADDRESS_SIZE) return 0;
 		const auto* manager = m_regions[vaddr / TRACKER_REGION_SIZE].load(std::memory_order_acquire);
@@ -125,7 +125,7 @@ public:
 			}
 		});
 	}
-#if ARCH_BUILD == ARCH_BUILD_DEBUG
+#if KYTY_BUILD == KYTY_BUILD_DEBUG
 	void ValidateGpuDirtyPages(const RangeSet& dirty, uint64_t vaddr, uint64_t size,
 	                           const char* operation) const noexcept;
 	void ValidateGpuDirtyOwnership(const RangeSet& dirty, uint64_t vaddr, uint64_t size,
@@ -183,11 +183,11 @@ public:
 		CheckNotInUploadCallback();
 		Iterate<true>(vaddr, size, [](RegionManager*, uint64_t, uint64_t) {});
 		const auto* previous_upload_owner = std::exchange(s_upload_owner, this);
-		// ARCH_ASYNC_REPROTECT: the pages this upload marks clean get their write protection
+		// KYTY_ASYNC_REPROTECT: the pages this upload marks clean get their write protection
 		// from the upload worker, queued ahead of their copies (see TakeDeferredProtects).
-		// ARCH_SPEC_PROTECT_ASYNC (mode 4): a written buffer's too (`written`: its job leaves a no access the GPU thread
+		// KYTY_SPEC_PROTECT_ASYNC (mode 4): a written buffer's too (`written`: its job leaves a no access the GPU thread
 		// still holds pending to that flush, PageManager::ReapplyWrittenProtection).
-		const bool defer = arch_local_async_reprotect_mode.load(std::memory_order_relaxed) != 0 &&
+		const bool defer = kyty_local_async_reprotect_mode.load(std::memory_order_relaxed) != 0 &&
 		                   (!is_written || PageManager::WrittenArmAsync());
 		// Reused per thread (no nested upload, see CheckNotInUploadCallback above).
 		thread_local std::vector<PageManager::DeferredRange> ranges;
@@ -226,7 +226,7 @@ public:
 		s_upload_owner = previous_upload_owner;
 	}
 
-	// ARCH_HOT_CONSTANTS (hot-constants.h): ForEachUploadRange for a read-only upload (not written), each region's
+	// KYTY_HOT_CONSTANTS (hot-constants.h): ForEachUploadRange for a read-only upload (not written), each region's
 	// CPU-dirty pages in its keep mask (`keep(region address)`, read before the region's lock; nullptr: none) left dirty and
 	// writable (RegionManager::ForEachModifiedRangeExcept). `kept(region address, pages)`, after the region's lock, for
 	// each region with such pages. Its twin is ForEachUploadRange: a change there belongs here too.
@@ -238,7 +238,7 @@ public:
 		CheckNotInUploadCallback();
 		Iterate<true>(vaddr, size, [](RegionManager*, uint64_t, uint64_t) {});
 		const auto* previous_upload_owner = std::exchange(s_upload_owner, this);
-		const bool  defer = arch_local_async_reprotect_mode.load(std::memory_order_relaxed) != 0;
+		const bool  defer = kyty_local_async_reprotect_mode.load(std::memory_order_relaxed) != 0;
 		thread_local std::vector<PageManager::DeferredRange> ranges;
 		ranges.clear();
 		Iterate<false>(vaddr, size, [&](RegionManager* manager, uint64_t offset, uint64_t bytes) {
@@ -273,7 +273,7 @@ public:
 	struct DeferredProtect {
 		RegionManager* manager = nullptr;
 		uint64_t       address = 0, size = 0;
-		bool           written = false; // (ARCH_SPEC_PROTECT_ASYNC: a written buffer's upload; queued, its job is
+		bool           written = false; // (KYTY_SPEC_PROTECT_ASYNC: a written buffer's upload; queued, its job is
 		                                // ApplyDeferredWrittenProtection)
 	};
 	// The upload callback takes the protections to queue ahead of its copies.
@@ -282,7 +282,7 @@ public:
 private:
 	static constexpr size_t REGION_COUNT = TRACKER_ADDRESS_SIZE / TRACKER_REGION_SIZE;
 	inline static thread_local const MemoryTracker* s_upload_owner = nullptr;
-	inline static thread_local std::vector<DeferredProtect> s_deferred;
+	static thread_local std::vector<DeferredProtect> s_deferred;
 
 	void CheckNotInUploadCallback() const noexcept {
 		if (s_upload_owner == this) {
