@@ -360,7 +360,7 @@ sealed class Fenetre : Form {
     }
   }
   Dictionary<string, object> Ouvrir(string q, string chemin) {
-    string c = q == "saves" ? Don("sauvegardes") : q == "backups" ? Don("copies-sauvegardes") : q == "cache" ? Don("shaders") : q == "dump" && chemin != null ? Path.GetDirectoryName(chemin) : q == "lisezmoi" ? Path.Combine(Depart.Racine, "LISEZ-MOI.txt") : Don("journaux");
+    string c = q == "saves" ? Don("sauvegardes") : q == "backups" ? Don("copies-sauvegardes") : q == "cache" ? Don("shaders") : q == "dump" && chemin != null ? Path.GetDirectoryName(chemin) : q == "lisezmoi" ? (File.Exists(Path.Combine(Depart.Racine, "README.txt")) ? Path.Combine(Depart.Racine, "README.txt") : Path.Combine(Depart.Racine, "LISEZ-MOI.txt")) : Don("journaux");
     if (q == "log") { string[] j = Directory.Exists(Don("journaux")) ? Directory.GetFiles(Don("journaux"), "jeu-*.err") : new string[0]; Array.Sort(j); c = j.Length > 0 ? j[j.Length - 1] : Don("journaux"); }
     if (c.StartsWith(Depart.Racine, StringComparison.OrdinalIgnoreCase) == false) return D("ok", false); if (q != "log" && q != "lisezmoi") Directory.CreateDirectory(c); if (File.Exists(c)) Process.Start("notepad.exe", Q(c)); else Process.Start("explorer.exe", Q(c)); return D("ok", true, "path", c);
   }

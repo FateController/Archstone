@@ -1,15 +1,13 @@
-# Credits
+# Archstone Credits
 
-Archstone is directed by Fate. It stands on the work of these projects. Thank you to their authors.
+Fate leads the Archstone project and its PC port.
 
-- [AnyPS5](https://github.com/boykopovar/AnyPS5) and its forks AnyKyty and AnyKytyBK: executable converter and system libraries.
-- KytyPS5-DSW v20261221 (DevList1454): graphics engine in `moteur/`. GPL-2.0.
-- [KytyPS5](https://github.com/KytyPS5/KytyPS5) (chenxiao07, TheCruZ and contributors): graphics engine these derive from. GPL-2.0.
-- Kyty (InoriRus): original engine, distributed under the MIT licence (`core/ArchstoneGPU/LICENSES/Kyty-MIT.txt`).
-- FidelityFX SDK (AMD): FSR and its frame generation. MIT.
-- Dear ImGui, SDL and the other dependencies keep their own licences, in their folders.
+Many thanks to the authors and contributors of the open-source projects that this work builds upon:
 
-NVIDIA DLSS is not included. It is downloaded from NVIDIA, under NVIDIA's licence.
+- [AnyPS5](https://github.com/boykopovar/AnyPS5) and its AnyKyty branch for the port foundation and engine integration.
+- [KytyPS5-GTA](https://github.com/TheCruZ/KytyPS5-GTA) and [KytyPS5](https://github.com/KytyPS5/KytyPS5) for graphics engine work.
+- InoriRus for the original Kyty codebase distributed under the [MIT License](core/ArchstoneGPU/LICENSES/Kyty-MIT.txt).
 
-The GPL-2.0 licence, the notices in the sources and the licences of the dependencies are kept.
-All rights to the game and its content remain with their respective owners.
+The [GPL-2.0 License](LICENSE), source attribution notices, and third-party dependency licenses are preserved.
+
+All rights to the game and its content belong to their respective owners.
