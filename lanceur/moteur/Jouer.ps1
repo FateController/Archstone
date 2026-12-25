@@ -44,7 +44,7 @@ elseif($tq -eq 2){ $E.KYTY_TEXTURE_REDUCE='1'; $E.KYTY_TEXTURE_PREFIX='1' }
 elseif($tq -eq 1){ $E.KYTY_TEXTURE_REDUCE='0'; $E.KYTY_TEXTURE_PREFIX='0' }
 else { $E.KYTY_TEXTURE_REDUCE='0'; $E.KYTY_TEXTURE_PREFIX='0' }
 $E.ARCH_PRESET=& $l 'preset' '[0-4]' '4'
-if(!$dlssLa -or $tech -ne '2'){ foreach($k in 'APS5_SL_VULKAN','APS5_SL_EVALUATE'){$E[$k]='0'} }
+if(!$dlssLa){ foreach($k in 'APS5_SL_VULKAN','APS5_SL_EVALUATE'){$E[$k]='0'} }
 [IO.File]::WriteAllText("$R\render-height.txt","$h",[Text.Encoding]::ASCII); [IO.File]::WriteAllText("$R\render-base.txt","$sortie",[Text.Encoding]::ASCII)
 $ov="$Loc\overlay.txt"; if(!(Test-Path -LiteralPath $ov)){ [IO.File]::WriteAllText($ov,"1 0 1`r`n",[Text.Encoding]::ASCII) }
 [IO.File]::WriteAllText("$Loc\menu-language.ini","[Menu]`r`nFrench=$([int]($Langue -like 'fr*'))`r`n",[Text.Encoding]::ASCII)
@@ -59,7 +59,7 @@ if(Test-Path -LiteralPath $mn){ $x=[IO.File]::ReadAllText($mn) | ConvertFrom-Jso
   $x.PSObject.Properties | Where-Object Name -ne '_pour' | ForEach-Object { $E[$_.Name]=[string]$_.Value }
   # le pilote NVIDIA ne laisse garder les programmes faits en jeu que si son propre dossier est vide : un dossier neuf a chaque lancement (rien d'autre n'y va)
   $nv="$Moteur\..\jeu\_PipelineCache\nv"; Remove-Item -LiteralPath $nv -Recurse -Force -ErrorAction SilentlyContinue; [void](New-Item -ItemType Directory -Force $nv); $E['__GL_SHADER_DISK_CACHE_PATH']=(Get-Item $nv).FullName
-  $E.KYTY_UPSCALER=if($dlssLa -and $tech -eq '2'){'dlss'}else{'fsr'} } }   # DLSS/NGX seulement si choisi au lanceur (evite le crash NGX/Streamline 4060 Ti / 621.40 en FSR/TAA)
+  $E.KYTY_UPSCALER=if($dlssLa){'dlss'}else{'fsr'} } }   # si DLSS est installe, on le charge pour permettre le switch DLSS/FSR/TAA en direct via F1
 # journaux des dix dernieres parties
 Get-ChildItem -LiteralPath "$Don\journaux" -Filter 'jeu-*' -File | Sort-Object LastWriteTime -Descending | Select-Object -Skip 18 | Remove-Item -Force -ErrorAction SilentlyContinue
 if($Preparer){ ($E.GetEnumerator() | ForEach-Object {"$($_.Key)=$($_.Value)"}) | Set-Content -LiteralPath "$Don\journaux\preparation.txt" -Encoding utf8; 'Pret, jeu non lance.'; exit 0 }

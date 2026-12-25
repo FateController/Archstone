@@ -4,7 +4,7 @@
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.IO; using System.IO.Compression; using System.Net; using System.Reflection; using System.Runtime.InteropServices; using System.Security.Cryptography; using System.Text; using System.Threading; using System.Threading.Tasks; using System.Web.Script.Serialization; using System.Windows.Forms;
 using System.Globalization; using System.Management.Automation; using System.Management.Automation.Runspaces;
 using Microsoft.Web.WebView2.Core; using Microsoft.Web.WebView2.WinForms;
-[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.4.0")] [assembly: AssemblyFileVersion("0.1.4.0")]
+[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.5.0")] [assembly: AssemblyFileVersion("0.1.5.0")]
 static class Depart {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string p);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -64,7 +64,7 @@ static class Dlss {
   }
 }
 static class Maj {
-  public const string CurrentTag = "v0.1.4-beta";
+  public const string CurrentTag = "v0.1.5-beta";
   const string ReleasesApi = "https://api.github.com/repos/FateController/Archstone/releases?per_page=5";
   const string RepoPrefix = "https://github.com/FateController/Archstone";
   static int[] ParseVer(string tag, out bool pre) {
@@ -241,6 +241,19 @@ sealed class Fenetre : Form {
       string[] files = Directory.GetFiles(dir, "jeu-*.err"); if (files.Length == 0) return "";
       Array.Sort(files, delegate(string a, string b) { return File.GetLastWriteTimeUtc(b).CompareTo(File.GetLastWriteTimeUtc(a)); });
       string[] lines = File.ReadAllLines(files[0]);
+      // Priorite aux vraies lignes FATAL: / CHUTE (souvent bien avant les 40 dernieres lignes du dump de threads)
+      for (int i = 0; i < lines.Length; i++) {
+        string ln = (lines[i] ?? "").Trim();
+        if (ln.StartsWith("FATAL:", StringComparison.OrdinalIgnoreCase) || ln.StartsWith("CHUTE ", StringComparison.OrdinalIgnoreCase)) {
+          string frame = "";
+          for (int j = i + 1; j < lines.Length && j <= i + 12; j++) {
+            string fl = (lines[j] ?? "").Trim();
+            if (fl.IndexOf("libSceAgcDriver.prx+", StringComparison.OrdinalIgnoreCase) >= 0 || fl.IndexOf("DSRemake.exe+", StringComparison.OrdinalIgnoreCase) >= 0) { frame = " | " + fl; break; }
+          }
+          string res = ln + frame;
+          return res.Length > 200 ? res.Substring(0, 200) + "..." : res;
+        }
+      }
       for (int i = lines.Length - 1; i >= 0 && i >= lines.Length - 40; i--) {
         string ln = (lines[i] ?? "").Trim();
         if (ln.Length == 0) continue;
@@ -507,7 +520,7 @@ sealed class Fenetre : Form {
     string r = await Suivre("-Source " + Q(c), true);
     if (r == null) { using (Process q = Script(Q(M("Jouer.ps1")) + " -Preparer")) { q.OutputDataReceived += delegate { }; q.BeginOutputReadLine(); string er = await Task.Run(delegate { string t = q.StandardError.ReadToEnd(); q.WaitForExit(); return t; }); if (q.ExitCode != 0) r = er.Trim(); }   // reglages de depart ecrits tout de suite : le lanceur les montre
       if (r == null && dlss && !rate) try { Regler("{\"set\":{\"up\":\"2\"}}"); } catch (Exception x) { Noter("dlss.txt", x); } }
-    if (r == null) { string sh = await Suivre(tousMondes ? "-Tout" : "", true, "Shaders.ps1"); if (sh != null) Noter("shaders.txt", new Exception(sh)); }   // un echec n empeche pas de jouer
+    if (r == null) { string sh = await Suivre(tousMondes ? "-Tout" : "", true, "Shaders.ps1"); if (sh != null) { Noter("shaders.txt", new Exception(sh)); r = sh; } }
     if (r == null && raccourci) try { Raccourcis(); } catch (Exception x) { Noter("raccourci.txt", x); }
     occupe = false; Dire(D("type", "fini", "ok", r == null, "texte", r, "sansdlss", rate));
   }

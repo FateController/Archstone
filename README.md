@@ -47,15 +47,15 @@ Measured in Boletaria Palace (1-1), **1440p native Ultra** (no upscaling, 0 gene
 
 - **OS:** Windows 10 or Windows 11 (64-bit) on an **NTFS** drive.
 - **GPU:** Vulkan-capable GPU with up-to-date drivers (4–6 GB VRAM minimum with Medium/Low texture tiers; 8–12 GB+ recommended for High/Max). Currently tested on **NVIDIA**; AMD and Intel are untested.
-- **Game copy:** Your own decrypted copy of Demon's Souls (`PPSA01341`, version `01.007.000`, `eboot.bin` as a decrypted ELF).
+- **Game copy:** Your own **decrypted (ELF)** copy of Demon's Souls (`PPSA01340` / `PPSA01341` / `PPSA01342` / `PPSA01343`, version `01.007.000`). Encrypted Sony SELF files (`eboot.bin` or `sce_module/*.prx`) cannot be decrypted by Archstone.
 
 ---
 
 ## Installation
 
-**[Download Archstone 0.1.4 beta (`Archstone-0.1.4-beta.zip`, 81.2 MB)](https://github.com/FateController/Archstone/releases/download/v0.1.4-beta/Archstone-0.1.4-beta.zip)** — SHA-256 prefix: `13F86B70`
+**[Download Archstone 0.1.5 beta (`Archstone-0.1.5-beta.zip`, 83.2 MB)](https://github.com/FateController/Archstone/releases/download/v0.1.5-beta/Archstone-0.1.5-beta.zip)** — SHA-256 prefix: `1B39CA85`
 
-1. Download `Archstone-0.1.4-beta.zip` above (or from the [Releases page](https://github.com/FateController/Archstone/releases/tag/v0.1.4-beta)).
+1. Download `Archstone-0.1.5-beta.zip` above (or from the [Releases page](https://github.com/FateController/Archstone/releases/tag/v0.1.5-beta)).
 2. Extract the archive anywhere on an **NTFS** drive.
 3. Run `Archstone.exe`. The launcher detects your game copy automatically (or lets you select its folder).
 4. Archstone verifies your copy and builds the native Windows executable locally. Your original game files are only read and never modified.
