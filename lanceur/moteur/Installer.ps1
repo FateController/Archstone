@@ -37,12 +37,12 @@ function Controler([string]$d){
  $t=[regex]::Match($p,'"titleId"\s*:\s*"([^"]+)"').Groups[1].Value; $v=[regex]::Match($p,'"contentVersion"\s*:\s*"([^"]+)"').Groups[1].Value
  if($t -and $t -ne $Titre){ throw "Ce n'est pas Demon's Souls ($t au lieu de $Titre)." }
  if($v -ne $Version){ throw "Version du jeu $v. Archstone 0.1 demande la version $Version." }
- $haut=Split-Path -Parent $app; $eb=@("$app\eboot.bin","$haut\eboot.bin","$haut\source\eboot.bin","$app\source\eboot.bin") | Where-Object {Test-Path -LiteralPath $_} | Select-Object -First 1
+ $haut=Split-Path -Parent $app; $eb=@("$app\eboot.bin","$app\eboot.bin.elf","$app\eboot.elf","$haut\eboot.bin","$haut\eboot.bin.elf","$haut\source\eboot.bin","$app\source\eboot.bin") | Where-Object {Test-Path -LiteralPath $_} | Select-Object -First 1
  if(!$eb){ throw "Le programme du jeu (eboot.bin) est introuvable : la copie est incomplete." }
  foreach($n in 'characters','levels','models','sound','textures','parts','particles','materials','sce_module'){ if(!(Test-Path -LiteralPath "$app\$n")){ throw "La copie du jeu est incomplete : le dossier « $n » manque." } }
  $fs=[IO.File]::OpenRead($eb); try{$m=New-Object byte[] 4; [void]$fs.Read($m,0,4)}finally{$fs.Dispose()}
- if($m[0] -ne 0x7f -or $m[1] -ne 0x45){ throw "Le programme du jeu (eboot.bin) est encore dans son enveloppe PS5 (SELF). Archstone 0.1 demande un eboot.bin dechiffre et deballe (ELF)." }
- if((Sha $eb) -ne $EbootSha){ throw "Le programme du jeu (eboot.bin) n'est pas celui attendu. Il doit etre dechiffre et en version $Version." }
+ if($m[0] -ne 0x7f -or $m[1] -ne 0x45 -or $m[2] -ne 0x4c -or $m[3] -ne 0x46){ throw "Le programme du jeu (eboot.bin) est encore dans son enveloppe PS5 (SELF). Archstone demande un eboot.bin dechiffre et deballe (ELF)." }
+ if((Get-Item -LiteralPath $eb).Length -lt 10MB){ throw "Le programme du jeu (eboot.bin) semble tronque ou invalide." }
  Complet $app
  return @{app0=$app;eboot=$eb}
 }

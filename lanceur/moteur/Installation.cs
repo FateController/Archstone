@@ -4,7 +4,7 @@
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.IO; using System.IO.Compression; using System.Net; using System.Reflection; using System.Runtime.InteropServices; using System.Security.Cryptography; using System.Text; using System.Threading; using System.Threading.Tasks; using System.Web.Script.Serialization; using System.Windows.Forms;
 using System.Globalization; using System.Management.Automation; using System.Management.Automation.Runspaces;
 using Microsoft.Web.WebView2.Core; using Microsoft.Web.WebView2.WinForms;
-[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.0.0")] [assembly: AssemblyFileVersion("0.1.0.0")]
+[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.1.0")] [assembly: AssemblyFileVersion("0.1.1.0")]
 static class Depart {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string p);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -64,7 +64,7 @@ static class Dlss {
   }
 }
 static class Maj {
-  public const string CurrentTag = "v0.1-beta";
+  public const string CurrentTag = "v0.1.1-beta";
   const string ReleasesApi = "https://api.github.com/repos/FateController/Archstone/releases?per_page=5";
   const string RepoPrefix = "https://github.com/FateController/Archstone";
   static int[] ParseVer(string tag, out bool pre) {
@@ -389,7 +389,7 @@ sealed class Fenetre : Form {
     Dictionary<string, object> i = Interface(), f = Lire(Path.Combine(Depart.Racine, @"jeu\fabrique.json")); string app = (string)V(f, "app0"), refus = null, code = null;
     if (f == null) { code = "build-absent"; refus = "install"; } else if (app == null || !File.Exists(Path.Combine(app, @"sce_sys\param.json"))) { code = "contenu-absent"; refus = "copy"; }
     long[] s = Poids(Don("sauvegardes")), sh = Poids(Don("shaders")); string[] j = Directory.Exists(Don("journaux")) ? Directory.GetFiles(Don("journaux"), "jeu-*.err") : new string[0]; Array.Sort(j); string date = j.Length > 0 ? File.GetLastWriteTime(j[j.Length - 1]).ToString("g") : null;
-    return D("ok", true, "app", D("name", "ARCHSTONE", "version", "0.1", "root", Depart.Racine, "distribue", true), "pre", D("ok", refus == null, "reasons", refus == null ? new object[0] : new object[] { refus }, "codes", refus == null ? new object[0] : new object[] { D("code", code, "text", refus) }), "dump", D("folder", app, "status", code == "contenu-absent" ? "Incomplet" : "Compatible", "version", "01.007.000"), "last", D("date", date), "settings", D("ui", D("lang", langue, "autobak", V(i, "autobak") ?? 1, "keepN", V(i, "keepN") ?? 5), "selects", D()), "levers", D(), "shader", D("files", sh[0], "bytes", sh[1]), "saves", D("status", s[0] > 0 ? "ok" : "vide", "files", s[0]), "ref", D("items", new object[0]), "port", D("present", f != null), "gameFiles", D("present", app != null), "drives", new object[0], "screen", D("list", new object[0]), "paths", D("backups", Don("copies-sauvegardes")), "wizard", D("step", 4, "done", true, "built", f != null), "debugText", "");
+    return D("ok", true, "app", D("name", "ARCHSTONE", "version", "0.1.1", "root", Depart.Racine, "distribue", true), "pre", D("ok", refus == null, "reasons", refus == null ? new object[0] : new object[] { refus }, "codes", refus == null ? new object[0] : new object[] { D("code", code, "text", refus) }), "dump", D("folder", app, "status", code == "contenu-absent" ? "Incomplet" : "Compatible", "version", "01.007.000"), "last", D("date", date), "settings", D("ui", D("lang", langue, "autobak", V(i, "autobak") ?? 1, "keepN", V(i, "keepN") ?? 5), "selects", D()), "levers", D(), "shader", D("files", sh[0], "bytes", sh[1]), "saves", D("status", s[0] > 0 ? "ok" : "vide", "files", s[0]), "ref", D("items", new object[0]), "port", D("present", f != null), "gameFiles", D("present", app != null), "drives", new object[0], "screen", D("list", new object[0]), "paths", D("backups", Don("copies-sauvegardes")), "wizard", D("step", 4, "done", true, "built", f != null), "debugText", "");
   }
   // les reglages d'image passent par le meme script que le lanceur de developpement, dans un PowerShell garde ouvert
   Dictionary<string, object> Regler(string json) {
