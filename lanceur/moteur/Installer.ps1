@@ -81,11 +81,17 @@ function Trouver([string]$d){   # le dossier qui porte sce_sys\param.json, trois
   if($x[1] -lt 3){ foreach($s in [IO.Directory]::EnumerateDirectories($x[0])){ if(([IO.File]::GetAttributes($s) -band [IO.FileAttributes]::ReparsePoint) -eq 0){ $q.Enqueue(@($s,($x[1]+1))) } } } }
  return $null
 }
+function IsElf([string]$f){
+ $fs=[IO.File]::OpenRead($f); try{$m=New-Object byte[] 4; $r=$fs.Read($m,0,4)}finally{$fs.Dispose()}
+ return ($r -eq 4 -and $m[0] -eq 0x7f -and $m[1] -eq 0x45 -and $m[2] -eq 0x4c -and $m[3] -eq 0x46)
+}
 function Complet([string]$app){   # dossier par dossier : nombre de fichiers et poids attendus (jeu-dossiers.txt), sans lire le contenu
  $liste="$Moteur\jeu-dossiers.txt"; if(!(Test-Path -LiteralPath $liste)){ throw (L 'incomplete_file' @('moteur\jeu-dossiers.txt')) }
  . "$Moteur\Dossiers.ps1"; $vu=[ArchstoneDossiers]::Mesurer($app); $ko=New-Object Collections.Generic.List[string]; $change=New-Object Collections.Generic.List[string]; $nb=0
- foreach($l in [IO.File]::ReadAllLines($liste)){ $x=$l.Split([char[]]' ',3); if($x.Count -lt 3){continue}; $q=$null; if(!$vu.TryGetValue($x[2],[ref]$q)){$q=[long[]](0,0)}
-  if($q[0] -lt [long]$x[0] -or $q[1] -lt [long]$x[1]){ $ko.Add($x[2]); $nb+=[math]::Max(0,[long]$x[0]-$q[0]) } elseif($q[0] -eq [long]$x[0] -and $q[1] -ne [long]$x[1]){ $change.Add($x[2]) } }
+ foreach($l in [IO.File]::ReadAllLines($liste)){ $x=$l.Split([char[]]' ',3); if($x.Count -lt 3){continue}; $d=$x[2]
+  if($d -eq '.' -or $d -eq 'sce_module' -or $d -like 'sce_module\*'){ continue }
+  $q=$null; if(!$vu.TryGetValue($d,[ref]$q)){$q=[long[]](0,0)}
+  if($q[0] -lt [long]$x[0] -or $q[1] -lt [long]$x[1]){ $ko.Add($d); $nb+=[math]::Max(0,[long]$x[0]-$q[0]) } elseif($q[0] -eq [long]$x[0] -and $q[1] -ne [long]$x[1]){ $change.Add($d) } }
  if($ko.Count){ throw (L 'copy_incomplete' @("$(if($nb){"$nb"}else{'?'})", $ko[0])) }
  if($change.Count){ throw (L 'copy_modified' @($change[0])) }
 }
@@ -95,12 +101,16 @@ function Controler([string]$d){
  $t=[regex]::Match($p,'"titleId"\s*:\s*"([^"]+)"').Groups[1].Value; $v=[regex]::Match($p,'"contentVersion"\s*:\s*"([^"]+)"').Groups[1].Value
  if($t -and $Titres -notcontains $t){ throw (L 'not_ds' @($t)) }
  if($v -ne $Version){ throw (L 'bad_version' @($v,$Version)) }
- $haut=Split-Path -Parent $app; $eb=@("$app\eboot.bin","$app\eboot.bin.elf","$app\eboot.elf","$haut\eboot.bin","$haut\eboot.bin.elf","$haut\source\eboot.bin","$app\source\eboot.bin") | Where-Object {Test-Path -LiteralPath $_} | Select-Object -First 1
- if(!$eb){ throw (L 'no_eboot') }
- foreach($n in 'characters','levels','models','sound','textures','parts','particles','materials','sce_module','misc'){ if(!(Test-Path -LiteralPath "$app\$n")){ throw (L 'missing_dir' @($n)) } }
- $fs=[IO.File]::OpenRead($eb); try{$m=New-Object byte[] 4; [void]$fs.Read($m,0,4)}finally{$fs.Dispose()}
- if($m[0] -ne 0x7f -or $m[1] -ne 0x45 -or $m[2] -ne 0x4c -or $m[3] -ne 0x46){ throw (L 'encrypted_self') }
+ $haut=Split-Path -Parent $app
+ $cands=@("$app\eboot.bin","$app\eboot.bin.elf","$app\eboot.elf","$haut\eboot.bin","$haut\eboot.bin.elf","$haut\source\eboot.bin","$app\source\eboot.bin") | Where-Object {Test-Path -LiteralPath $_}
+ if(!$cands.Count){ throw (L 'no_eboot') }
+ $eb=$cands | Where-Object { IsElf $_ } | Select-Object -First 1
+ if(!$eb){ throw (L 'encrypted_self') }
  if((Get-Item -LiteralPath $eb).Length -lt 10MB){ throw (L 'truncated_eboot') }
+ foreach($n in 'characters','levels','models','sound','textures','parts','particles','materials','sce_module','misc'){ if(!(Test-Path -LiteralPath "$app\$n")){ throw (L 'missing_dir' @($n)) } }
+ foreach($prx in Get-ChildItem -LiteralPath "$app\sce_module" -Filter *.prx -File | Where-Object {$_.Name -notlike '*.guest.prx'}){
+  if(!(IsElf $prx.FullName)){ throw (L 'encrypted_prx' @($prx.Name)) }
+ }
  if(!$t -or $t -eq 'PPSA01341'){ Complet $app } else {
   . "$Moteur\Dossiers.ps1"; $vu=[ArchstoneDossiers]::Mesurer($app); [long]$tot=0; foreach($v2 in $vu.Values){ $tot+=$v2[1] }
   if($tot -lt 45GB){ throw (L 'region_incomplete' @($t, ("{0:N1}" -f ($tot/1GB)))) }
@@ -152,10 +162,10 @@ try {
   $c=Controler $copie
  }
  Dire 'preparation' (L 'preparing') 0
- $A=$c.app0; Copy-Item -LiteralPath $c.eboot "$T\eboot.bin"
- Get-ChildItem -LiteralPath "$A\sce_module" -Filter *.prx -File | Where-Object {$_.Name -notlike '*.guest.prx'} | Copy-Item -Destination "$T\app0\sce_module"
- foreach($d in Get-ChildItem -LiteralPath $A -Directory | Where-Object {$_.Name -notin 'sce_module','source'}){ [void](New-Item -ItemType Junction -Path "$T\app0\$($d.Name)" -Target $d.FullName) }
- foreach($f in Get-ChildItem -LiteralPath $A -File | Where-Object {$_.Name -ne 'eboot.bin' -and $_.Name -notlike '*.bak*' -and $_.Name -notlike '*.avant*' -and $_.Name -ne '.complet'}){ Copy-Item -LiteralPath $f.FullName "$T\app0" }
+ $A=$c.app0; Copy-Item -LiteralPath $c.eboot -Destination "$T\eboot.bin"
+ Get-ChildItem -LiteralPath "$A\sce_module" -Filter *.prx -File | Where-Object {$_.Name -notlike '*.guest.prx'} | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination "$T\app0\sce_module" }
+ foreach($d in Get-ChildItem -LiteralPath $A -Directory | Where-Object {$_.Name -notin 'sce_module','source'}){ try { [void](New-Item -ItemType Junction -Path "$T\app0\$($d.Name)" -Target $d.FullName) } catch { throw (L 'junction_fail' @($Racine)) } }
+ foreach($f in Get-ChildItem -LiteralPath $A -File | Where-Object {$_.Name -ne 'eboot.bin' -and $_.Name -notlike '*.bak*' -and $_.Name -notlike '*.avant*' -and $_.Name -ne '.complet'}){ Copy-Item -LiteralPath $f.FullName -Destination "$T\app0" }
  [IO.File]::WriteAllText("$T\app0\PackageCmdLineArgs.txt","+cp11_callHomeLockDownEnabled=false`r`n",[Text.Encoding]::ASCII)   # demarrage normal du jeu, sans menu de developpement
  Dire 'conversion' (L 'converting') 0
  $p=Start-Process "$Moteur\outils\relinker.exe" -ArgumentList '--windows','--sce-module-path',"`"$T\app0`"","`"$T\eboot.bin`"","`"$T\DSRemake.exe`"" -WindowStyle Hidden -PassThru -RedirectStandardOutput "$T\conversion.log" -RedirectStandardError "$T\conversion-erreurs.log"; $h=$p.Handle

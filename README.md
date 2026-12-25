@@ -53,9 +53,9 @@ Measured in Boletaria Palace (1-1), **1440p native Ultra** (no upscaling, 0 gene
 
 ## Installation
 
-**[Download Archstone 0.1.2 beta (`Archstone-0.1.2-beta.zip`, 81.2 MB)](https://github.com/FateController/Archstone/releases/download/v0.1.2-beta/Archstone-0.1.2-beta.zip)** — SHA-256 prefix: `45A58476`
+**[Download Archstone 0.1.3 beta (`Archstone-0.1.3-beta.zip`, 81.2 MB)](https://github.com/FateController/Archstone/releases/download/v0.1.3-beta/Archstone-0.1.3-beta.zip)** — SHA-256 prefix: `17C217FB`
 
-1. Download `Archstone-0.1.2-beta.zip` above (or from the [Releases page](https://github.com/FateController/Archstone/releases/tag/v0.1.2-beta)).
+1. Download `Archstone-0.1.3-beta.zip` above (or from the [Releases page](https://github.com/FateController/Archstone/releases/tag/v0.1.3-beta)).
 2. Extract the archive anywhere on an **NTFS** drive.
 3. Run `Archstone.exe`. The launcher detects your game copy automatically (or lets you select its folder).
 4. Archstone verifies your copy and builds the native Windows executable locally. Your original game files are only read and never modified.

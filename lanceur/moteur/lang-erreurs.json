@@ -38,7 +38,9 @@
     "sh_prep": "Preparing visual effects{0}",
     "sh_batch_fail": "{0} of {1} shader batches failed",
     "sh_merge_fail": "Shader merge failed (code {0})",
-    "sh_ready": "Visual effects ready"
+    "sh_ready": "Visual effects ready",
+    "encrypted_prx": "Module {0} in sce_module is still encrypted (SELF). Decrypt all sce_module/*.prx files as well.",
+    "junction_fail": "Cannot create links in {0}. Move Archstone to a regular local NTFS folder (outside OneDrive or Program Files)."
   },
   "fr": {
     "incomplete_file": "Archstone est incomplet : {0} manque. Téléchargez-le à nouveau.",
@@ -79,7 +81,9 @@
     "sh_prep": "Préparation des effets visuels{0}",
     "sh_batch_fail": "{0} lots sur {1} ont échoué",
     "sh_merge_fail": "Réunion des shaders échouée (code {0})",
-    "sh_ready": "Effets visuels prêts"
+    "sh_ready": "Effets visuels prêts",
+    "encrypted_prx": "Le module {0} dans sce_module est encore chiffré (SELF). Déchiffrez aussi les fichiers sce_module/*.prx.",
+    "junction_fail": "Impossible de créer les liens dans {0}. Déplacez Archstone dans un dossier NTFS local (hors OneDrive ou Program Files)."
   },
   "es": {
     "incomplete_file": "Archstone está incompleto: falta {0}. Vuelve a descargarlo.",
@@ -120,7 +124,9 @@
     "sh_prep": "Preparando efectos visuales{0}",
     "sh_batch_fail": "Fallaron {0} de {1} lotes de shaders",
     "sh_merge_fail": "Error al combinar shaders (código {0})",
-    "sh_ready": "Efectos visuales listos"
+    "sh_ready": "Efectos visuales listos",
+    "encrypted_prx": "El módulo {0} en sce_module sigue cifrado (SELF). Descifra también sce_module/*.prx.",
+    "junction_fail": "No se pueden crear enlaces en {0}. Mueve Archstone a una carpeta NTFS local (fuera de OneDrive o Program Files)."
   },
   "de": {
     "incomplete_file": "Archstone ist unvollständig: {0} fehlt. Bitte erneut herunterladen.",
@@ -161,7 +167,9 @@
     "sh_prep": "Bereite visuelle Effekte vor{0}",
     "sh_batch_fail": "{0} von {1} Shader-Paketen fehlgeschlagen",
     "sh_merge_fail": "Shader-Zusammenführung fehlgeschlagen (Code {0})",
-    "sh_ready": "Visuelle Effekte bereit"
+    "sh_ready": "Visuelle Effekte bereit",
+    "encrypted_prx": "Modul {0} in sce_module ist noch verschlüsselt (SELF). Bitte auch sce_module/*.prx entschlüsseln.",
+    "junction_fail": "Links konnten in {0} nicht erstellt werden. Verschiebe Archstone in einen lokalen NTFS-Ordner (nicht OneDrive/Program Files)."
   },
   "it": {
     "incomplete_file": "Archstone è incompleto: manca {0}. Scaricalo di nuovo.",
@@ -202,7 +210,9 @@
     "sh_prep": "Preparazione effetti visivi{0}",
     "sh_batch_fail": "{0} di {1} lotti shader falliti",
     "sh_merge_fail": "Unione shader fallita (codice {0})",
-    "sh_ready": "Effetti visivi pronti"
+    "sh_ready": "Effetti visivi pronti",
+    "encrypted_prx": "Il modulo {0} in sce_module è ancora cifrato (SELF). Decifra anche sce_module/*.prx.",
+    "junction_fail": "Impossibile creare collegamenti in {0}. Sposta Archstone in una cartella NTFS locale (fuori da OneDrive/Program Files)."
   },
   "pt": {
     "incomplete_file": "Archstone está incompleto: falta {0}. Baixe novamente.",
@@ -243,7 +253,9 @@
     "sh_prep": "Preparando efeitos visuais{0}",
     "sh_batch_fail": "{0} de {1} lotes de shaders falharam",
     "sh_merge_fail": "Falha ao unir shaders (código {0})",
-    "sh_ready": "Efeitos visuais prontos"
+    "sh_ready": "Efeitos visuais prontos",
+    "encrypted_prx": "O módulo {0} em sce_module ainda está criptografado (SELF). Descriptografe também sce_module/*.prx.",
+    "junction_fail": "Não foi possível criar links em {0}. Mova o Archstone para uma pasta NTFS local (fora do OneDrive/Arquivos de Programas)."
   },
   "ru": {
     "incomplete_file": "Archstone неполный: отсутствует {0}. Скачайте заново.",
@@ -284,7 +296,9 @@
     "sh_prep": "Подготовка визуальных эффектов{0}",
     "sh_batch_fail": "Ошибка в {0} из {1} пакетов шейдеров",
     "sh_merge_fail": "Ошибка объединения шейдеров (код {0})",
-    "sh_ready": "Визуальные эффекты готовы"
+    "sh_ready": "Визуальные эффекты готовы",
+    "encrypted_prx": "Модуль {0} в sce_module всё ещё зашифрован (SELF). Расшифруйте также sce_module/*.prx.",
+    "junction_fail": "Не удалось создать ссылки в {0}. Переместите Archstone в обычную папку NTFS (не OneDrive/Program Files)."
   },
   "ja": {
     "incomplete_file": "Archstoneが不完全です: {0} が見つかりません。再ダウンロードしてください。",
@@ -325,7 +339,9 @@
     "sh_prep": "視覚効果を準備中{0}",
     "sh_batch_fail": "{1} 中 {0} のシェーダーバッチが失敗しました",
     "sh_merge_fail": "シェーダー結合エラー (コード {0})",
-    "sh_ready": "視覚効果の準備完了"
+    "sh_ready": "視覚効果の準備完了",
+    "encrypted_prx": "sce_module の {0} が暗号化されたまま (SELF) です。sce_module/*.prx も復号してください。",
+    "junction_fail": "{0} にリンクを作成できません。OneDrive や Program Files 以外のローカル NTFS フォルダに移動してください。"
   },
   "ko": {
     "incomplete_file": "Archstone이 불완전합니다: {0}이(가) 없습니다. 다시 다운로드하세요.",
@@ -366,7 +382,9 @@
     "sh_prep": "시각 효과 준비 중{0}",
     "sh_batch_fail": "{1}개 중 {0}개 셰이더 배치 실패",
     "sh_merge_fail": "셰이더 병합 오류 (코드 {0})",
-    "sh_ready": "시각 효과 준비 완료"
+    "sh_ready": "시각 효과 준비 완료",
+    "encrypted_prx": "sce_module의 {0}이(가) 아직 암호화(SELF)되어 있습니다. sce_module/*.prx도 복호화하세요.",
+    "junction_fail": "{0}에 링크를 만들 수 없습니다. OneDrive나 Program Files 밖의 일반 NTFS 폴더로 이동하세요."
   },
   "zh-Hans": {
     "incomplete_file": "Archstone 不完整：缺少 {0}。请重新下载。",
@@ -407,7 +425,9 @@
     "sh_prep": "正在准备视觉效果{0}",
     "sh_batch_fail": "{1} 个着色器批次中有 {0} 个失败",
     "sh_merge_fail": "着色器合并失败（代码 {0}）",
-    "sh_ready": "视觉效果已就绪"
+    "sh_ready": "视觉效果已就绪",
+    "encrypted_prx": "sce_module 中的 {0} 仍处于加密状态 (SELF)。请同时解密 sce_module/*.prx。",
+    "junction_fail": "无法在 {0} 中创建链接。请将 Archstone 移至本地普通 NTFS 文件夹（避开 OneDrive 或 Program Files）。"
   },
   "zh-Hant": {
     "incomplete_file": "Archstone 不完整：缺少 {0}。請重新下載。",
@@ -448,7 +468,9 @@
     "sh_prep": "正在準備視覺效果{0}",
     "sh_batch_fail": "{1} 個著色器批次中有 {0} 個失敗",
     "sh_merge_fail": "著色器合併失敗（代碼 {0}）",
-    "sh_ready": "視覺效果已就緒"
+    "sh_ready": "視覺效果已就緒",
+    "encrypted_prx": "sce_module 中的 {0} 仍處於加密狀態 (SELF)。請同時解密 sce_module/*.prx。",
+    "junction_fail": "無法在 {0} 中建立連結。請將 Archstone 移至本機一般 NTFS 資料夾（避開 OneDrive 或 Program Files）。"
   },
   "ar": {
     "incomplete_file": "تثبيت Archstone غير مكتمل: الملف {0} مفقود. يرجى إعادة التنزيل.",
@@ -489,7 +511,9 @@
     "sh_prep": "جارٍ تحضير المؤثرات البصرية{0}",
     "sh_batch_fail": "فشل {0} من {1} حزمة مظللات",
     "sh_merge_fail": "فشل دمج المظللات (الرمز {0})",
-    "sh_ready": "المؤثرات البصرية جاهزة"
+    "sh_ready": "المؤثرات البصرية جاهزة",
+    "encrypted_prx": "الوحدة {0} في sce_module لا تزال مشفرة (SELF). فك تشفير ملفات sce_module/*.prx أيضاً.",
+    "junction_fail": "تعذر إنشاء الروابط في {0}. انقل Archstone إلى مجلد NTFS محلي عادي (خارج OneDrive وProgram Files)."
   },
   "pl": {
     "incomplete_file": "Archstone jest niekompletny: brakuje {0}. Pobierz ponownie.",
@@ -530,7 +554,9 @@
     "sh_prep": "Przygotowywanie efektów wizualnych{0}",
     "sh_batch_fail": "Niepowodzenie {0} z {1} pakietów shaderów",
     "sh_merge_fail": "Błąd łączenia shaderów (kod {0})",
-    "sh_ready": "Efekty wizualne gotowe"
+    "sh_ready": "Efekty wizualne gotowe",
+    "encrypted_prx": "Moduł {0} w sce_module jest zaszyfrowany (SELF). Odszyfruj też sce_module/*.prx.",
+    "junction_fail": "Nie można utworzyć linków w {0}. Przenieś Archstone do zwykłego lokalnego folderu NTFS (poza OneDrive/Program Files)."
   },
   "tr": {
     "incomplete_file": "Archstone eksik: {0} bulunamadı. Lütfen yeniden indirin.",
@@ -571,7 +597,9 @@
     "sh_prep": "Görsel efektler hazırlanıyor{0}",
     "sh_batch_fail": "{1} paketten {0} tanesi başarısız oldu",
     "sh_merge_fail": "Birleştirme başarısız (kod {0})",
-    "sh_ready": "Görsel efektler hazır"
+    "sh_ready": "Görsel efektler hazır",
+    "encrypted_prx": "sce_module içindeki {0} hâlâ şifreli (SELF). sce_module/*.prx dosyalarını da çözün.",
+    "junction_fail": "{0} içinde bağlantı oluşturulamadı. Archstone klasörünü normal bir yerel NTFS klasörüne taşıyın (OneDrive/Program Files dışı)."
   },
   "nl": {
     "incomplete_file": "Archstone is onvolledig: {0} ontbreekt. Download opnieuw.",
@@ -612,7 +640,9 @@
     "sh_prep": "Visuele effecten voorbereiden{0}",
     "sh_batch_fail": "{0} van {1} shaderbatches mislukt",
     "sh_merge_fail": "Samenvoegen mislukt (code {0})",
-    "sh_ready": "Visuele effecten klaar"
+    "sh_ready": "Visuele effecten klaar",
+    "encrypted_prx": "Module {0} in sce_module is nog versleuteld (SELF). Ontsleutel ook sce_module/*.prx.",
+    "junction_fail": "Kan geen links maken in {0}. Verplaats Archstone naar een gewone lokale NTFS-map (buiten OneDrive/Program Files)."
   },
   "da": {
     "incomplete_file": "Archstone er ufuldstændig: {0} mangler. Download igen.",
@@ -653,7 +683,9 @@
     "sh_prep": "Forbereder visuelle effekter{0}",
     "sh_batch_fail": "{0} af {1} shaderpakker mislykkedes",
     "sh_merge_fail": "Fletning mislykkedes (kode {0})",
-    "sh_ready": "Visuelle effekter klar"
+    "sh_ready": "Visuelle effekter klar",
+    "encrypted_prx": "Modulet {0} i sce_module er stadig krypteret (SELF). Dekrypter også sce_module/*.prx.",
+    "junction_fail": "Kan ikke oprette links i {0}. Flyt Archstone til en lokal NTFS-mappe (uden for OneDrive/Program Files)."
   },
   "fi": {
     "incomplete_file": "Archstone on puutteellinen: {0} puuttuu. Lataa uudelleen.",
@@ -694,7 +726,9 @@
     "sh_prep": "Valmistellaan visuaalisia tehosteita{0}",
     "sh_batch_fail": "{0} / {1} varjostinerästä epäonnistui",
     "sh_merge_fail": "Yhdistäminen epäonnistui (koodi {0})",
-    "sh_ready": "Visuaaliset tehosteet valmiina"
+    "sh_ready": "Visuaaliset tehosteet valmiina",
+    "encrypted_prx": "Moduuli {0} kansiossa sce_module on yhä salattu (SELF). Pura myös sce_module/*.prx.",
+    "junction_fail": "Linkkien luonti kohteessa {0} epäonnistui. Siirrä Archstone tavalliseen paikalliseen NTFS-kansioon."
   },
   "no": {
     "incomplete_file": "Archstone er ufullstendig: {0} mangler. Last ned på nytt.",
@@ -735,7 +769,9 @@
     "sh_prep": "Forbereder visuelle effekter{0}",
     "sh_batch_fail": "{0} av {1} shaderpakker mislyktes",
     "sh_merge_fail": "Sammenslåing mislyktes (kode {0})",
-    "sh_ready": "Visuelle effekter klare"
+    "sh_ready": "Visuelle effekter klare",
+    "encrypted_prx": "Modulen {0} i sce_module er fortsatt kryptert (SELF). Dekrypter også sce_module/*.prx.",
+    "junction_fail": "Kan ikke opprette lenker i {0}. Flytt Archstone til en vanlig lokal NTFS-mappe (utenfor OneDrive/Program Files)."
   },
   "sv": {
     "incomplete_file": "Archstone är ofullständig: {0} saknas. Ladda ner igen.",
@@ -776,7 +812,9 @@
     "sh_prep": "Förbereder visuella effekter{0}",
     "sh_batch_fail": "{0} av {1} shaderbatchar misslyckades",
     "sh_merge_fail": "Sammanslagning misslyckades (kod {0})",
-    "sh_ready": "Visuella effekter klara"
+    "sh_ready": "Visuella effekter klara",
+    "encrypted_prx": "Modulen {0} i sce_module är fortfarande krypterad (SELF). Dekryptera även sce_module/*.prx.",
+    "junction_fail": "Kan inte skapa länkar i {0}. Flytta Archstone till en vanlig lokal NTFS-mapp (utanför OneDrive/Program Files)."
   },
   "th": {
     "incomplete_file": "Archstone ไม่สมบูรณ์: ไม่พบ {0} กรุณาดาวน์โหลดใหม่",
@@ -817,6 +855,8 @@
     "sh_prep": "กำลังเตรียมเอฟเฟกต์ภาพ{0}",
     "sh_batch_fail": "ชุดเชดเดอร์ล้มเหลว {0} จาก {1}",
     "sh_merge_fail": "การรวมเชดเดอร์ล้มเหลว (รหัส {0})",
-    "sh_ready": "เอฟเฟกต์ภาพพร้อมแล้ว"
+    "sh_ready": "เอฟเฟกต์ภาพพร้อมแล้ว",
+    "encrypted_prx": "โมดูล {0} ใน sce_module ยังถูกเข้ารหัส (SELF) กรุณาถอดรหัส sce_module/*.prx ด้วย",
+    "junction_fail": "ไม่สามารถสร้างลิงก์ใน {0} ได้ กรุณาย้าย Archstone ไปยังโฟลเดอร์ NTFS ปกติ (นอก OneDrive/Program Files)"
   }
 }
