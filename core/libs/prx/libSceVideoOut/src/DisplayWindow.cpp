@@ -1,4 +1,5 @@
 #include "../../../../ArchHud/ArchHud.hpp"
+#include "MenuI18n.hpp"
 #include <string_view>
 #include <unordered_map>
 #include "prx/libSceVideoOut/include/VblankSchedule.hpp"   // [vblank-2112]
@@ -884,12 +885,15 @@ void paintFpsBox() {
 		return right - static_cast<int>(size.cx);
 	};
 	if (now_gen > 0) {
-		// [fps-longshot] format epure Longshot : "Base 54, DLSS FG" / "Base 54, FSR 3 FG" (gris clair gras #d2d2d2)
+		// [fps-longshot] format epure Longshot : "Base 54" en couleur FPS + ", DLSS FG" / ", FSR 3 FG" en gris clair #d2d2d2
 		const wchar_t* maker = (g_fg == 1 || g_fg == 8) ? L"FSR 3 FG" : L"DLSS FG";
-		wchar_t part[64] = {};
-		std::swprintf(part, 64, L"Base %d, %ls", game, maker);
+		wchar_t suffix[48] = {};
+		std::swprintf(suffix, 48, L", %ls", maker);
 		SelectObject(mem, f_small);
-		text_line(w - 14, y, part, RGB(210, 210, 210));
+		const int left = text_line(w - 14, y, suffix, RGB(210, 210, 210));
+		wchar_t prefix[32] = {};
+		std::swprintf(prefix, 32, L"Base %d", game);
+		text_line(left, y, prefix, col_game);
 		SelectObject(mem, f_lab);
 		y += 22;
 	} else if (g_fg) {
@@ -1726,19 +1730,22 @@ static std::wstring menuLanguageFile() {
 }
 static std::atomic<int>& menuLanguage() {
 	static std::atomic<int> lang{[] {
-		const char* v = std::getenv("ARCHSTONE_LANG");
-		const int initial = v && (v[0]=='f' || v[0]=='F') && (v[1]=='r' || v[1]=='R') ? 1 : 0;
+		const int initial = MenuI18n::ParseEnvLang(std::getenv("ARCHSTONE_LANG"));
 		const auto file = menuLanguageFile();
 		if (file.empty()) return initial;
-		return GetPrivateProfileIntW(L"Menu", L"French", initial, file.c_str()) == 1 ? 1 : 0;
+		const int saved = static_cast<int>(GetPrivateProfileIntW(L"Menu", L"Lang", -1, file.c_str()));
+		if (saved >= 0 && saved < MenuI18n::kLangCount) return saved;
+		return GetPrivateProfileIntW(L"Menu", L"French", initial == 1 ? 1 : 0, file.c_str()) == 1 ? 1 : initial;
 	}()};
 	return lang;
 }
-static bool V2French() { return menuLanguage().load(std::memory_order_relaxed) != 0; }
-static const char* const kMenuLanguage[] = {"English", "Français"};
+static bool V2French() { return menuLanguage().load(std::memory_order_relaxed) == 1; }
+static const char* const* const kMenuLanguage = MenuI18n::kLangNames;
 static int g_menuLanguageChoice = 0;
 static const char* V2L(const char* s) {
-	if (s == nullptr || V2French()) { return s; }
+	const int lang = menuLanguage().load(std::memory_order_relaxed);
+	if (s == nullptr || lang == 1) { return s; }
+	if (const char* tr = MenuI18n::Lookup(s, lang); tr != nullptr) { return tr; }
 	static const struct { const char* fr; const char* en; } kTr[] = {   // la premiere traduction trouvee gagne
 	{ "Personnalisé", "Custom" }, { "DLAA (natif)", "DLAA (native)" }, { "FSR AA natif", "FSR Native AA" }, { "Désactivée", "Off" },
 	{ "Mode DLSS", "DLSS mode" }, { "Mode FSR", "FSR mode" }, { "Technologie (F2)", "Technology (F2)" }, { "Multiplicateur", "Multiplier" },
@@ -2723,7 +2730,7 @@ static const V2Row g_v2_page3[] = {
 };
 static const V2Row g_v2_page2[] = {
 	pcSection("Menu Archstone"),
-	{"Langue du menu","Change uniquement la langue du menu Archstone et du compteur.",V2Choix,&g_menuLanguageChoice,kMenuLanguage,2,0,0,nullptr,0,0,0,nullptr},
+	{"Langue du menu","Change uniquement la langue du menu Archstone et du compteur.",V2Choix,&g_menuLanguageChoice,kMenuLanguage,MenuI18n::kLangCount,0,0,nullptr,0,0,0,nullptr},
 
 
 
@@ -2832,7 +2839,7 @@ static const V2Row* menuV2Page(int page, int* count) {
 	}
 	case 1: *count = int(std::size(g_v2_page1)); return g_v2_page1;
 	case 3: *count = int(std::size(g_v2_page3)); return g_v2_page3;
-	case 2: g_menuLanguageChoice = V2French() ? 1 : 0; *count = static_cast<int>(sizeof(g_v2_page2) / sizeof(g_v2_page2[0])); return g_v2_page2;
+	case 2: g_menuLanguageChoice = menuLanguage().load(std::memory_order_relaxed); *count = static_cast<int>(sizeof(g_v2_page2) / sizeof(g_v2_page2[0])); return g_v2_page2;
 	case 4: {
 		static V2Row visible[sizeof(g_v2_page4) / sizeof(g_v2_page4[0])];
 		const bool hasTune = menuV2TunePath()[0] != '\0';
@@ -2859,25 +2866,48 @@ static float menuV2ScaleOf(int h) {
 
 static void menuV2LoadFonts(float s) {
 	ImGuiIO& io = ImGui::GetIO();
-	static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x0152, 0x0153, 0x2013, 0x2014, 0x2018, 0x2019,
-	                                  0x201C, 0x201D, 0x2026, 0x2026, 0 };
+	static const ImWchar latin_ranges[] = { 0x0020, 0x017F, 0x2013, 0x2014, 0x2018, 0x2019,
+	                                        0x201C, 0x201D, 0x2026, 0x2026, 0 };
+	static ImVector<ImWchar> extra_ranges;
+	if (extra_ranges.empty()) {
+		ImFontGlyphRangesBuilder b;
+		b.AddRanges(latin_ranges);
+		MenuI18n::AddAllGlyphs(b);
+		b.BuildRanges(&extra_ranges);
+	}
 	ImFontConfig cfg;
 	cfg.FontDataOwnedByAtlas = false;   // tableaux statiques : l'atlas ne doit pas les liberer
 	cfg.OversampleH          = s >= 2.0f ? 1 : 2;
 	cfg.OversampleV          = 1;
 	// ImGui dimensionne une police par ascent-descent, CSS par le cadratin : on convertit (hhea des TTF).
 	const float kInterEm = 1.2099609f, kCinzelEm = 1.348f;
-	auto add = [&](const unsigned char* data, int size, float px, float em) {
-		return io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(data), size, std::floor(px * em * s + 0.5f), &cfg, ranges);
+	auto mergeSys = [&](const char* path, float sz) {
+		if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) return;
+		ImFontConfig mc;
+		mc.MergeMode   = true;
+		mc.OversampleH = 1;
+		mc.OversampleV = 1;
+		io.Fonts->AddFontFromFileTTF(path, sz, &mc, extra_ranges.Data);
 	};
-	g_v2_med15    = add(kV2InterMedium, static_cast<int>(sizeof(kV2InterMedium)), 15.0f, kInterEm);
-	g_v2_bold15   = add(kV2InterBold, static_cast<int>(sizeof(kV2InterBold)), 15.0f, kInterEm);
-	g_v2_semi15   = add(kV2InterSemiBold, static_cast<int>(sizeof(kV2InterSemiBold)), 15.0f, kInterEm);
-	g_v2_cinzel16 = add(kV2CinzelBold, static_cast<int>(sizeof(kV2CinzelBold)), 16.0f, kCinzelEm);
-	g_v2_bold17   = add(kV2InterBold, static_cast<int>(sizeof(kV2InterBold)), 17.0f, kInterEm);
-	g_v2_med14    = add(kV2InterMedium, static_cast<int>(sizeof(kV2InterMedium)), 14.0f, kInterEm);
-	g_v2_med13    = add(kV2InterMedium, static_cast<int>(sizeof(kV2InterMedium)), 13.0f, kInterEm);
-	g_v2_bold11   = add(kV2InterBold, static_cast<int>(sizeof(kV2InterBold)), 11.0f, kInterEm);
+	auto add = [&](const unsigned char* data, int size, float px, float em, bool withI18n) {
+		const float sz = std::floor(px * em * s + 0.5f);
+		ImFont* f = io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(data), size, sz, &cfg, latin_ranges);
+		if (withI18n && f != nullptr) {
+			mergeSys("C:\\Windows\\Fonts\\segoeui.ttf", sz);
+			mergeSys("C:\\Windows\\Fonts\\msyh.ttc", sz);
+			mergeSys("C:\\Windows\\Fonts\\YuGothM.ttc", sz);
+			mergeSys("C:\\Windows\\Fonts\\malgun.ttf", sz);
+		}
+		return f;
+	};
+	g_v2_med15    = add(kV2InterMedium, static_cast<int>(sizeof(kV2InterMedium)), 15.0f, kInterEm, true);
+	g_v2_bold15   = add(kV2InterBold, static_cast<int>(sizeof(kV2InterBold)), 15.0f, kInterEm, true);
+	g_v2_semi15   = add(kV2InterSemiBold, static_cast<int>(sizeof(kV2InterSemiBold)), 15.0f, kInterEm, true);
+	g_v2_cinzel16 = add(kV2CinzelBold, static_cast<int>(sizeof(kV2CinzelBold)), 16.0f, kCinzelEm, false);
+	g_v2_bold17   = add(kV2InterBold, static_cast<int>(sizeof(kV2InterBold)), 17.0f, kInterEm, true);
+	g_v2_med14    = add(kV2InterMedium, static_cast<int>(sizeof(kV2InterMedium)), 14.0f, kInterEm, true);
+	g_v2_med13    = add(kV2InterMedium, static_cast<int>(sizeof(kV2InterMedium)), 13.0f, kInterEm, true);
+	g_v2_bold11   = add(kV2InterBold, static_cast<int>(sizeof(kV2InterBold)), 11.0f, kInterEm, false);
 	g_v2_font_scale = s;
 }
 
@@ -3218,7 +3248,10 @@ static void menuV2AdjustImpl(int delta) {
 			const auto file = menuLanguageFile();
 			if (!file.empty()) {
 				CreateDirectoryW(file.substr(0, file.find_last_of(L'\\')).c_str(), nullptr);
-				if (!WritePrivateProfileStringW(L"Menu", L"French", v ? L"1" : L"0", file.c_str()))
+				wchar_t lbuf[16] = {};
+				std::swprintf(lbuf, 16, L"%d", v);
+				WritePrivateProfileStringW(L"Menu", L"Lang", lbuf, file.c_str());
+				if (!WritePrivateProfileStringW(L"Menu", L"French", v == 1 ? L"1" : L"0", file.c_str()))
 					std::fprintf(stderr, "[menu] Language preference not saved\n");
 			}
 			g_fps_force = true;
@@ -3823,11 +3856,11 @@ static void menuDrawFrameV2(int W, int H) {
 		const float vx0 = x0, vx1 = x1;
 		v2Text(dl, g_v2_med13, o.x + vx0, o.y + vramY + V(11.0f), kV2Gris, "VRAM");
 		char vtxt[96] = {};
-		const char* u = V2French() ? "Go" : "GB";
+		const char* u = V2L("Go");
 		if (texChanged) {
 			std::snprintf(vtxt, sizeof(vtxt), "%.1f / %.1f %s (%d %%) · %s",
 			              dispMib / 1024.0f, vramBudgetMib / 1024.0f, u, pctInt,
-			              V2French() ? "redémarrage" : "restart");
+			              V2L("redémarrage"));
 		} else {
 			std::snprintf(vtxt, sizeof(vtxt), "%.1f / %.1f %s (%d %%)",
 			              dispMib / 1024.0f, vramBudgetMib / 1024.0f, u, pctInt);
@@ -3872,9 +3905,9 @@ static void menuDrawFrameV2(int W, int H) {
 		const bool padNames = Aps5MenuLastInputPad();   // [dernier-appareil]
 		const Item items[4] = {
 			{ V2L("Choisir"), nullptr, 2, nullptr, 3 },
-			{ V2L("Changer"), nullptr, 0, padNames ? nullptr : (V2French() ? "Entrée" : "Enter"), padNames ? (sony ? 11 : 13) : -1 },
+			{ V2L("Changer"), nullptr, 0, padNames ? nullptr : V2L("Entrée"), padNames ? (sony ? 11 : 13) : -1 },
 			{ V2L("Onglets"), padNames ? (sony ? "L1" : "LB") : "Q", -1, padNames ? (sony ? "R1" : "RB") : "E", -1 },
-			{ V2L("Fermer"), padNames ? nullptr : kMenuKeys[g_key], padNames ? (sony ? 10 : 12) : -1, !padNames ? (V2French() ? "Échap" : "Esc") : g_pad_kind.load() == 1 ? "Options + Create" : g_pad_kind.load() == 2 ? "Options + Share" : "Menu + View", -1 },
+			{ V2L("Fermer"), padNames ? nullptr : kMenuKeys[g_key], padNames ? (sony ? 10 : 12) : -1, !padNames ? V2L("Échap") : g_pad_kind.load() == 1 ? "Options + Create" : g_pad_kind.load() == 2 ? "Options + Share" : "Menu + View", -1 },
 		};
 		const float cy  = fy0 + (footH + px1) * 0.5f;
 		const float gap = V(4.0f);
