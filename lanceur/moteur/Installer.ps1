@@ -86,6 +86,74 @@ function IsElf([string]$f){
  $fs=[IO.File]::OpenRead($f); try{$m=New-Object byte[] 4; $r=$fs.Read($m,0,4)}finally{$fs.Dispose()}
  return ($r -eq 4 -and $m[0] -eq 0x7f -and $m[1] -eq 0x45 -and $m[2] -eq 0x4c -and $m[3] -eq 0x46)
 }
+function IsUnencryptedSelf([string]$f){
+ $fs=[IO.File]::OpenRead($f)
+ try{
+  if($fs.Length -lt 128){ return $false }
+  $hdr=New-Object byte[] 32; if($fs.Read($hdr,0,32) -ne 32){ return $false }
+  $magic=[BitConverter]::ToUInt32($hdr,0)
+  if($magic -ne 490542415 -and $magic -ne 4009038932){ return $false }   # 0x1d3d154f (PS4) ou 0xeef51454 (PS5)
+  $nseg=[BitConverter]::ToUInt16($hdr,24); if($nseg -eq 0 -or $nseg -gt 512){ return $false }
+  $elfOff=32 + ($nseg * 32); if(($elfOff + 64) -gt $fs.Length){ return $false }
+  $segs=New-Object byte[] ($nseg * 32); if($fs.Read($segs,0,$segs.Length) -ne $segs.Length){ return $false }
+  $hasData=$false
+  for($i=0;$i -lt $nseg;$i++){
+   $tp=[BitConverter]::ToUInt64($segs,$i*32)
+   if(($tp -band 0x800) -ne 0){
+    if(($tp -band 0x02) -ne 0){ return $false }   # segment chiffre Sony -> impossible sans cles PS5
+    $hasData=$true
+   }
+  }
+  if(!$hasData){ return $false }
+  $em=New-Object byte[] 4; if($fs.Read($em,0,4) -ne 4){ return $false }
+  return ($em[0] -eq 0x7f -and $em[1] -eq 0x45 -and $em[2] -eq 0x4c -and $em[3] -eq 0x46)
+ } finally { $fs.Dispose() }
+}
+function CopyAsElf([string]$src,[string]$dst){
+ if(IsElf $src){ Copy-Item -LiteralPath $src -Destination $dst -Force; return }
+ $raw=[IO.File]::ReadAllBytes($src)
+ $nseg=[BitConverter]::ToUInt16($raw,24); $elfOff=32 + ($nseg * 32)
+ $ehsize=[BitConverter]::ToUInt16($raw,$elfOff+52)
+ $phoff=[long][BitConverter]::ToUInt64($raw,$elfOff+32)
+ $phent=[BitConverter]::ToUInt16($raw,$elfOff+54)
+ $phnum=[BitConverter]::ToUInt16($raw,$elfOff+56)
+ [long]$maxEnd=[math]::Max([long]$ehsize, $phoff + ([long]$phnum * $phent))
+ for($i=0;$i -lt $phnum;$i++){
+  $po=$elfOff + $phoff + ($i * $phent)
+  $fo=[long][BitConverter]::ToUInt64($raw,$po+8); $fsz=[long][BitConverter]::ToUInt64($raw,$po+32)
+  if(($fo+$fsz) -gt $maxEnd){ $maxEnd=$fo+$fsz }
+ }
+ $out=New-Object byte[] $maxEnd
+ [Array]::Copy($raw,$elfOff,$out,0,$ehsize)
+ [Array]::Copy($raw,$elfOff+$phoff,$out,$phoff,$phnum*$phent)
+ # SELF ne contient pas la table de sections : mettre e_shoff/e_shnum/e_shstrndx a 0
+ [Array]::Clear($out,40,8); [Array]::Clear($out,60,4)
+ for($i=0;$i -lt $nseg;$i++){
+  $sb=32 + ($i * 32)
+  $tp=[BitConverter]::ToUInt64($raw,$sb)
+  if(($tp -band 0x800) -eq 0){ continue }
+  $off=[long][BitConverter]::ToUInt64($raw,$sb+8)
+  $csz=[long][BitConverter]::ToUInt64($raw,$sb+16)
+  $dsz=[long][BitConverter]::ToUInt64($raw,$sb+24)
+  $phIdx=[int](($tp -shr 20) -band 0xfff)
+  if($phIdx -ge $phnum){ continue }
+  $po=$elfOff + $phoff + ($phIdx * $phent)
+  $destOff=[long][BitConverter]::ToUInt64($raw,$po+8)
+  $destSz=[long][BitConverter]::ToUInt64($raw,$po+32)
+  if($destSz -le 0){ continue }
+  if(($tp -band 0x08) -ne 0){   # compresse zlib (en-tete 2 octets + deflate)
+   $ms=New-Object IO.MemoryStream($raw,[int]($off+2),[int]([math]::Max(0,$csz-2)))
+   $ds=New-Object IO.Compression.DeflateStream($ms,[IO.Compression.CompressionMode]::Decompress)
+   try{
+    [int]$got=0; while($got -lt $destSz){ $n=$ds.Read($out,[int]($destOff+$got),[int]($destSz-$got)); if($n -le 0){ break }; $got+=$n }
+   } finally { $ds.Dispose(); $ms.Dispose() }
+  } else {
+   $cp=[int][math]::Min($destSz,[math]::Min($dsz,$raw.Length-$off))
+   if($cp -gt 0){ [Array]::Copy($raw,$off,$out,$destOff,$cp) }
+  }
+ }
+ [IO.File]::WriteAllBytes($dst,$out)
+}
 function Complet([string]$app){   # dossier par dossier : nombre de fichiers et poids attendus (jeu-dossiers.txt), sans lire le contenu
  $liste="$Moteur\jeu-dossiers.txt"; if(!(Test-Path -LiteralPath $liste)){ throw (L 'incomplete_file' @('moteur\jeu-dossiers.txt')) }
  . "$Moteur\Dossiers.ps1"; $vu=[ArchstoneDossiers]::Mesurer($app); $ko=New-Object Collections.Generic.List[string]; $change=New-Object Collections.Generic.List[string]; $nb=0
@@ -104,13 +172,16 @@ function Controler([string]$d){
  if($v -ne $Version){ throw (L 'bad_version' @($v,$Version)) }
  $haut=Split-Path -Parent $app
  $cands=@("$app\eboot.bin","$app\eboot.bin.elf","$app\eboot.elf","$haut\eboot.bin","$haut\eboot.bin.elf","$haut\source\eboot.bin","$app\source\eboot.bin") | Where-Object {Test-Path -LiteralPath $_}
+ $extraElfs=@(Get-ChildItem -LiteralPath $app -Filter '*.elf' -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -ge 10MB } | ForEach-Object { $_.FullName })
+ foreach($xe in $extraElfs){ if($cands -notcontains $xe){ $cands += $xe } }
  if(!$cands.Count){ throw (L 'no_eboot') }
  $eb=$cands | Where-Object { IsElf $_ } | Select-Object -First 1
+ if(!$eb){ $eb=$cands | Where-Object { IsUnencryptedSelf $_ } | Select-Object -First 1 }
  if(!$eb){ throw (L 'encrypted_self') }
  if((Get-Item -LiteralPath $eb).Length -lt 10MB){ throw (L 'truncated_eboot') }
  foreach($n in 'characters','levels','models','sound','textures','parts','particles','materials','sce_module','misc'){ if(!(Test-Path -LiteralPath "$app\$n")){ throw (L 'missing_dir' @($n)) } }
  foreach($prx in Get-ChildItem -LiteralPath "$app\sce_module" -Filter *.prx -File | Where-Object {$_.Name -notlike '*.guest.prx'}){
-  if(!(IsElf $prx.FullName)){ throw (L 'encrypted_prx' @($prx.Name)) }
+  if(!(IsElf $prx.FullName) -and !(IsUnencryptedSelf $prx.FullName)){ throw (L 'encrypted_prx' @($prx.Name)) }
  }
  if(!$t -or $t -eq 'PPSA01341'){ Complet $app } else {
   . "$Moteur\Dossiers.ps1"; $vu=[ArchstoneDossiers]::Mesurer($app); [long]$tot=0; foreach($v2 in $vu.Values){ $tot+=$v2[1] }
@@ -163,8 +234,8 @@ try {
   $c=Controler $copie
  }
  Dire 'preparation' (L 'preparing') 0
- $A=$c.app0; Copy-Item -LiteralPath $c.eboot -Destination "$T\eboot.bin"
- Get-ChildItem -LiteralPath "$A\sce_module" -Filter *.prx -File | Where-Object {$_.Name -notlike '*.guest.prx'} | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination "$T\app0\sce_module" }
+ $A=$c.app0; CopyAsElf $c.eboot "$T\eboot.bin"
+ Get-ChildItem -LiteralPath "$A\sce_module" -Filter *.prx -File | Where-Object {$_.Name -notlike '*.guest.prx'} | ForEach-Object { CopyAsElf $_.FullName (Join-Path "$T\app0\sce_module" $_.Name) }
  foreach($d in Get-ChildItem -LiteralPath $A -Directory | Where-Object {$_.Name -notin 'sce_module','source'}){ try { [void](New-Item -ItemType Junction -Path "$T\app0\$($d.Name)" -Target $d.FullName) } catch { throw (L 'junction_fail' @($Racine)) } }
  foreach($f in Get-ChildItem -LiteralPath $A -File | Where-Object {$_.Name -ne 'eboot.bin' -and $_.Name -notlike '*.bak*' -and $_.Name -notlike '*.avant*' -and $_.Name -ne '.complet'}){ Copy-Item -LiteralPath $f.FullName -Destination "$T\app0" }
  [IO.File]::WriteAllText("$T\app0\PackageCmdLineArgs.txt","+cp11_callHomeLockDownEnabled=false`r`n",[Text.Encoding]::ASCII)   # demarrage normal du jeu, sans menu de developpement
