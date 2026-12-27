@@ -6763,8 +6763,18 @@ void TextureCache::RunGarbageCollector() {
 	const uint64_t       download_max = m_buffer_cache.GetUtilityBuffer(MemoryUsage::Download).Size() / 2;
 	std::vector<ImageId> candidates;
 	candidates.reserve(MaxDeletions);
+	// [halo-0110] Budget depasse sans refus du GPU : les images ECRITES par la carte (halos, effets d'une seconde) gardent l'age
+	// normal ; apres 30 images seulement, un effet qui revient perdait sa cible. Les textures du disque partent comme avant.
+	const bool refuse   = m_failed_tick != 0 && m_failed_tick > stale_tick;
+	size_t     vieilles = SIZE_MAX, rang = 0;
+	if (deborde && !refuse) {
+		vieilles = 0;
+		m_lru_cache.ForEachItemBelow(std::min(stale_tick, tick - std::min(tick, MinIdleTicks)), [&](ImageId) { ++vieilles; });
+	}
 	m_lru_cache.ForEachItemBelow(below, [&](ImageId id) {
-		const auto* owner = m_slot_images.try_get(id);
+		const auto* owner   = m_slot_images.try_get(id);
+		const bool  recente = rang++ >= vieilles;
+		if (recente && owner != nullptr && owner->IsGpuModified()) return false;
 		if (menage && owner != nullptr && !owner->IsGpuModified()) return false; // (les textures du jeu restent : seul le streamer natif texturePoolSizeMiBs les gere)
 		if (owner == nullptr || !owner->registered || owner->depth_id ||
 		    (owner->IsGpuModified() && owner->info.IsTiled() && SafeToDownload(*owner) &&

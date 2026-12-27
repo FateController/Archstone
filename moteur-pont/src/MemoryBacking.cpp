@@ -2,6 +2,12 @@
 #include "ZoneLisible.hpp"
 
 #include "MemoryShim.hpp"
+#ifdef _WIN32
+#include "GardeLecture.hpp"
+#include "RamEssai.hpp"
+#include "Lent.hpp"
+#include "local/texture-offload.h"
+#endif
 #include <functional>
 #include "prx/libc/include/GuestArena.hpp"
 #include "prx/libkernel/DirectMemory/DirectMemory.hpp"
@@ -27,6 +33,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include "FinMoteur.hpp"
 #else
 #include <sys/mman.h>
 #include <sys/uio.h>
@@ -34,7 +41,7 @@
 #endif
 
 namespace Libs::LibKernel::Memory {
-void NoterPages(uint64_t adresse, uint64_t taille) noexcept;   // Memoire.cpp
+bool IsGpuAddressRange(uint64_t vaddr,uint64_t size);
 constexpr uint64_t kExtendedMemoryBase  = 0x080000000000ull;   // [greffe2] n'existe plus dans leur en-tete
 constexpr uint64_t kExtendedMemorySize  = 512ull * 1024 * 1024 * 1024;
 
@@ -443,6 +450,12 @@ std::recursive_mutex& HookMutex() {
 }
 
 Shim::RangeHook g_map_hook = nullptr;
+// [fresh-0110] libkernel annonce la vue AVANT la protection : le moteur ne pouvait pas savoir si le jeu ecrit dans la
+// memoire neuve et la croyait deja ecrite (5 Mio epargnes au lieu de 1 521 chez Kyty, meme PC).
+std::atomic<Shim::ProtectionHook> g_protect_hook {nullptr};
+std::atomic<bool>                 g_protection_suit {false};
+// Ce que le jeu a montre avant le moteur (peut etre ecrit sans avoir ete vu) : adresse du fond, octets. Sous HookMutex.
+std::vector<std::pair<uint64_t, uint64_t>> g_avant_moteur;
 Shim::RangeHook g_unmap_hook = nullptr;
 
 bool ValidRange(uint64_t vaddr, uint64_t size) {
@@ -701,7 +714,18 @@ int GuestProtectionBits(Common::VirtualMemory::Mode mode) {
 	return ((host & PROT_READ) != 0 ? 0x01 : 0) | ((host & PROT_WRITE) != 0 ? 0x02 : 0) | ((host & PROT_EXEC) != 0 ? 0x04 : 0);
 }
 
+#ifdef _WIN32
+void ChangeGuardedView(uint64_t a,uint64_t n,uint32_t first,bool step,bool replacing);
+#endif
+void StoreGuestView(uint64_t a,uint64_t n,uint32_t first,bool step,bool replacing=false) {
+#ifdef _WIN32
+	if (ReadGuardsOn()) return ChangeGuardedView(a,n,first,step,replacing);
+#endif
+	Pages().Store(a,n,first,step);
+}
+
 void OnViewChange(std::uintptr_t address, std::size_t bytes, std::uint64_t offset) {
+	const Lent::Operation lente("vue",address,bytes);
 	if (((address | bytes) & PageMask) != 0) {
 		Shim::Fail("KytyShim memory: libkernel reported a view change 0x%016" PRIx64 "+0x%zx that is not 16 KiB aligned\n", static_cast<uint64_t>(address), bytes);
 	}
@@ -712,7 +736,7 @@ void OnViewChange(std::uintptr_t address, std::size_t bytes, std::uint64_t offse
 		if (pages.AnyMapped(address, bytes)) {
 			if (g_unmap_hook != nullptr) g_unmap_hook(address, bytes);
 			ComptePossesseurs(address, bytes, 0, false);
-			pages.Store(address, bytes, 0, false);
+			StoreGuestView(address, bytes, 0, false, true);
 			BumpBackingEpoch(address, bytes);
 		}
 		GuestArena::GuestArenaNoteHostProtection_nid_no_patch(address, bytes, true);
@@ -722,7 +746,7 @@ void OnViewChange(std::uintptr_t address, std::size_t bytes, std::uint64_t offse
 		const bool mapped = pages.AnyMapped(address, bytes);
 		if (mapped && g_unmap_hook != nullptr) g_unmap_hook(address, bytes);
 		ComptePossesseurs(address, bytes, 0, false);
-		pages.Store(address, bytes, 0, false);
+		StoreGuestView(address, bytes, 0, false);
 		BumpBackingEpoch(address, bytes);
 		GuestArena::GuestArenaNoteHostProtection_nid_no_patch(address, bytes, true);
 		return;
@@ -737,9 +761,16 @@ void OnViewChange(std::uintptr_t address, std::size_t bytes, std::uint64_t offse
 		step = true;
 	}
 	ComptePossesseurs(address, bytes, first, step);
-	pages.Store(address, bytes, first, step);
+	StoreGuestView(address, bytes, first, step);
 	BumpBackingEpoch(address, bytes);
-	if (g_map_hook != nullptr) g_map_hook(address, bytes);
+	if (step && g_protect_hook.load(std::memory_order_acquire) == nullptr) g_avant_moteur.emplace_back(offset, bytes);
+	if (g_map_hook != nullptr) {
+		bool neuve = offset != DirectMemoryViewPrivate && g_protect_hook.load(std::memory_order_acquire) != nullptr;
+		for (auto page = address; neuve && page < address + bytes; page += PageSize) neuve = Shim::ProtectionAt(page) < 0;
+		g_protection_suit.store(neuve, std::memory_order_release);
+		g_map_hook(address, bytes);
+		g_protection_suit.store(false, std::memory_order_release);
+	}
 }
 
 void OnProtectionChange(std::uintptr_t address, std::size_t bytes, int protection) {
@@ -753,6 +784,8 @@ void OnProtectionChange(std::uintptr_t address, std::size_t bytes, int protectio
 		if (auto* c = Protections().Case(page, protection >= 0); c != nullptr)
 			c->store(protection >= 0 ? static_cast<uint8_t>(0x80 | (protection & 0x37)) : 0, std::memory_order_release);
 	}
+	if (protection < 0) return;
+	if (const auto hook = g_protect_hook.load(std::memory_order_acquire); hook != nullptr) hook(address, bytes, protection);
 }
 
 void EnableViewOnce() {
@@ -890,10 +923,13 @@ bool TryWriteBackedQwords(uint64_t vaddr, const uint64_t* values, uint32_t count
 	return true;
 }
 
-void SetGpuRangeHooks(RangeHook map, RangeHook unmap) {
+bool ProtectionSuit() noexcept { return g_protection_suit.load(std::memory_order_acquire); }
+
+void SetGpuRangeHooks(RangeHook map, RangeHook unmap, ProtectionHook protect) {
 	std::lock_guard lock(HookMutex());
 	g_map_hook = map;
 	g_unmap_hook = unmap;
+	g_protect_hook.store(protect, std::memory_order_release);
 	if (map != nullptr) Pages().ForEachMappedRun([&](uint64_t start, uint64_t size) { map(start, size); });
 }
 
@@ -969,6 +1005,11 @@ void ViewBounds(uint64_t* base, uint64_t* size) {
 	*size = State().view_bytes;
 }
 
+void ForEachSeenBefore(const std::function<void(uint64_t, uint64_t)>& run) {
+	std::lock_guard lock(HookMutex());
+	for (const auto& [offset, bytes]: g_avant_moteur) run(reinterpret_cast<uint64_t>(State().base) + offset, bytes);
+}
+
 uint64_t ProbeCalls() {
 	return g_probe_calls.load(std::memory_order_relaxed);
 }
@@ -990,6 +1031,170 @@ uint64_t DirectMappedBytes() {
 }
 
 }
+
+#ifdef _WIN32
+namespace {
+using UGuard = uint64_t;
+struct GuardHost {
+	UGuard backing(UGuard p) const {
+		if (!IsGpuAddressRange(p,1)) return 0;
+		const auto index = Pages().LoadBacking(p >> PageBits);
+		if (!index || !State().base) return 0;
+		return reinterpret_cast<UGuard>(State().base) + (UGuard{index-1} << PageBits) + (p & PageMask);
+	}
+	bool readable(UGuard p) const { const int prot=Shim::ProtectionAt(p); return prot>=0 && (prot & 3)!=0; }
+	bool excluded(UGuard p,UGuard b) const {
+		return TextureOffload::MayOverlap(p,4096) || TextureOffload::MayOverlapBacking(b,4096);
+	}
+	static bool query(UGuard p, MEMORY_BASIC_INFORMATION& m) {
+		return VirtualQuery(reinterpret_cast<void*>(p),&m,sizeof m)==sizeof m &&
+		       m.State==MEM_COMMIT && m.Type==MEM_MAPPED;
+	}
+	bool pin(UGuard b) const {
+		const Lent::Operation lente("verrouiller-page",b,4096);
+		MEMORY_BASIC_INFORMATION m{};
+		return query(b,m) && !(m.Protect & (PAGE_NOACCESS|PAGE_GUARD)) &&
+		       VirtualLock(reinterpret_cast<void*>(b),4096)!=0;
+	}
+	bool unlock(UGuard b) const {
+		const Lent::Operation lente("deverrouiller-page",b,4096);
+		return VirtualUnlock(reinterpret_cast<void*>(b),4096)!=0 || GetLastError()==ERROR_NOT_LOCKED;
+	}
+	ArchReadGuard::State state(UGuard p) const {
+		MEMORY_BASIC_INFORMATION m{};
+		if (!query(p,m)) return ArchReadGuard::State::Unknown;
+		return m.Protect==PAGE_NOACCESS ? ArchReadGuard::State::Blocked : ArchReadGuard::State::Open;
+	}
+	bool set(UGuard p,UGuard n,unsigned flags,unsigned* previous) const {
+		DWORD old=0;
+		const int64_t t=Lent::On() ? Lent::Ns() : 0;
+		const bool ok=VirtualProtect(reinterpret_cast<void*>(p),n,flags,&old)!=0;
+		if (t) Lent::t_noyau+=Lent::Ns()-t;
+		if (!ok) return false;
+		*previous=old;
+		return true;
+	}
+	bool guard(UGuard p,UGuard n) const {
+		unsigned old=0;
+		return set(p,n,PAGE_READONLY | PAGE_GUARD,&old);
+	}
+	bool rearm(UGuard p) const {
+		MEMORY_BASIC_INFORMATION m{};
+		if (!query(p,m)) return false;
+		// A different fault may have already restored write access or a hot trap.
+		if (m.Protect!=PAGE_READONLY) return (m.Protect & PAGE_GUARD)!=0 || m.Protect==PAGE_READWRITE || m.Protect==PAGE_NOACCESS;
+		return guard(p,4096);
+	}
+};
+bool HotEnabled() {
+	static const bool on=[] {
+		const char* s=std::getenv("KYTY_HOT_READS");
+		// Offload can discard a backing page even after a failed drop (void hook).
+		// Keep guards, but never pin memory in this optional configuration.
+		return (!s || *s!='0') && !TextureOffload::AnyEnabled();
+	}();
+	return on;
+}
+uint64_t HotMinimum() {
+	const char* v=std::getenv("KYTY_HOT_READS_MIN_AVAIL_MB");
+	char* end=nullptr;
+	const auto n=v ? std::strtoull(v,&end,10) : 0;
+	// [noires-0110] 512, not 1536: below it the hot pages stand aside for one-shot guards, and another thread reads a page in a guard's gap
+	// (KytyPS5 #242: 3.5 % of the picture flashing, textures there one frame and gone the next; seen by Fate at 800 MiB). They are at most
+	// 32 MiB, locked, and the game closes itself under 650 MiB (ARCHSTONE_ARRET_MIO).
+	return v && end!=v && *end==0 && n<=1048576 ? n : 512;
+}
+auto& Guards() {
+	static auto* table=new ArchReadGuard::Table<GuardHost>(GuardHost{},HotEnabled(),HotMinimum());
+	return *table;
+}
+void ChangeGuardedView(uint64_t a,uint64_t n,uint32_t first,bool step,bool replacing) {
+	const Lent::Operation lente(replacing ? "vue-remplacee" : "vue-changee",a,n);
+	Guards().remap(a,n,[&]{Pages().Store(a,n,first,step);},replacing);
+}
+uint64_t FreeForGuard() {
+	MEMORYSTATUSEX m{sizeof m};
+	return GlobalMemoryStatusEx(&m) ? RamEssai(m.ullAvailPhys>>20,'g') : 0;
+}
+// [attente-0110] The table's system calls (ArchReadGuard::Table::work), on a thread of their own.
+HANDLE g_garde_fin=nullptr,g_garde_fil=nullptr;
+DWORD WINAPI GardeFil(void*) {
+	(void)SetThreadDescription(GetCurrentThread(),L"Archstone.Garde");
+	for (DWORD wait=5;WaitForSingleObject(g_garde_fin,wait)==WAIT_TIMEOUT;) {
+		bool any=false;
+		for (int i=0;i<64 && Guards().work(GetTickCount64());++i) any=true;
+		wait=any ? 5 : 20;
+	}
+	return 0;
+}
+SIZE_T oldMin{},oldMax{},newMin{},newMax{};
+DWORD oldFlags{};
+bool quotaChanged=false;
+}
+bool ReadGuardsOn() {
+	static const bool active=[] {
+		MEMORYSTATUSEX m{sizeof m};
+		return GlobalMemoryStatusEx(&m) && ArchReadGuard::enabled(m.ullTotalPhys,std::getenv("KYTY_READ_GUARD"));
+	}();
+	return active;
+}
+void StartReadGuards() {
+	if (!ReadGuardsOn()) return;
+	const auto free=FreeForGuard();
+	Guards().start(free);
+	// Process quota only, as in AllowHotReadLocks. Never change OS settings,
+	// raise a soft maximum only to the new minimum. Skip hard limits.
+	if (HotEnabled() && free && free>=HotMinimum() && !quotaChanged &&
+	    GetProcessWorkingSetSizeEx(GetCurrentProcess(),&oldMin,&oldMax,&oldFlags) && !(oldFlags & 5u)) {   // [chaud-0110] 1 et 4 = limites dures ; Windows rend 0xA (« pas de limite dure ») d'habitude, et !oldFlags refusait donc toujours
+		newMin=oldMin+(40ull<<20);
+		newMax=std::max(oldMax,newMin);
+		if (newMin>oldMin) quotaChanged=SetProcessWorkingSetSizeEx(GetCurrentProcess(),newMin,newMax,oldFlags)!=0;
+	}
+	if (HotEnabled() && g_garde_fil==nullptr) {
+		g_garde_fin=CreateEventW(nullptr,TRUE,FALSE,nullptr);
+		g_garde_fil=g_garde_fin!=nullptr ? CreateThread(nullptr,0,&GardeFil,nullptr,0,nullptr) : nullptr;
+	}
+	std::fprintf(stderr,"[read-guard] active, hot=%d min=%llu MiB quota=%d\n",int(HotEnabled()),
+	             static_cast<unsigned long long>(HotMinimum()),int(quotaChanged));
+}
+void StopReadGuards() {
+	if (!ReadGuardsOn()) return;
+	if (g_garde_fil!=nullptr) {
+		SetEvent(g_garde_fin);
+		FinMoteur::Attendre(g_garde_fil,2000);
+		CloseHandle(g_garde_fil); CloseHandle(g_garde_fin);
+		g_garde_fil=g_garde_fin=nullptr;
+	}
+	Guards().stop();
+	SIZE_T a{},b{}; DWORD flags{};
+	if (quotaChanged && !Guards().size() && GetProcessWorkingSetSizeEx(GetCurrentProcess(),&a,&b,&flags)
+	    && a==newMin && b==newMax && flags==oldFlags)
+		quotaChanged=!SetProcessWorkingSetSizeEx(GetCurrentProcess(),oldMin,oldMax,oldFlags);
+	const auto s=Guards().report();
+	std::fprintf(stderr,"[read-guard] guards=%llu hot=%llu locks=%llu refused=%llu failures=%llu remaining=%zu\n",
+	             s.guards,s.traps,s.locked,s.lockFailures,s.failed+s.unlockFailures,Guards().size());
+}
+void NoteHotRead(uint64_t p) {
+	if (IsGpuAddressRange(p,1) && ReadGuardsOn() && HotEnabled()) { const Lent::Operation lente("page-chaude",p,4096); Guards().note(p,GetTickCount64()); }
+}
+void CoolHotReads() {
+	if (!ReadGuardsOn() || !HotEnabled()) return;
+	static std::atomic<uint64_t> sample{};
+	const auto now=GetTickCount64();
+	auto prev=sample.load(std::memory_order_relaxed);
+	if (now-prev>=100 && sample.compare_exchange_strong(prev,now)) { const Lent::Operation lente("pages-froides",0,0); Guards().tick(now,FreeForGuard()); }
+}
+void DropHotReadsBacking(uint64_t b,uint64_t size) {
+	if (ReadGuardsOn()) Guards().drop(b,size);
+}
+bool RearmerGarde(uint64_t address) noexcept {
+	return IsGpuAddressRange(address,1) && ReadGuardsOn() && Guards().rearm(address & ~uint64_t{4095});
+}
+#else
+bool ReadGuardsOn() { return false; }
+void CoolHotReads() {}
+void DropHotReadsBacking(uint64_t,uint64_t) {}
+#endif
 
 bool TryReadBacking(uint64_t vaddr, void* data, uint64_t size) {
 	if (data == nullptr || !Shim::IsBacked(vaddr, size)) return false;
@@ -1487,9 +1692,16 @@ inline void Add(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t) {}
 
 static BOOL Aps5ProtectTimed(void* address, uint64_t bytes, DWORD protection, DWORD* previous,
                              const int writable) {
+	const Lent::Operation lente(protection==PAGE_NOACCESS ? "protection-lecture" : writable ? "ouverture" : "protection-ecriture",reinterpret_cast<uint64_t>(address),bytes);
 	const uint64_t t0 = Aps5VpBegin();
 	g_vp_noyau.fetch_add(1, std::memory_order_relaxed);
-	const BOOL     ok = VirtualProtect(address, static_cast<SIZE_T>(bytes), protection, previous);
+	BOOL ok;
+	if (ReadGuardsOn()) {
+		unsigned old=0;
+		ok=Guards().protect(reinterpret_cast<uint64_t>(address),bytes,protection,PAGE_NOACCESS,
+		                   PAGE_READONLY | PAGE_GUARD,&old);
+		if (ok) *previous=old;
+	} else ok=VirtualProtect(address,static_cast<SIZE_T>(bytes),protection,previous);
 #ifdef _WIN32
 	if (ok != 0 && lev34::On()) { lev34::Remember(address, bytes, protection); }   // [lev34] inerte a 0
 #endif
@@ -1503,7 +1715,6 @@ bool ProtectGuestHostMemory(uint64_t vaddr, uint64_t size, Common::VirtualMemory
 	const bool writable = (protection & PROT_WRITE) != 0;
 	const uint64_t vp_func_t0 = Aps5VpFuncBegin();   // [vp-prof] duree de la fonction entiere
 #ifdef _WIN32
-	if (protection == PROT_NONE) Libs::LibKernel::Memory::NoterPages(vaddr, size);   // [garde-froide] Memoire.cpp
 	const DWORD host_protection = protection == PROT_NONE                               ? PAGE_NOACCESS
 	                              : (protection & PROT_EXEC) != 0 && writable             ? PAGE_EXECUTE_READWRITE
 	                              : (protection & PROT_EXEC) != 0 && (protection & PROT_READ) != 0 ? PAGE_EXECUTE_READ

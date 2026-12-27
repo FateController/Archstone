@@ -294,6 +294,7 @@ struct Waiter {
     HANDLE wake = nullptr;
     std::uint64_t shortSleepRunStartNanos = 0;
     std::uint64_t shortSleepEndNanos = 0;
+    unsigned lockPauses = 0;
     bool queued = false;
     bool busy = false;
 
@@ -362,9 +363,33 @@ HANDLE ThreadTimer(unsigned kind) {
     return timer;
 }
 
+// [pause-0110] The game's own locks (1,039 places) turn 10,000 times, then ask for a pause of 1 us, and turn again. The pause below was
+// spun, and a run of them only slept for real after 1 ms without a gap: the 10,000 turns between two are a gap, so it never did, and a
+// waiter never left its core. On the console every job worker has one; here the lock's owner, once its core was taken, waited for
+// Windows to take one back (a frame of 26 to 55 ms every 3 to 4 s, 8 to 24 threads ready without a core at that moment, Fate's PC).
+// Now such a pause gives the core up, and from the third in a row sleeps. ARCHSTONE_PAUSE_COURTE=0: as before.
+constexpr std::uint64_t LOCK_PAUSE_NANOS = 2000ULL;
+constexpr std::uint64_t LOCK_PAUSE_GAP_NANOS = 1000000ULL;
+
+bool LockPauseYields() {
+    static const char mode = [] { const char* v = std::getenv("ARCHSTONE_PAUSE_COURTE"); return v == nullptr ? '1' : v[0]; }();
+    if (mode != 'a') [[likely]] return mode != '0';
+    FILETIME t;   // (tests: 'a' takes turns, 20 s of the wall clock each, the new pause on the even ones)
+    GetSystemTimeAsFileTime(&t);
+    return (((static_cast<std::uint64_t>(t.dwHighDateTime) << 32u | t.dwLowDateTime) - 116444736000000000ULL) / 200000000ULL) % 2 == 0;
+}
+
 void SleepShort(std::uint64_t nanos) {
     Waiter* waiter = ThisThreadWaiter();
     std::uint64_t now = NowNanos();
+    if (nanos <= LOCK_PAUSE_NANOS && LockPauseYields()) {
+        waiter->lockPauses = now - waiter->shortSleepEndNanos < LOCK_PAUSE_GAP_NANOS ? waiter->lockPauses + 1 : 1;
+        if (waiter->lockPauses <= 2) SwitchToThread();
+        else if (!TimerWait(ThreadTimer(0), nanos)) AlertableSleep(1);
+        DrainApcs();
+        waiter->shortSleepEndNanos = NowNanos();
+        return;
+    }
     const std::uint64_t deadlineNanos = now + nanos;
     if (now - waiter->shortSleepEndNanos >= nanos) waiter->shortSleepRunStartNanos = now;
     if (now - waiter->shortSleepRunStartNanos >= SHORT_SLEEP_SPIN_RUN_NANOS) {

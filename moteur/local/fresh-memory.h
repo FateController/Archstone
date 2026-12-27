@@ -30,7 +30,10 @@ constexpr uint64_t Granule     = uint64_t {1} << GranuleBits;
 inline bool Enabled() {
 	static const bool on = [] {
 		const char* value = std::getenv("KYTY_FRESH_MEMORY");
-		return value == nullptr || std::string_view(value) != "0";
+		// [fresh-0110] Off unless asked for: its write-watch leaves new pages read-only, and libc's GuestWritable took them for
+		// forbidden ones, so the save library answered "no save" (partie13). To turn on once GuestWritable asks the guest's
+		// own protection.
+		return value != nullptr && std::string_view(value) == "1";
 	}();
 	return on;
 }
@@ -72,8 +75,38 @@ inline uint64_t GranuleOf(const State& state, uint64_t backing) {
 	return backing >= state.base && backing - state.base < state.size ? (backing - state.base) >> GranuleBits : UINT64_MAX;
 }
 
-inline bool IsWritten(const State& state, uint64_t granule) {
+// [fresh-0110] Granules of a mapping whose guest protection is not known yet: they count as written until it is, so a
+// mapping that never gets one stays safe. Kept out of State: other objects of the engine hold its layout.
+inline std::atomic<std::atomic<uint64_t>*> g_pending {nullptr};
+
+inline bool IsPending(const State& state, uint64_t granule) {
+	const auto* pending = g_pending.load(std::memory_order_acquire);
+	return pending != nullptr && granule < state.granules &&
+	       (pending[granule >> 6u].load(std::memory_order_acquire) & (uint64_t {1} << (granule & 63u))) != 0;
+}
+
+inline void SetPending(const State& state, uint64_t granule, bool on) {
+	if (granule >= state.granules) return;
+	auto* pending = g_pending.load(std::memory_order_acquire);
+	if (pending == nullptr) {
+		if (!on) return;
+		auto* made = new std::atomic<uint64_t>[(state.granules + 63) / 64]();
+		if (g_pending.compare_exchange_strong(pending, made, std::memory_order_acq_rel)) pending = made;
+		else delete[] made;
+	}
+	const uint64_t bit = uint64_t {1} << (granule & 63u);
+	if (on) pending[granule >> 6u].fetch_or(bit, std::memory_order_acq_rel);
+	else pending[granule >> 6u].fetch_and(~bit, std::memory_order_acq_rel);
+}
+
+// Written, whatever its pending bit.
+inline bool IsMarked(const State& state, uint64_t granule) {
 	return granule >= state.granules ||
+	       (state.written[granule >> 6u].load(std::memory_order_acquire) & (uint64_t {1} << (granule & 63u))) != 0;
+}
+
+inline bool IsWritten(const State& state, uint64_t granule) {
+	return granule >= state.granules || IsPending(state, granule) ||
 	       (state.written[granule >> 6u].load(std::memory_order_acquire) & (uint64_t {1} << (granule & 63u))) != 0;
 }
 

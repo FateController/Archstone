@@ -287,6 +287,13 @@ void ReleaseFlexibleMappingRange(std::uintptr_t address, size_t len) {
 
 size_t DirectMemorySize() {
     static const size_t size = [] {
+        // [memoire-jeu] (Claude 27/12) le jeu prend au depart toute la memoire annoncee et son lecteur de textures la remplit : un PC de 16 Go
+        // n'a pas les 13,5 Gio annonces jusqu'ici (une PS5 de base annonce 12 Gio). ARCHSTONE_MEMOIRE_JEU_MIO : 8192 a 13824, absent = comme avant.
+        // Seule la taille annoncee change, pas la vue reservee (idee : KytyPS5-DSW, KYTY_DIRECT_MEMORY_MB).
+        if (const char* v = std::getenv("ARCHSTONE_MEMOIRE_JEU_MIO")) {
+            const auto mio = std::strtoull(v, nullptr, 10);
+            if (mio >= 8192 && mio <= 13824 && mio % 64 == 0) return static_cast<size_t>(mio) << 20u;
+        }
         if (std::getenv("APS5_DIRECT_MEMORY_FROM_FLEXIBLE") == nullptr) return DIRECT_MEMORY_SIZE;
         const size_t flexible = _configuredFlexibleSize();
         if (flexible >= GAME_MEMORY_SIZE) throw std::runtime_error("param.json kernel.flexibleMemorySize leaves no direct memory");

@@ -4449,6 +4449,43 @@ void CommandProcessor::TriggerEopEventAtEndOfPipe(uint32_t interrupt_context_id)
 	Sync::TriggerEopEventAtEndOfPipe(CurrentBuffer(), m_interrupt_event_id, interrupt_context_id);
 }
 
+// [barrieres-0110] (Claude, 27/12) The game's partial flushes, as the console does them. A compute partial flush waits for the compute
+// work alone: the drawing before it goes on. A vertex or pixel one waits for the drawing alone. Each was a full barrier here: ~590 a
+// frame at Boletaria's gate (295 compute, 190 drawing, 108 cache events and releases) for 68 render passes, each one draining the whole
+// card. The emulator's own copies and clears (transfer stages) are waited for in both: the game does not know them. What the game
+// itself orders otherwise (cache events, releases) stays a full barrier. Live `guest_barriers`: 0 full (as before), 1 the compute ones
+// narrowed, 3 the drawing ones too.
+void CommandProcessor::EmitPartialBarrier(bool compute) {
+	static auto& narrowed = LiveSwitch::Find("guest_barriers", 0);
+	if ((narrowed.load(std::memory_order_relaxed) & (compute ? 1 : 2)) == 0 || m_renderer.GetBufferCache().ResultSnapshotsPending()) {
+		EmitGlobalBarrier();
+		return;
+	}
+	CheckBuffer();
+	if (CurrentBuffer().InCopyRun()) return; // (EmitGlobalBarrier's reason)
+#ifdef KYTY_LOCAL_VULKAN_RECORDING
+	// Nothing recorded since the last full barrier. Its mark stays where it is: this one does not order everything, so a full
+	// barrier after it is still recorded.
+	if (LocalVulkanRecording::RecordedWork() == CurrentBuffer().BarrierWork()) return;
+#endif
+	std::optional<RenderLockGuard> lock;
+	if (CommandScheduler::ThreadRecorder() == nullptr) lock.emplace(m_renderer.GetMutex());
+
+	using Stage = vk::PipelineStageFlagBits2;
+	vk::MemoryBarrier2 barrier {};
+	barrier.srcStageMask  = Stage::eAllTransfer | (compute ? Stage::eComputeShader : Stage::eAllGraphics);
+	barrier.srcAccessMask = vk::AccessFlagBits2::eMemoryWrite;
+	barrier.dstStageMask  = Stage::eAllCommands;
+	barrier.dstAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite;
+
+	vk::DependencyInfo dependency {};
+	dependency.memoryBarrierCount = 1;
+	dependency.pMemoryBarriers    = &barrier;
+	GetScheduler().EndRendering();
+	// (Handle, not HandleForFullBarrier: a compute chain's own pending dependency is recorded as before anything else.)
+	(compute ? CurrentBuffer().HandleForFullBarrier() : CurrentBuffer().Handle()).pipelineBarrier2(dependency);
+}
+
 void CommandProcessor::BreakComputeChain() {
 	// Guest synchronization may be implemented without a host command.
 	// It still ends the compatibility profile's independent dispatch group.
@@ -4480,12 +4517,12 @@ void CommandProcessor::TriggerEvent(uint32_t event_type, uint32_t event_index,
 		// CsPartialFlush, GsPartialFlush, PsPartialFlush.
 		case 0x00000007:
 			LiveCounters::Add(LiveCounters::GuestBarrierCs);
-			EmitGlobalBarrier();
+			EmitPartialBarrier(true);
 			break;
 		case 0x0000000f:
 		case 0x00000010:
 			LiveCounters::Add(LiveCounters::GuestBarrierGfx);
-			EmitGlobalBarrier();
+			EmitPartialBarrier(false);
 			break;
 		// CbDbDataWritebackInvalidate, CbDataWritebackInvalidate.
 		case 0x00000016:

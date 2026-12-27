@@ -125,3 +125,23 @@
 #archstone-skel { background-color: transparent !important; }
 #archstone-skel .abk-nav, #archstone-skel .abk-main { display: none; }
 #archstone-boot { color: #f0a262 !important; letter-spacing: .5px !important; text-transform: none !important; font-size: 13px !important; }
+
+/* -------------------------------------------- clavier et souris (touches.js) */
+#ar-touches { position: fixed; inset: 0; z-index: 9998; display: flex; align-items: center; justify-content: center; background-color: rgba(5,4,3,.8); font-family: Inter, sans-serif; color: #eceae4; }
+.tc-b { width: 1080px; max-width: 94vw; max-height: 94vh; box-sizing: border-box; display: flex; flex-direction: column; padding: 24px 28px; background-color: #101316; border: 1px solid #d9823b; border-radius: 6px; }
+.tc-b h2 { margin: 0; font: 600 21px Cinzel, serif; letter-spacing: .05em; color: #f0a262; }
+.tc-a { margin: 8px 0 16px; font-size: 15px; line-height: 1.5; color: #b4b5b4; }
+.tc-g { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-auto-flow: column; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(11, auto); gap: 4px 28px; scrollbar-width: thin; scrollbar-color: #d9823b #14171a; }
+.tc-l { display: grid; grid-template-columns: 1fr 66px 104px 104px; align-items: center; gap: 6px; min-height: 40px; padding-left: 12px; background-color: rgba(23,27,30,.9); border-radius: 4px; }
+.tc-n { font-size: 15px; line-height: 1.2; }
+.tc-l i { font-style: normal; font-size: 12px; text-align: center; color: #8f9294; }
+.tc-t { height: 34px; padding: 0 6px; border: 1px solid #33383c; border-radius: 4px; background-color: #0a0c0e; color: #eceae4; font: 600 14px Inter, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.tc-t.vide { color: #5d6163; }
+.tc-t:hover, .tc-t:focus-visible { border-color: #d9823b; outline: 0; }
+.tc-t.ecoute { border-color: #f0a262; background-color: #3a220f; color: #f0a262; }
+.tc-p { display: flex; align-items: center; gap: 12px; margin-top: 18px; }
+.tc-m { flex: 1; font-size: 14px; line-height: 1.35; color: #b4b5b4; }
+.tc-m.mal { color: #e08a7c; }
+.tc-p button { height: 38px; padding: 0 18px; border: 1px solid #3a2c1e; border-radius: 4px; background: transparent; color: #cfc7b8; font: 600 14px Inter, sans-serif; cursor: pointer; }
+.tc-p button:hover { border-color: #d9823b; }
+.tc-p .tc-s { background-color: #d9823b; border-color: #d9823b; color: #140f0a; }

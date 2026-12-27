@@ -610,6 +610,24 @@ void VideoOutShutdown() {
 namespace Libs::Graphics {
 
 static std::jthread g_avancement;
+// [barre-0110] La liste des programmes a deja ete traduite par ce moteur : la barre ne lui garde plus de place (elle restait vers 35 %
+// puis sautait a 100). L'empreinte est la taille et la date du moteur : un autre moteur retraduit, la place revient.
+static std::string EmpreinteMoteur() {
+    HMODULE module = nullptr;
+    wchar_t chemin[1024] = {};
+    WIN32_FILE_ATTRIBUTE_DATA a {};
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&EmpreinteMoteur), &module) ||
+        GetModuleFileNameW(module, chemin, 1024) == 0 || !GetFileAttributesExW(chemin, GetFileExInfoStandard, &a)) return {};
+    char t[64];
+    std::snprintf(t, sizeof(t), "%08lx%08lx-%lu", a.ftLastWriteTime.dwHighDateTime, a.ftLastWriteTime.dwLowDateTime, a.nFileSizeLow);
+    return t;
+}
+static constexpr const char* ListeFaite = "_PipelineCache/liste-faite.txt";
+static bool ListeDejaTraduite(const std::string& moteur) {
+    char lu[64] = {};
+    if (std::FILE* f = std::fopen(ListeFaite, "rb")) { std::fread(lu, 1, sizeof(lu) - 1, f); std::fclose(f); }
+    return !moteur.empty() && moteur == lu;
+}
 void ReleaseStartupTranslation();   // [liste-2612] pipelineCache.cpp
 bool StartupTranslationPending();
 Presenter& WindowInit(uint32_t width, uint32_t height) {
@@ -634,6 +652,9 @@ Presenter& WindowInit(uint32_t width, uint32_t height) {
         const auto debut = Horloge::now();
         auto visible = debut;              // la fenetre est a l'ecran
         bool fenetre = false, fini = false;
+        const std::string moteur = EmpreinteMoteur();   // [barre-0110]
+        const bool dejaFaite = ListeDejaTraduite(moteur);
+        double montre = 0;
         double total = 0, reel = 0, base = -1;   // [liste-2612] base : ou en etait la barre quand la traduction de la liste commence
         // (Fate, 23/12 15h49 : la barre commence a 95 %) la relecture prend moins d'une seconde, avant meme que la fenetre arrive : la barre part de
         // zero quand la fenetre est la, suit le vrai travail et ne va jamais plus vite que deux secondes pour tout l'ecran.
@@ -648,13 +669,16 @@ Presenter& WindowInit(uint32_t width, uint32_t height) {
                 reel = 1.0;
                 std::fprintf(stderr, "[startup] ready, recorded=%d, background=%zu/%zu\n",
                              total > 0 ? 1 : 0, p.done, p.total);
+                if (!dejaFaite && !moteur.empty() && total > 0) {   // [barre-0110]
+                    if (std::FILE* f = std::fopen(ListeFaite, "wb")) { std::fwrite(moteur.data(), 1, moteur.size(), f); std::fclose(f); }
+                }
             } else if (!fini && p.total != 0) {
                 const bool pipelines = std::strstr(p.label, "pipelines") != nullptr, liste = std::strcmp(p.label, "Translating shaders") == 0;
                 total = std::max(total, static_cast<double>(p.total));
                 const double f = static_cast<double>(p.done) / static_cast<double>(p.total);
                 if (liste && base < 0) base = std::min(reel, 0.5);
                 // (26/12 22h37 : la barre montait a 96 % avant la liste, puis plus rien ne bougeait et le jeu partait a 14 s) la liste a venir garde sa place
-                const double part = StartupTranslationPending() ? 0.35 : 1.0;
+                const double part = StartupTranslationPending() && !dejaFaite ? 0.35 : 1.0;
                 reel = std::max(reel, std::min(0.99, liste ? base + f * (1.0 - base) : part * (pipelines ? 0.5 + f * 0.5 : f * 0.5)));
             } else if (!fini && base < 0 && StartupTranslationPending()) {
                 reel = std::max(reel, std::min(0.45, reel + 0.0005));   // la liste se lit : pas de total, la barre avance d'un peu plus de 1 % par seconde
@@ -669,7 +693,8 @@ Presenter& WindowInit(uint32_t width, uint32_t height) {
                 }
             }
             if (fenetre && t >= visible) {
-                const double f = std::min(reel, std::chrono::duration<double>(t - visible).count() / 2.0);
+                montre = std::min({reel, std::chrono::duration<double>(t - visible).count() / 2.0, montre + 0.05});   // [barre-0110] jamais un saut : 5 % par pas de 40 ms
+                const double f = montre;
                 const auto n = static_cast<std::uint32_t>(std::max(total, 100.0)), a = static_cast<std::uint32_t>(f * n);
                 KytyShim::ShaderScreen::Manifest(true, a + (f >= 1.0), n + 1, f >= 1.0 ? 0 : 1, n - a, a, n, f >= 1.0, 1);
                 if (fini && f >= 1.0) break;

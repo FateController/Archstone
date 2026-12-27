@@ -17,7 +17,9 @@ using RangeHook = void (*)(uint64_t vaddr, uint64_t size);
 [[nodiscard]] bool OverlapsPrivate(uint64_t vaddr, uint64_t size);
 bool TryWriteBackedRuns(uint64_t vaddr, const void* data, uint64_t size);
 bool TryWriteBackedQwords(uint64_t vaddr, const uint64_t* values, uint32_t count, uint64_t stride);
-void SetGpuRangeHooks(RangeHook map, RangeHook unmap);
+using ProtectionHook = void (*)(uint64_t vaddr, uint64_t size, int protection);   // [fresh-0110]
+void SetGpuRangeHooks(RangeHook map, RangeHook unmap, ProtectionHook protect = nullptr);
+[[nodiscard]] bool ProtectionSuit() noexcept;   // pendant map : vue neuve, sa protection arrive juste apres
 [[nodiscard]] uint64_t ProbeCalls();
 void EnableView();
 #ifndef _WIN32
@@ -34,6 +36,7 @@ void ForEachMapped(uint64_t vaddr, uint64_t size, const std::function<void(uint6
 bool TryWriteUniqueNoWait(uint64_t vaddr, uint64_t size, bool dry, const std::function<void(uint8_t* fond)>& ecrire);   // n'attend jamais
 void Granules2M(std::vector<uint32_t>* out);
 void ViewBounds(uint64_t* base, uint64_t* size);
+void ForEachSeenBefore(const std::function<void(uint64_t fond, uint64_t bytes)>& run);   // [fresh-0110] montre avant le moteur, adresses dans la vue
 
 }
 

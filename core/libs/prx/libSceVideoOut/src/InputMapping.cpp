@@ -332,7 +332,12 @@ std::string pathToUtf8(const std::filesystem::path& path) {
 std::filesystem::path configuredPath() {
 #ifdef _WIN32
     const wchar_t* configured = _wgetenv(L"ARCHPC_INPUT_CONFIG");
-    return configured != nullptr ? std::filesystem::path(configured) : std::filesystem::path{};
+    if (configured != nullptr) return std::filesystem::path(configured);
+    // [touches-f1] the player's file, which F1 can create while the game runs: used as soon as it is there
+    const wchar_t* player = _wgetenv(L"ARCHSTONE_TOUCHES");
+    std::error_code missing;
+    if (player != nullptr && *player != 0 && std::filesystem::is_regular_file(player, missing)) return std::filesystem::path(player);
+    return {};
 #else
     const char* configured = std::getenv("ARCHPC_INPUT_CONFIG");
     return configured != nullptr ? pathFromUtf8(configured) : std::filesystem::path{};
@@ -359,7 +364,9 @@ void applyInputStream(Pad::InputConfiguration& configuration, std::istream& file
     while (std::getline(file, line)) {
         ++lineNumber;
         if (lineNumber == 1 && line.starts_with("\xEF\xBB\xBF")) line.erase(0, 3);
-        const auto comment = line.find_first_of("#;");
+        // [touches-0110] a comment starts the line or follows a space: ";" and "#" are keys too (";" is M on a French keyboard)
+        auto comment = line.find_first_of("#;");
+        while (comment != std::string::npos && comment != 0 && std::isspace(static_cast<unsigned char>(line[comment - 1])) == 0) comment = line.find_first_of("#;", comment + 1);
         const std::string_view content = trim(std::string_view(line).substr(0, comment));
         if (content.empty()) continue;
         const auto separator = content.find('=');
@@ -370,6 +377,14 @@ void applyInputStream(Pad::InputConfiguration& configuration, std::istream& file
         const auto colon = actionName.find(':');
         if (colon != std::string_view::npos && upper(trim(actionName.substr(0, colon))) == "SDLBUTTON") {
             const std::string name(trim(actionName.substr(colon + 1)));
+            if (const auto side = upper(name); side == "LEFTTRIGGER" || side == "RIGHTTRIGGER") {   // [touches-f1]
+                try {
+                    configuration.controllerTriggers[side == "RIGHTTRIGGER" ? 1 : 0] = upper(value) == "NONE" ? Pad::PadButton::None : parsePadButton(value);
+                } catch (const std::runtime_error& error) {
+                    invalidLine(source, lineNumber, error.what());
+                }
+                continue;
+            }
             const auto button = SDL_GameControllerGetButtonFromString(name.c_str());
             if (button == SDL_CONTROLLER_BUTTON_INVALID) invalidLine(source, lineNumber, "unknown SDL controller button '" + name + "'");
             const auto index = static_cast<std::size_t>(button);

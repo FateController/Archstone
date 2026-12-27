@@ -64,6 +64,8 @@ public:
 	// The mapped parts of [vaddr, vaddr + size), added to `out`.
 	void               MappedRanges(uint64_t vaddr, uint64_t size, RangeSet& out) const;
 	void               MapMemory(uint64_t vaddr, uint64_t size);
+	// [fresh-0110] The guest protection of a mapped range just known or changed, once the host pages have it (any thread).
+	void               GuestProtectionChanged(uint64_t vaddr, uint64_t size, bool gpu, bool cpu_write);
 	// `releasing`: the caller unmaps or decommits the range right after (munmap, free,
 	// memory pool decommit), not a range about to receive a mapping.
 	void               UnmapMemory(uint64_t vaddr, uint64_t size, bool releasing = false);
@@ -143,7 +145,8 @@ private:
 	// written, as when the mapping stays without the watch), a first write's (HandleFault: true when it was one) and a
 	// host overwrite's (InvalidateMemoryForWrite) granules written. Each watched part is one granule's bytes in one
 	// mapping, by its guest address; the parts of a granule (all its mappings) go together.
-	void FreshWatch(uint64_t vaddr, uint64_t size);
+	void FreshWatch(uint64_t vaddr, uint64_t size, bool gpu, bool cpu_write);
+	void FreshPending(uint64_t vaddr, uint64_t size);
 	void FreshUnwatch(uint64_t vaddr, uint64_t size, bool mark);
 	bool FreshFirstWrite(uint64_t vaddr);
 	void FreshOverwrite(uint64_t vaddr, uint64_t size);

@@ -248,6 +248,9 @@ bool TryPrepareHostImageWrite(uint64_t vaddr, uint64_t size);
 // Whether a page of the range is one the GPU caches' trackers protect (PageManager::WatchedSpan: no system call).
 [[nodiscard]] bool GuestRangeWatched(uint64_t vaddr, uint64_t size);
 void                   InstallGpuResources(Graphics::GpuResourceManager* resources) noexcept;
+// [fresh-0110] While GpuResourceManager::MapMemory runs: the mapping is new and its protection comes right after
+// (GpuResourceManager::GuestProtectionChanged).
+[[nodiscard]] bool     ProtectionFollows() noexcept;
 // upload_at_copy: the streamer's copy into [vaddr, vaddr + size) just done; its levels uploaded ahead (GPU thread).
 void                   PostLevelUploadAhead(uint64_t vaddr, uint64_t size);
 // Whether a guest mapping holds vaddr once a mapping change under way is done (it waits for one).

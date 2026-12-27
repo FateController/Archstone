@@ -1403,6 +1403,11 @@
     var bDiag2 = root.querySelector('#openDiag');
     on(bDiag2, 'click', function (e) { e.preventDefault(); go('Debug'); });
 
+    on(root.querySelector('#touches'), 'click', function (e) {
+      e.preventDefault();
+      if (window.ArchstoneTouches) window.ArchstoneTouches.ouvrir(call, T, function (t) { setStatus(root, t, false); });
+    });
+
     var bPad = root.querySelector('#padtest');
     on(bPad, 'click', function (e) {
       e.preventDefault();
@@ -1783,9 +1788,9 @@
                      'reduite': 'Image du jeu : aucune, sa fenêtre est réduite.' }[r.capture] || 'Image du jeu : la capture n’a rien donné.';
         dialog({
           kind: 'ok', title: r.dryRun ? T('Mode simulation') : T('Rapport de bug créé'),
-          text: (r.zip || r.planned || '') + '\n\n' + T('{n} fichier(s) réunis.', { n: r.files }) + ' ' + T(shot) + '\n' + T('Rien n’est envoyé : le fichier reste sur ce PC.'),
+          text: (r.zip || r.planned || '') + '\n\n' + T('{n} fichier(s) réunis.', { n: r.files }) + (r.capture ? ' ' + T(shot) : '') + '\n' + T('Rien n’est envoyé : le fichier reste sur ce PC.') + (r.page ? '\n' + T('Il contient les journaux, les réglages, le matériel et les pannes graves notées par Windows, sans ton nom ni tes dossiers.') : ''),
           actions: r.zip && !r.dryRun
-            ? [{ label: T('Fermer') }, { label: T('Ouvrir le dossier'), primary: true, onClick: function () { call('open', { what: 'dump', path: r.zip }); } }]
+            ? [{ label: T('Fermer') }].concat(r.page ? [{ label: T('Signaler sur GitHub'), onClick: function () { call('open', { what: 'dump', path: r.zip }); call('openUrl', { url: r.page }); } }] : []).concat([{ label: T('Ouvrir le dossier'), primary: true, onClick: function () { call('open', { what: 'dump', path: r.zip }); } }])
             : [{ label: T('Fermer'), primary: true }]
         });
       });
@@ -2047,6 +2052,7 @@
         var avant = null;
         if (first && window.__archRect) { try { avant = window.__archRect('avant-valeurs'); } catch (e) { } }
         if (first) FIRST_DATA = true;
+        if (first && r.app && r.app.distribue && window.ArchstoneTouches) window.ArchstoneTouches.accorder(call, T);   /* icones de touches selon le clavier */
         rerender();
         if (first) {
           /* [B6 15/12] Premier lancement : rien n'est pret, l'assistant s'ouvre seul. */

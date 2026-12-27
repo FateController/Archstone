@@ -250,7 +250,10 @@ void GpuResourceManager::MapOnGpuThread(uint64_t vaddr, uint64_t size) {
 		}
 		if (size != 0 && m_buffer_cache.IsRegionRegistered(vaddr, size)) NoteBdaSpan(vaddr, size);
 	}
-	FreshWatch(vaddr, size);
+	// [fresh-0110] libkernel tells the view before the protection: a new mapping waits for it (GuestProtectionChanged),
+	// anything else mapped again counts as written.
+	if (LibKernel::Memory::ProtectionFollows()) FreshPending(vaddr, size);
+	else FreshOverwrite(vaddr, size);
 }
 
 // batch_map_syncs (kernel/memory.cpp KernelBatchMap2): a guest batch's ranges mapped on the GPU thread in
@@ -831,14 +834,65 @@ void GpuResourceManager::AdvanceFrame() {
 	}
 }
 
-void GpuResourceManager::FreshWatch(uint64_t vaddr, uint64_t size) {
+// [fresh-0110] Each piece of the range within one granule of the backing store: func(guest address, bytes, granule).
+template <typename Func>
+static void ForEachGranulePiece(const FreshMemory::State& fresh, uint64_t vaddr, uint64_t size, Func&& func) {
+	for (uint64_t done = 0; done < size;) {
+		const uint64_t at      = vaddr + done;
+		const auto     end     = LibKernel::Memory::BackingMappingEnd(at);
+		const auto     piece   = end > at ? std::min(end - at, size - done) : std::min(size - done, uint64_t {0x4000});
+		const auto*    backing = end > at ? LibKernel::Memory::TryGetBackingPointer(at, piece) : nullptr;
+		done += piece;
+		if (backing == nullptr) continue;
+		for (uint64_t offset = 0; offset < piece;) {
+			const auto address = reinterpret_cast<uint64_t>(backing) + offset;
+			const auto granule = FreshMemory::GranuleOf(fresh, address);
+			if (granule == UINT64_MAX) break;
+			const auto bytes = std::min(piece - offset, FreshMemory::Granule - ((address - fresh.base) & (FreshMemory::Granule - 1)));
+			func(at + offset, bytes, granule);
+			offset += bytes;
+		}
+	}
+}
+
+void GpuResourceManager::FreshPending(uint64_t vaddr, uint64_t size) {
 	auto* fresh = FreshMemory::Get();
 	if (fresh == nullptr || size == 0) return;
-	bool gpu = false, cpu_write = false;
-	if (!LibKernel::Memory::GuestRangeAccess(vaddr, size, &gpu, &cpu_write)) {
-		FreshMemory::MarkGuestRange(vaddr, size);
-		return;
-	}
+	ForEachGranulePiece(*fresh, vaddr, size, [&](uint64_t, uint64_t, uint64_t granule) { FreshMemory::SetPending(*fresh, granule, true); });
+}
+
+void GpuResourceManager::GuestProtectionChanged(uint64_t vaddr, uint64_t size, bool gpu, bool cpu_write) {
+	auto* fresh = FreshMemory::Get();
+	if (fresh == nullptr || size == 0) return;
+	// Runs of new pieces (pending: FreshPending, this mapping's) get the watch; the others were protected before, and the
+	// host pages just took the guest's protection whatever a watch had set: written if the CPU may write them.
+	uint64_t   run = 0, run_end = 0;
+	bool       run_new = false;
+	const auto flush   = [&] {
+		if (run_end > run) {
+			if (run_new && IsMapped(run, run_end - run)) FreshWatch(run, run_end - run, gpu, cpu_write);
+			else if (run_new || cpu_write) FreshOverwrite(run, run_end - run);
+		}
+		run = run_end = 0;
+	};
+	std::vector<uint64_t> granules;   // (their pending bit goes once their watch is there)
+	ForEachGranulePiece(*fresh, vaddr, size, [&](uint64_t at, uint64_t bytes, uint64_t granule) {
+		const bool is_new = FreshMemory::IsPending(*fresh, granule);
+		if (at != run_end || is_new != run_new) {
+			flush();
+			run     = at;
+			run_new = is_new;
+		}
+		run_end = at + bytes;
+		if (is_new) granules.push_back(granule);
+	});
+	flush();
+	for (const auto granule: granules) FreshMemory::SetPending(*fresh, granule, false);
+}
+
+void GpuResourceManager::FreshWatch(uint64_t vaddr, uint64_t size, bool gpu, bool cpu_write) {
+	auto* fresh = FreshMemory::Get();
+	if (fresh == nullptr || size == 0) return;
 	if (!cpu_write) return; // (no guest write here goes unseen)
 	if (!gpu) {
 		FreshMemory::MarkGuestRange(vaddr, size); // (written unwatched)
@@ -868,7 +922,7 @@ void GpuResourceManager::FreshWatch(uint64_t vaddr, uint64_t size) {
 			                                    FreshMemory::Granule - ((address - fresh->base) & (FreshMemory::Granule - 1)));
 			const auto begin = at + offset;
 			offset += bytes;
-			if (granule == UINT64_MAX || FreshMemory::IsWritten(*fresh, granule)) continue;
+			if (granule == UINT64_MAX || FreshMemory::IsMarked(*fresh, granule)) continue;
 			if ((begin & (TRACKER_PAGE_SIZE - 1)) != 0 || (bytes & (TRACKER_PAGE_SIZE - 1)) != 0 ||
 			    m_fresh_parts.contains(begin)) {
 				// (Not whole pages, or watched already: counted as written rather than half watched.)

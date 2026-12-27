@@ -64,6 +64,7 @@ private:
     void watchInputMapping(std::string titleId, Pad::InputMappingWatch watch);
     void publish(std::uint64_t frame, int slot);
     void setMouseMode(bool enabled);
+    void autoMouse(bool wanted);
     void openAvailableControllers();
     void openController(int deviceIndex);
     void closeController(int slot);
@@ -94,6 +95,8 @@ private:
     Port0Presence::Mode port0Mode;
     Port0Presence::Presence port0;
     bool padCaptured = false;
+    bool mouseOff = false;    // [touches-0110] the player turned the mouse camera off
+    bool mouseHeld = false;   // let go for a menu of ours, taken back when it closes
     bool hostFocusSynced = false;
     SDL_hid_device* haptics = nullptr;
     std::atomic<bool> hapticsRunning{false};

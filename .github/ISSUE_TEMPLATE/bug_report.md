@@ -22,4 +22,4 @@ labels: bug
 Describe the issue and where in the game it occurred (e.g. Nexus, Boletaria 1-1, boss fight, menu).
 
 ## Logs & Screenshots
-Please attach the latest log files from `donnees/journaux/` (`jeu-*.err` and `jeu-*.out`) and a screenshot if visual.
+In the launcher, open **Help** and choose **Create a bug report**, then drag the `rapport-*.zip` file here (since 0.1.10). It holds the logs, your settings and your PC's parts, without your name or folders. Before 0.1.10: attach the latest `jeu-*.err` and `jeu-*.out` from `donnees/journaux/`. Add a screenshot if the issue is visual.

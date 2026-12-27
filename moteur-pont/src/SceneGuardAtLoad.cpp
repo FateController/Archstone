@@ -337,12 +337,14 @@ void Install() {
     unsigned char* advSkipJe = nullptr;
     unsigned char* contFadeLea = nullptr;
     if (const char* si = std::getenv("ARCHSTONE_SKIP_INTRO"); si != nullptr && si[0] == '1') {
+        // [intro-0110] ARCHSTONE_INTRO_SANS (essais) : les sauts a NE PAS faire, une lettre chacun (p, v, n ici ; s, a, r dans libkernel).
+        const auto IntroAvec = [](char quoi) { const char* sans = std::getenv("ARCHSTONE_INTRO_SANS"); return sans == nullptr || std::strchr(sans, quoi) == nullptr; };
         const Pattern kPlayMoviePat("55 48 89 e5 41 57 41 56 41 54 53 48 83 ec 20 4c 8b 35 ?? ?? ?? ?? 89 fb");
-        if (auto found = FindAll(s, kPlayMoviePat, 2); found.size() == 1) { playMovieSite = found[0]; }
+        if (auto found = FindAll(s, kPlayMoviePat, 2); found.size() == 1 && IntroAvec('p')) { playMovieSite = found[0]; }
         const Pattern kAdvPat("48 83 3d e8 8f 6d 02 00 74 1b c7 43 0c 1d 00 00 00");
-        if (auto found = FindAll(s, kAdvPat, 2); found.size() == 1) { advSkipJe = found[0] + 8; }
+        if (auto found = FindAll(s, kAdvPat, 2); found.size() == 1 && IntroAvec('v')) { advSkipJe = found[0] + 8; }
         const Pattern kContFadePat("48 8d 35 5a fe 6d 02");
-        if (auto found = FindAll(s, kContFadePat, 2); found.size() == 1) { contFadeLea = found[0] + 3; }
+        if (auto found = FindAll(s, kContFadePat, 2); found.size() == 1 && IntroAvec('n')) { contFadeLea = found[0] + 3; }
     }
     // [menu-natif-etat] (24/12, demande Fate 20h27) : lit le retour de UISceneManager::IsAnySceneOnStack (0x11ea6c0,
     // appele a chaque image a .elf0+0x3fc8b) -> gameMenuOpen = 1 quand un menu du jeu est ouvert, 0 en gameplay.

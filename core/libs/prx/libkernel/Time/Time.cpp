@@ -139,17 +139,21 @@ static const bool g_clockSourceInstalled = [] {
 // load, and Windows 11 is told not to drop it while the window is unfocused. APS5_NO_TIMER_RESOLUTION=1
 // keeps the default for comparison.
 static const bool g_timerResolutionRaised = [] {
-    if (std::getenv("APS5_NO_TIMER_RESOLUTION") != nullptr) return false;
+    const bool keepTick = std::getenv("APS5_NO_TIMER_RESOLUTION") != nullptr;
+    // [vitesse-0110] Windows ne ralentit pas le jeu quand sa fenetre est couverte (portables surtout). Repris d'AnyPS5 be0e1689f0 (GPL-2.0).
+    PROCESS_POWER_THROTTLING_STATE throttling{};
+    throttling.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    throttling.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED | (keepTick ? 0 : PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION);
+    if (SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &throttling, sizeof(throttling)) == 0 && !keepTick) {
+        throttling.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+        SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &throttling, sizeof(throttling));
+    }
+    if (keepTick) return false;
     using NtSetTimerResolutionFn = LONG(WINAPI*)(ULONG, BOOLEAN, PULONG);
     const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
     const auto setResolution = ntdll ? reinterpret_cast<NtSetTimerResolutionFn>(reinterpret_cast<void*>(GetProcAddress(ntdll, "NtSetTimerResolution"))) : nullptr;
     ULONG previous = 0;
     const bool raised = setResolution != nullptr && setResolution(5000, TRUE, &previous) >= 0;
-    PROCESS_POWER_THROTTLING_STATE throttling{};
-    throttling.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
-    throttling.ControlMask = PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
-    throttling.StateMask = 0;
-    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &throttling, sizeof(throttling));
     using NtQueryTimerResolutionFn = LONG(WINAPI*)(PULONG, PULONG, PULONG);
     const auto queryResolution = ntdll ? reinterpret_cast<NtQueryTimerResolutionFn>(reinterpret_cast<void*>(GetProcAddress(ntdll, "NtQueryTimerResolution"))) : nullptr;
     ULONG minimum = 0, maximum = 0, current = 0;

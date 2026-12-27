@@ -44,6 +44,7 @@
 #include <vector>
 #ifdef _WIN32
 #include <windows.h>
+#include "FinMoteur.hpp"
 #else
 #include <sys/mman.h>
 #endif
@@ -106,7 +107,13 @@ void Initialize() {
 }
 
 void Shutdown() {
+#ifdef _WIN32
+    FinMoteur::Delai delai;
+#endif
     if (g_renderer == nullptr) throw std::runtime_error("kyty GPU backend: Libs::Graphics::Shutdown without Initialize");
+#ifdef _WIN32
+    Libs::LibKernel::Memory::InstallGpuResources(nullptr); // drain while the GPU can still answer
+#endif
     g_renderer->ShutdownGpu();
     VideoOut::VideoOutShutdown();
     WindowShutdown();
@@ -208,6 +215,9 @@ void EnsureDriverMemory() {
 }
 
 void StopGpu() {
+#ifdef _WIN32
+    FinMoteur::Delai delai;
+#endif
     auto& s = state();
     JoinPrestart(false);
     std::unique_lock gate(s.gate, std::defer_lock);
@@ -238,6 +248,9 @@ void StopGpu() {
                     std::fprintf(stderr, "[test-sans-attente] a blanc %d (rien ecrit %d), ecrit %d : %02x %02x, voisin %02x\n", sec, intact, fait, jeu[0x10], jeu[0x183f], jeu[0x30]);
                 }
             }
+#ifdef _WIN32
+            Libs::LibKernel::Memory::InstallGpuResources(nullptr); // drain while the GPU can still answer
+#endif
             renderer->ShutdownGpu();
             const bool garde = renderer->GetPipelineCache().Save();   // [greffe2] comme leur WindowRun a la fermeture
             std::fprintf(stderr, "[greffe2] programmes graphiques de cette partie gardes : %d\n", garde ? 1 : 0);

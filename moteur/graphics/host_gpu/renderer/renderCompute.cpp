@@ -1227,12 +1227,12 @@ void RenderExecutor::DispatchDirect(uint64_t submit_id, CommandBuffer& buffer,
 		args_barrier.buffer              = indirect_buffer;
 		args_barrier.offset              = indirect_offset;
 		args_barrier.size                = 3u * sizeof(uint32_t);
-		if (!continues_chain) {
-			vk_buffer.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands,
-			                          vk::PipelineStageFlagBits::eDrawIndirect,
-			                          vk::DependencyFlags {}, 0, nullptr, 1, &args_barrier, 0,
-			                          nullptr);
-		}
+		// [issue1] (Astra, 27/12) a preceding compute dispatch of the chain may have written these three group counts:
+		// ChainHandle leaves it pending, so the indirect read is ordered after it here, chained or not.
+		vk_buffer.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands,
+		                          vk::PipelineStageFlagBits::eDrawIndirect,
+		                          vk::DependencyFlags {}, 0, nullptr, 1, &args_barrier, 0,
+		                          nullptr);
 		const auto timing = DispatchTiming::Begin(m_context.GetGraphics(), vk_buffer, program.shader_hash);
 		vk_buffer.dispatchIndirect(indirect_buffer, indirect_offset);
 		DispatchTiming::End(m_context.GetGraphics(), m_context.GetCommandScheduler(), vk_buffer, timing,

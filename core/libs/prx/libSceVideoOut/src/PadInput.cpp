@@ -40,6 +40,7 @@
 // [menu-capture] defini dans DisplayWindow.cpp : vrai tant que le menu Archstone est ouvert
 extern "C" bool Aps5MenuCapturesInput();
 extern "C" void Aps5MenuLastInput(bool pad);
+extern "C" bool Aps5TouchesRecharger();   // [touches-f1] true once after F1 wrote the player's keys
 extern "C" void Aps5MenuPadPublish(std::uint32_t buttons, int lx, int ly, int lt, int rt, int kind);
 
 namespace {
@@ -89,7 +90,16 @@ std::string appTitleId() {
 
 }
 
-PadInput::PadInput() : PadInput(Pad::LoadInputMapping(appTitleId())) {
+// [touches-0110] A mistake in the player's file of keys must not keep the game from starting: the usual keys then.
+static Pad::InputConfiguration startMapping(const std::string& titleId) {
+    Pad::InputConfiguration configuration;
+    std::string error;
+    if (Pad::TryLoadInputMapping(titleId, configuration, error)) return configuration;
+    APS5_LOG_ERR("Pad: the file of keys is not used, the usual keys are: %s", error.c_str());
+    return {{Pad::InputMapping.begin(), Pad::InputMapping.end()}, {}};
+}
+
+PadInput::PadInput() : PadInput(startMapping(appTitleId())) {
     HostVolumeConfigureFromEnvironment_nid_no_patch();
     startInputMappingWatch();
 }
@@ -449,6 +459,18 @@ void PadInput::setMouseMode(bool enabled) {
     keyboardMouse.SetMouseMode(enabled);
 }
 
+// [touches-0110] The mouse turns the camera as in any PC game: from the first key or click in the game, not from a middle click nobody
+// was told of (GitHub #8). Let go in our menus, when the window loses the focus and when a pad is used; F7 turns it off for good.
+void PadInput::autoMouse(bool wanted) {
+    if (wanted == keyboardMouse.MouseMode() || (wanted && mouseOff)) return;
+    try {
+        setMouseMode(wanted);
+    } catch (const std::runtime_error& error) {
+        mouseOff = true;
+        APS5_LOG_ERR("%s", error.what());
+    }
+}
+
 PadInputState PadInput::sampleController(int slot) const {
     PadInputState result;
     if (slot < 0 || slot >= PAD_MAX_CONTROLLERS) return result;
@@ -471,10 +493,16 @@ PadInputState PadInput::sampleController(int slot) const {
         const auto value = std::clamp<int>(SDL_GameControllerGetAxis(controller, axis), 0, 32767);
         return static_cast<std::uint8_t>((value * 255 + 16383) / 32767);
     };
-    result.analogButtonsL2 = (result.buttons & static_cast<std::uint32_t>(Pad::PadButton::L2)) != 0
-        ? 255 : triggerValue(SDL_CONTROLLER_AXIS_TRIGGERLEFT);
-    result.analogButtonsR2 = (result.buttons & static_cast<std::uint32_t>(Pad::PadButton::R2)) != 0
-        ? 255 : triggerValue(SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
+    result.analogButtonsL2 = (result.buttons & static_cast<std::uint32_t>(Pad::PadButton::L2)) != 0 ? 255 : 0;
+    result.analogButtonsR2 = (result.buttons & static_cast<std::uint32_t>(Pad::PadButton::R2)) != 0 ? 255 : 0;
+    // [touches-f1] a trigger can play another button, and the other way round
+    const auto trigger = [&](std::uint8_t value, Pad::PadButton button) {
+        if (button == Pad::PadButton::L2) result.analogButtonsL2 = std::max(result.analogButtonsL2, value);
+        else if (button == Pad::PadButton::R2) result.analogButtonsR2 = std::max(result.analogButtonsR2, value);
+        else if (value >= 64) result.buttons |= static_cast<std::uint32_t>(button);
+    };
+    trigger(triggerValue(SDL_CONTROLLER_AXIS_TRIGGERLEFT), appliedMapping->controllerTriggers[0].value_or(Pad::PadButton::L2));
+    trigger(triggerValue(SDL_CONTROLLER_AXIS_TRIGGERRIGHT), appliedMapping->controllerTriggers[1].value_or(Pad::PadButton::R2));
     if (result.analogButtonsL2 != 0) result.buttons |= static_cast<std::uint32_t>(Pad::PadButton::L2);
     if (result.analogButtonsR2 != 0) result.buttons |= static_cast<std::uint32_t>(Pad::PadButton::R2);
 
@@ -579,7 +607,14 @@ void PadInput::HandleEvent(const SDL_Event& event, DisplayWindow& window) {
     const auto requests = keyboardMouse.HandleEvent(event, std::chrono::steady_clock::now());
     const bool targetsWindow = window.Handle() != nullptr && event.key.windowID == SDL_GetWindowID(window.Handle());
     applyRequests(requests, targetsWindow, window);
-    if (requests.toggleMouse) setMouseMode(!keyboardMouse.MouseMode());
+    if (requests.toggleMouse) {
+        setMouseMode(!keyboardMouse.MouseMode());
+        mouseOff = !keyboardMouse.MouseMode();
+    } else if (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_KEYDOWN) {
+        const auto key = event.type == SDL_KEYDOWN ? event.key.keysym.scancode : SDL_SCANCODE_UNKNOWN;
+        const bool system = (key >= SDL_SCANCODE_F1 && key <= SDL_SCANCODE_F12) || key == SDL_SCANCODE_LALT || key == SDL_SCANCODE_RALT || key == SDL_SCANCODE_LGUI || key == SDL_SCANCODE_RGUI;
+        if (!system && !MouseIsOpen_nid_no_patch() && window.Handle() != nullptr && SDL_GetKeyboardFocus() == window.Handle()) autoMouse(true);
+    }
     if (event.type != SDL_MOUSEMOTION) publish(window.FrameNumber(), 0);
 }
 
@@ -606,6 +641,7 @@ void PadInput::applyRequests(const Pad::InputRequests& requests, bool windowFocu
 }
 
 void PadInput::Update(const DisplayWindow& window) {
+    if (Aps5TouchesRecharger()) reloadInputMapping();
     applyMappingSnapshot();
     if (!hostFocusSynced && window.Handle() != nullptr) {
         hostFocusSynced = true;
@@ -641,6 +677,12 @@ void PadInput::Update(const DisplayWindow& window) {
     const bool changed = keyboardMouse.Advance(std::chrono::steady_clock::now());
     const bool captured = ImeCapturesPad_nid_postfix() || ModalDialogCapturesInput_nid_postfix() || Aps5MenuCapturesInput();
     const bool captureChanged = std::exchange(padCaptured, captured) != captured;
+    if (captured && keyboardMouse.MouseMode()) {
+        autoMouse(false);
+        mouseHeld = true;
+    } else if (!captured && std::exchange(mouseHeld, false) && window.Handle() != nullptr && SDL_GetKeyboardFocus() == window.Handle()) {
+        autoMouse(true);
+    }
     if (slots[0].controller != nullptr || keyboardMouse.MouseMode() || changed || captured || captureChanged) {
         publish(window.FrameNumber(), 0);
     }
@@ -663,6 +705,7 @@ void PadInput::followLastInput(const SDL_Event& event) {
         return;
     }
     Aps5MenuLastInput(true);
+    autoMouse(false); mouseHeld = false;
     for (int slot = 1; slot < PAD_MAX_CONTROLLERS; ++slot) {
         if (slots[slot].controller == nullptr || slots[slot].instanceId != which) continue;
         const SDL_JoystickID previous = slots[0].instanceId;

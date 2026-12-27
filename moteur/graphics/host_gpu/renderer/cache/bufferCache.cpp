@@ -4134,18 +4134,56 @@ void BufferCache::FlushPrologueCopies(vk::CommandBuffer command) {
 // An async upload of `size` backing-view bytes from `source` into staging `target` (guest `vaddr`): the fresh memory
 // in it (src/local/fresh-memory.h, bytes nobody wrote) filled with zeros here instead of read by the worker, whose read
 // made those pages resident.
+// [fresh-0110] One read of each run taken as zeros (KYTY_FRESH_VERIFY=1: all of it). A byte that is not zero is a write
+// nothing saw: reported, the run read as usual, and the whole saving off for the rest of the session.
+static std::atomic<bool> g_fresh_off {false};
+static bool FreshRunIsZero(const uint8_t* source, uint64_t bytes, uint64_t vaddr) {
+	static const bool all = [] {
+		const char* value = std::getenv("KYTY_FRESH_VERIFY");
+		return value != nullptr && value[0] == '1';
+	}();
+	static std::atomic<uint64_t> checked {0}, turn {0};
+	const auto zero = [&](uint64_t at, uint64_t n) {
+		uint64_t word = 0;
+		for (uint64_t i = at; i + 8 <= at + n; i += 8) {
+			uint64_t v = 0;
+			std::memcpy(&v, source + i, 8);
+			word |= v;
+		}
+		return word == 0;
+	};
+	uint64_t at = 0;
+	bool     ok = true;
+	if (all) {
+		for (; at < bytes && ok; at += 4096) ok = zero(at, std::min<uint64_t>(4096, bytes - at));
+		const auto before = checked.fetch_add(bytes, std::memory_order_relaxed);
+		if (before >> 28u != (before + bytes) >> 28u || before == 0)
+			std::printf("Fresh memory check: %llu MiB taken as zeros, all zeros so far\n", static_cast<unsigned long long>((before + bytes) >> 20u));
+	} else {
+		at = (turn.fetch_add(1, std::memory_order_relaxed) * 0x9e3779b97f4a7c15ull >> 20u) % ((bytes + 4095) / 4096) * 4096;
+		ok = zero(at, std::min<uint64_t>(256, bytes - at));
+	}
+	if (ok) return true;
+	if (!g_fresh_off.exchange(true)) {
+		std::printf("Fresh memory: OFF, bytes near 0x%llx were written unseen (run 0x%llx+0x%llx)\n", static_cast<unsigned long long>(vaddr + at),
+		            static_cast<unsigned long long>(vaddr), static_cast<unsigned long long>(bytes));
+		std::fflush(stdout);
+	}
+	return false;
+}
+
 static void PushUploadCopy(uint8_t* target, const uint8_t* source, uint64_t size, uint64_t vaddr) {
 	thread_local std::vector<std::tuple<uint64_t, uint64_t, bool>> runs;
 	runs.clear();
 	bool any_fresh = false;
-	if (FreshMemory::ForEachBackingRun(source, size,
+	if (!g_fresh_off.load(std::memory_order_relaxed) && FreshMemory::ForEachBackingRun(source, size,
 	                                   [&](uint64_t offset, uint64_t bytes, bool fresh) {
 		                                   runs.emplace_back(offset, bytes, fresh);
 		                                   any_fresh = any_fresh || fresh;
 	                                   }) &&
 	    any_fresh) {
 		for (const auto& [offset, bytes, fresh]: runs) {
-			if (fresh) {
+			if (fresh && FreshRunIsZero(source + offset, bytes, vaddr + offset)) {
 				std::memset(target + offset, 0, bytes);
 				FreshMemory::Get()->zero_upload_bytes.fetch_add(bytes, std::memory_order_relaxed);
 			} else {
@@ -4193,7 +4231,10 @@ vk::Buffer BufferCache::UploadCopies(Buffer& buffer, std::span<vk::BufferCopy> c
 	auto [mapped, base_offset] = m_staging_device.Map(total_size, 4, false);
 	if (mapped == nullptr) {
 		ring                            = &m_staging_buffer;
-		std::tie(mapped, base_offset) = m_staging_buffer.Map(total_size, 4);
+		// [envoi-0110] Never wait here: this can run inside the tracker's upload callback, and the wait's submission enters the
+		// tracker again, which ends the game ("memory tracker re-entered from upload callback"). A full ring: the temporary
+		// buffer below. From rwwo8/yotei-port patch 0016 (Fyzenon, GPL-2.0).
+		std::tie(mapped, base_offset) = m_staging_buffer.Map(total_size, 4, false);
 	}
 	auto& staging_ring = *ring;
 	// KYTY_ASYNC_REPROTECT: the pages being copied were marked clean with their write

@@ -4,6 +4,7 @@
 #include "common/hostException.h"
 #include "graphics/host_gpu/pageManager.h"
 #include "kernel/memory.h"
+#include "local/texture-offload.h"
 #include "prx/libc/include/GuestArena.hpp"
 #include <windows.h>
 #include <algorithm>
@@ -16,8 +17,8 @@
 
 namespace Libs::LibKernel::Memory {   // Memoire.cpp
 bool RearmerGarde(uint64_t adresse) noexcept;
-void ReglerGarde(uint64_t adresse, bool servie) noexcept;
-void NoterPages(uint64_t adresse, uint64_t taille) noexcept;
+bool ReglerGarde(uint64_t adresse, bool servie) noexcept;
+void NoteHotRead(uint64_t adresse);
 }
 namespace KytyShim {
 namespace { std::atomic<std::uint64_t> g_fautes {0}, g_perdues {0}; }
@@ -88,11 +89,25 @@ bool HandleHostFault(void* pointeurs) {
 	const auto& r = *e->ExceptionRecord;
 	if (r.NumberParameters < 2) return false;
 	const auto adresse = static_cast<std::uint64_t>(r.ExceptionInformation[1]);
-	// [garde-memoire] une garde du moteur (Memoire.cpp) se sert comme une absence d'acces, apres avoir ete remise.
+	// Only the optional texture offload owns backing-view faults.
+	if (Libs::LibKernel::Memory::ReadGuardsOn() && TextureOffload::AnyEnabled() && (r.ExceptionCode==STATUS_GUARD_PAGE_VIOLATION ||
+	    r.ExceptionCode==EXCEPTION_ACCESS_VIOLATION)) {
+		uint64_t base=0,size=0;
+		const bool backing=Libs::LibKernel::Memory::BackingView(&base,&size) && adresse>=base && adresse-base<size;
+		if (backing && r.ExceptionCode==STATUS_GUARD_PAGE_VIOLATION)
+			TextureOffload::RearmBackingGuard(adresse);
+		if (backing && TextureOffload::OnFault(adresse,e->ContextRecord->Rip,e->ContextRecord,r.ExceptionInformation[0]==1))
+			return true;
+	}
 	const bool garde = r.ExceptionCode == STATUS_GUARD_PAGE_VIOLATION && Libs::LibKernel::Memory::RearmerGarde(adresse);
 	if (r.ExceptionCode == STATUS_GUARD_PAGE_VIOLATION && !garde) return Common::ResumeGuardedCopyAtGuard(e->ContextRecord, adresse);
 	if (r.ExceptionCode != EXCEPTION_ACCESS_VIOLATION && !garde) return false;
 	if (Common::ResumeGuardedCopy(e->ContextRecord)) return true;
+	if (Libs::LibKernel::Memory::ReadGuardsOn() && TextureOffload::AnyEnabled() && TextureOffload::MayOverlap(adresse,1) &&
+	    TextureOffload::OnFault(adresse,e->ContextRecord->Rip,e->ContextRecord,r.ExceptionInformation[0]==1)) {
+		if (garde) (void)Libs::LibKernel::Memory::ReglerGarde(adresse,true);
+		return true;
+	}
 	using Acces = Libs::Graphics::PageFaultAccess;
 	const auto acces = r.ExceptionInformation[0] == 8 ? Acces::Execute : r.ExceptionInformation[0] == 1 ? Acces::Write : Acces::Read;
 	static const bool tracer_origines = [] {
@@ -104,11 +119,11 @@ bool HandleHostFault(void* pointeurs) {
 	const bool  traite = Libs::LibKernel::Memory::HandleGpuFault(acces, adresse, e->ContextRecord->Rip, e->ContextRecord->Rsp);
 	(traite ? g_fautes : g_perdues).fetch_add(1, std::memory_order_relaxed);
 	if (tracer_origines) [[unlikely]] Origine(e->ContextRecord->Rip, acces == Acces::Write, __rdtsc() - t0);
-	if (traite || garde) Libs::LibKernel::Memory::NoterPages(adresse, 1);
-	if (garde) Libs::LibKernel::Memory::ReglerGarde(adresse, traite);
+	if (traite && acces == Acces::Read) Libs::LibKernel::Memory::NoteHotRead(adresse);
+	const bool reglee = garde && Libs::LibKernel::Memory::ReglerGarde(adresse, traite);
 	if (traite || garde) Boucle(e->ContextRecord->Rip, adresse, acces == Acces::Write);
 	SetLastError(erreur);
-	return traite || garde;
+	return traite || reglee;
 }
 void InstallFaultChain() {
 	GuestArena::GuestArenaSetHostWritePreparer_nid_no_patch(&PrepareHostWrite);

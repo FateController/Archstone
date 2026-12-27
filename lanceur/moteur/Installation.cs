@@ -2,9 +2,9 @@
 // La page est moteur\ui\installation.html ; le travail est fait par les scripts de moteur\. Rien n'est ecrit hors du dossier d'Archstone.
 // --essai <fichier> [installer] : ouvre la fenetre, note ce que la page a recu, et ferme. Avec installer, fait toute l'installation puis essaie le lanceur. Ne lance jamais le jeu.
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.IO; using System.IO.Compression; using System.Net; using System.Reflection; using System.Runtime.InteropServices; using System.Security.Cryptography; using System.Text; using System.Threading; using System.Threading.Tasks; using System.Web.Script.Serialization; using System.Windows.Forms;
-using System.Globalization; using System.Management.Automation; using System.Management.Automation.Runspaces;
+using System.Diagnostics.Eventing.Reader; using System.Text.RegularExpressions; using Microsoft.Win32; using System.Globalization; using System.Management.Automation; using System.Management.Automation.Runspaces;
 using Microsoft.Web.WebView2.Core; using Microsoft.Web.WebView2.WinForms;
-[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.9.0")] [assembly: AssemblyFileVersion("0.1.9.0")]
+[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.10.0")] [assembly: AssemblyFileVersion("0.1.10.0")]
 static class Depart {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string p);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -18,7 +18,7 @@ static class Depart {
   public static string Racine = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), Moteur = Path.Combine(Racine, "moteur");
   [STAThread] static int Main(string[] a) {
     string w = Path.Combine(Moteur, "webview2");
-    if (a.Length == 3 && a[0] == "--test-maj") { return Maj.AutoTest(a[1], a[2]); }
+    if (a.Length == 3 && a[0] == "--test-maj") { return Maj.AutoTest(a[1], a[2]); } if (a.Length == 3 && a[0] == "--test-rapport") { return Rapports.Essai(a[1], a[2]); }
     AppDomain.CurrentDomain.AssemblyResolve += delegate(object s, ResolveEventArgs e) { string f = Path.Combine(w, new AssemblyName(e.Name).Name + ".dll"); return File.Exists(f) ? Assembly.LoadFrom(f) : null; };
     SetProcessDPIAware(); Application.EnableVisualStyles(); bool fr = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fr";
     if (!File.Exists(Path.Combine(w, "Microsoft.Web.WebView2.Core.dll")) || !File.Exists(Path.Combine(Moteur, @"ui\installation.html"))) { MessageBox.Show(fr ? "Archstone est incomplet. Extrais tout le dossier du fichier téléchargé, puis réessaie." : "Archstone is incomplete. Extract the whole downloaded folder, then try again.", "Archstone"); return 2; }
@@ -63,10 +63,70 @@ static class Dlss {
     foreach (string f in Directory.GetFiles(t)) File.Copy(f, Path.Combine(d, Path.GetFileName(f)), true); Directory.Delete(t, true);
   }
 }
+// [rapport-0110] Le rapport de bug : un zip local, sans nom d'utilisateur, nom de PC ni chemin personnel, avec le materiel et les pannes graves notees par Windows. Rien n'est envoye.
+static class Rapports {
+  [StructLayout(LayoutKind.Sequential)] class Mem { public uint n = 64, charge; public ulong ram, libre, engage, engageLibre, v, vl, x; }
+  [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx([In, Out] Mem m);
+  const int Debut = 512 * 1024, Fin = 2 * 1024 * 1024;
+  static readonly List<KeyValuePair<Regex, string>> regles = new List<KeyValuePair<Regex, string>>();
+  static void Chemin(string c, string nom) { if (string.IsNullOrEmpty(c) || c.Length < 4) return; string[] p = c.Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries); for (int i = 0; i < p.Length; i++) p[i] = Regex.Escape(p[i]); regles.Add(new KeyValuePair<Regex, string>(new Regex(string.Join(@"[\\/]+", p) + @"(?![^\\/\s""'<>|:*?,;)\]])", RegexOptions.IgnoreCase), nom)); }
+  static void Mot(string m, string nom) { if (!string.IsNullOrEmpty(m) && m.Length >= 3) regles.Add(new KeyValuePair<Regex, string>(new Regex(@"(?<![\p{L}\p{N}])" + Regex.Escape(m) + @"(?![\p{L}\p{N}])", RegexOptions.IgnoreCase), nom)); }
+  static void Preparer(string racine, string jeu, string profil, string qui, string pc) {
+    regles.Clear(); Chemin(racine, "<Archstone>"); Chemin(jeu, "<game>"); Chemin(profil, "<user>");
+    regles.Add(new KeyValuePair<Regex, string>(new Regex(@"([\\/]+users[\\/]+)(?!public[\\/])[^\\/""'<>|:*?\r\n]+", RegexOptions.IgnoreCase), "$1<user>")); Mot(qui, "<user>"); Mot(pc, "<PC>");
+  }
+  static string Nettoyer(string s) { foreach (KeyValuePair<Regex, string> r in regles) s = r.Key.Replace(s, r.Value); return s; }
+  static string Lire(string f) {
+    using (FileStream i = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
+      byte[] t = new byte[2]; int k = i.Read(t, 0, 2); i.Position = 0; if (k == 2 && t[0] == 0xFF && t[1] == 0xFE) using (StreamReader u = new StreamReader(i, Encoding.Unicode)) { string s = u.ReadToEnd(); return s.Length <= Debut + Fin ? s : s.Substring(0, Debut) + "\r\n[...]\r\n" + s.Substring(s.Length - Fin); }
+      if (i.Length <= Debut + Fin) return Encoding.UTF8.GetString(Prendre(i, (int)i.Length)); string a = Encoding.UTF8.GetString(Prendre(i, Debut)); long saute = i.Length - Debut - Fin; i.Position = i.Length - Fin; return a + "\r\n[... " + saute + " bytes left out ...]\r\n" + Encoding.UTF8.GetString(Prendre(i, Fin));
+    }
+  }
+  static byte[] Prendre(Stream i, int n) { byte[] b = new byte[n]; int l = 0, k; while (l < n && (k = i.Read(b, l, n - l)) > 0) l += k; if (l < n) Array.Resize(ref b, l); return b; }
+  static string Cle(RegistryKey k, string n) { object o = k == null ? null : k.GetValue(n); return o == null ? "?" : o.ToString().Trim(); }
+  static string Mio(ulong o) { return (o >> 20) + " MiB"; }
+  static void Essayer(StringBuilder s, string quoi, Action a) { try { a(); } catch (Exception x) { s.AppendLine(quoi + ": not readable (" + x.GetType().Name + ")"); } }
+  static string Infos(string racine) {
+    StringBuilder s = new StringBuilder(); s.AppendLine("Archstone " + Maj.CurrentTag); s.AppendLine("Report made " + DateTime.Now.ToString("yyyy-MM-dd HH:mm")); s.AppendLine();
+    Essayer(s, "Windows", delegate { using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")) s.AppendLine("Windows: " + Cle(k, "DisplayVersion") + " build " + Cle(k, "CurrentBuild") + "." + Cle(k, "UBR")); });
+    Essayer(s, "CPU", delegate { using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0")) s.AppendLine("CPU: " + Cle(k, "ProcessorNameString") + ", " + Environment.ProcessorCount + " threads"); });
+    Essayer(s, "RAM", delegate { Mem m = new Mem(); if (!GlobalMemoryStatusEx(m)) throw new IOException(); s.AppendLine("RAM: " + Mio(m.ram) + ", free now " + Mio(m.libre)); s.AppendLine("RAM + page file: " + Mio(m.engage) + ", free now " + Mio(m.engageLibre)); });
+    Essayer(s, "GPU", delegate { using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}")) foreach (string n in k.GetSubKeyNames()) { if (!Regex.IsMatch(n, @"^\d{4}$")) continue; using (RegistryKey c = k.OpenSubKey(n)) { object v = c.GetValue("HardwareInformation.qwMemorySize"); s.AppendLine("GPU: " + Cle(c, "DriverDesc") + ", driver " + Cle(c, "DriverVersion") + (v is long ? ", " + Mio((ulong)(long)v) : "")); } } });
+    Essayer(s, "Disk", delegate { DriveInfo d = new DriveInfo(Path.GetPathRoot(racine)); s.AppendLine("Free on the Archstone drive: " + (d.AvailableFreeSpace >> 30) + " GiB"); });
+    // Ecrans bleus et redemarrages (WER 1001, Kernel-Power 41), pilote graphique relance (Display 4101), memoire epuisee (2004) : date et codes seulement
+    s.AppendLine(); s.AppendLine("Serious faults noted by Windows in the last 14 days:"); int[] vus = { 0 };
+    Essayer(s, "Windows event log", delegate {
+      string q = "*[System[TimeCreated[timediff(@SystemTime) <= 1209600000] and ((Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001) or (Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41) or (Provider[@Name='Display'] and EventID=4101) or (Provider[@Name='Microsoft-Windows-Resource-Exhaustion-Detector'] and EventID=2004))]]";
+      EventLogQuery e = new EventLogQuery("System", PathType.LogName, q) { ReverseDirection = true };
+      using (EventLogReader l = new EventLogReader(e)) for (EventRecord r = l.ReadEvent(); r != null && vus[0] < 40; r = l.ReadEvent()) using (r) {
+        string quand = r.TimeCreated.HasValue ? r.TimeCreated.Value.ToString("yyyy-MM-dd HH:mm:ss") : "?", code = r.Properties.Count > 0 && r.Properties[0].Value != null ? r.Properties[0].Value.ToString() : "";
+        s.AppendLine(quand + "  " + (r.Id == 1001 ? "blue screen, " + code : r.Id == 41 ? "restart without a clean stop, stop code " + code : r.Id == 4101 ? "graphics driver restarted" : "Windows ran out of memory")); vus[0]++;
+      }
+    });
+    if (vus[0] == 0) s.AppendLine("none found"); return s.ToString();
+  }
+  public static string Creer(string racine, string jeu, string sortie, out int nombre) {
+    Preparer(racine, jeu, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.UserName, Environment.MachineName); string don = Path.Combine(racine, "donnees"), jo = Path.Combine(don, "journaux"), re = Path.Combine(don, "Archstone"); List<string> L = new List<string>();
+    if (Directory.Exists(jo)) { string[] j = Directory.GetFiles(jo); Array.Sort(j, delegate(string a, string b) { return File.GetLastWriteTimeUtc(b).CompareTo(File.GetLastWriteTimeUtc(a)); }); for (int i = 0; i < j.Length && i < 8; i++) L.Add(j[i]); }
+    if (Directory.Exists(re)) foreach (string f in Directory.GetFiles(re, "*", SearchOption.AllDirectories)) if (new FileInfo(f).Length < 1 << 20) L.Add(f);
+    nombre = 0; Directory.CreateDirectory(Path.GetDirectoryName(sortie));
+    using (ZipArchive a = ZipFile.Open(sortie, ZipArchiveMode.Create)) {
+      Ecrire(a, "infos.txt", Infos(racine)); nombre++;
+      foreach (string f in L) { string t; try { t = Lire(f); } catch (IOException) { continue; } catch (UnauthorizedAccessException) { continue; } Ecrire(a, f.Substring(don.Length + 1).Replace('\\', '/'), t); nombre++; }
+    }
+    return sortie;
+  }
+  static void Ecrire(ZipArchive a, string nom, string t) { using (Stream o = a.CreateEntry(Nettoyer(nom), CompressionLevel.Optimal).Open()) { byte[] b = new UTF8Encoding(false).GetBytes(Nettoyer(t)); o.Write(b, 0, b.Length); } }
+  public static string Page() {
+    return Maj.Depot + "/issues/new?labels=bug&title=" + Uri.EscapeDataString("[Bug] ") + "&body=" + Uri.EscapeDataString("**Archstone version:** " + Maj.CurrentTag + "\n\n**What happened, and where in the game:**\n\n\n**Does it happen every time?**\n\n\n**Report file:** drag the `rapport-....zip` file here (the folder just opened). It holds the logs, your settings and your PC's parts, without your name or folders.\n");
+  }
+  // --test-rapport <racine> <zip> : fait un rapport sans ouvrir de fenetre
+  public static int Essai(string racine, string zip) { int n; try { Creer(racine, null, zip, out n); File.WriteAllText(zip + ".txt", n + "\r\n" + Page()); return 0; } catch (Exception x) { File.WriteAllText(zip + ".txt", x.ToString()); return 1; } }
+}
 static class Maj {
-  public const string CurrentTag = "v0.1.9-beta";
+  public const string CurrentTag = "v0.1.10-beta";
   const string ReleasesApi = "https://api.github.com/repos/FateController/Archstone/releases?per_page=5";
-  const string RepoPrefix = "https://github.com/FateController/Archstone";
+  const string RepoPrefix = "https://github.com/FateController/Archstone"; public const string Depot = RepoPrefix;
   static int[] ParseVer(string tag, out bool pre) {
     pre = false; if (string.IsNullOrEmpty(tag)) return new[] { 0, 0, 0 };
     string s = tag.Trim(); if (s.StartsWith("v", StringComparison.OrdinalIgnoreCase)) s = s.Substring(1);
@@ -421,6 +481,8 @@ sealed class Fenetre : Form {
       case "purgeCache": return Purger();
       case "verifyFiles": { Dictionary<string, object> f = Lire(Path.Combine(Depart.Racine, @"jeu\fabrique.json")); if (occupe) return D("ok", false, "error", "..."); occupe = true; string x = await Suivre("-Source " + Q((string)V(f, "app0") ?? "") + " -Verifier", false); occupe = false; return D("ok", x == null, "error", x, "lines", new[] { x ?? (Fr ? "Ta copie du jeu est complète : " : "Your game copy is complete: ") + V(f, "app0") }); }
       case "dump": return await Task.Run((Func<Dictionary<string, object>>)Rapport);
+      case "touchesLire": { string d = Don("touches"), f = Path.Combine(d, "touches.ini"), g = Path.Combine(d, "clavier.txt"); return D("ok", true, "texte", File.Exists(f) ? File.ReadAllText(f) : "", "plan", File.Exists(g) ? File.ReadAllText(g) : ""); }
+      case "touchesEcrire": return Touches(V(a, "texte") as string, V(a, "icones") as Dictionary<string, object>, V(a, "plan") as string);
       case "padTest": Process.Start("control.exe", "joy.cpl"); return D("ok", true);
       case "showGame": { Process p = Jeu(); if (p != null && p.MainWindowHandle != IntPtr.Zero) { AllowSetForegroundWindow(ASFW_ANY); SetForegroundWindow(p.MainWindowHandle); } return D("ok", p != null); }
       case "open": return Ouvrir((string)V(a, "what"), V(a, "path") as string);
@@ -477,9 +539,19 @@ sealed class Fenetre : Form {
   Dictionary<string, object> Purger() {
     if (Jeu() != null) return D("ok", false, "error", Fr ? "Le jeu est ouvert : ferme-le d'abord." : "The game is open: close it first."); string d = Don("shaders"); long[] n = Poids(d); if (n[0] == 0) return D("ok", false, "error", Fr ? "Le cache est déjà vide." : "The cache is already empty."); string b = Don("shaders.bak-" + DateTime.Now.ToString("yyyyMMdd-HHmmss")); Directory.Move(d, b); Directory.CreateDirectory(d); return D("ok", true, "before", Taille(n[1]), "after", "0", "bak", Path.GetFileName(b), "lines", new object[0]);
   }
+  // [touches-0110] touches.ini est lu par le module de l'image (InputMapping.cpp) ; icones\clavier remplace nos images de touches dans le jeu (IconesBoutons.hpp). Vide : retour a l'origine.
+  Dictionary<string, object> Touches(string texte, Dictionary<string, object> images, string plan) {
+    string d = Don("touches"), f = Path.Combine(d, "touches.ini"), i = Path.Combine(d, "icones"), m = M("icones"); Directory.CreateDirectory(d); if (Directory.Exists(i)) Directory.Delete(i, true);
+    if (string.IsNullOrEmpty(texte)) File.Delete(f); else { File.WriteAllText(f + ".neuf", texte, new UTF8Encoding(false)); File.Delete(f); File.Move(f + ".neuf", f); }
+    if (images != null && images.Count > 0 && Directory.Exists(m)) {
+      foreach (string x in Directory.GetFiles(m, "*.rgba", SearchOption.AllDirectories)) { string c = Path.Combine(i, x.Substring(m.Length + 1)); Directory.CreateDirectory(Path.GetDirectoryName(c)); File.Copy(x, c, true); }
+      foreach (KeyValuePair<string, object> k in images) { if (!Regex.IsMatch(k.Key, "^ps4_[a-z0-9_]+$")) continue; byte[] o = Convert.FromBase64String(k.Value as string ?? ""); if (o.Length == 65536) File.WriteAllBytes(Path.Combine(i, "clavier", k.Key + ".rgba"), o); }
+    }
+    File.WriteAllText(Path.Combine(d, "clavier.txt"), plan ?? ""); return D("ok", true);
+  }
   Dictionary<string, object> Rapport() {
-    string v = Don("rapports"); Directory.CreateDirectory(v); string z = Path.Combine(v, "rapport-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip"); int n = 0; List<string> L = new List<string>(); if (Directory.Exists(Don("journaux"))) { string[] j = Directory.GetFiles(Don("journaux")); Array.Sort(j, delegate(string a, string b) { return File.GetLastWriteTime(b).CompareTo(File.GetLastWriteTime(a)); }); for (int i = 0; i < j.Length && i < 8; i++) L.Add(j[i]); } if (Directory.Exists(Don("Archstone"))) L.AddRange(Directory.GetFiles(Don("Archstone"), "*", SearchOption.AllDirectories));
-    using (ZipArchive a = ZipFile.Open(z, ZipArchiveMode.Create)) foreach (string f in L) try { using (FileStream i = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) using (Stream o = a.CreateEntry(f.Substring(Don("").Length).Replace('\\', '/')).Open()) i.CopyTo(o); n++; } catch (IOException) { } return D("ok", true, "zip", z, "files", n, "capture", "jeu-ferme");
+    Dictionary<string, object> f = Lire(Path.Combine(Depart.Racine, @"jeu\fabrique.json")); int n; string z = Path.Combine(Don("rapports"), "rapport-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip");
+    Rapports.Creer(Depart.Racine, V(f, "app0") as string, z, out n); return D("ok", true, "zip", z, "files", n, "page", Rapports.Page());
   }
   // ---------------------------------------------------------------- installation
   void Chercher() { if (cherche) return; if (trouve != null) { Dire(trouve); return; } cherche = true; Task.Run(delegate { string c = null; try { c = Recherche.Jeu(Depart.Racine); } catch (Exception x) { Noter("recherche.txt", x); } trouve = D("type", "trouve", "chemin", c, "fichier", c != null && File.Exists(c)); cherche = false; Dire(trouve); }); }

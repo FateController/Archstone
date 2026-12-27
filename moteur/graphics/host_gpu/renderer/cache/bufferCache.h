@@ -208,6 +208,7 @@ public:
 	}
 	// Right after a global barrier of the game's stream (CommandProcessor::EmitGlobalBarrier): the pages noted since,
 	// copied behind it. True: copies were recorded (they order nothing later: the barrier dedupe's mark goes past them).
+	[[nodiscard]] bool ResultSnapshotsPending() const noexcept { return m_snap_pending; }
 	[[nodiscard]] bool FlushResultSnapshots(CommandBuffer& command) {
 		return m_snap_pending && FlushResultSnapshotsNow(command) != 0;
 	}

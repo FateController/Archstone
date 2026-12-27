@@ -483,9 +483,12 @@ std::vector<std::pair<std::string, std::string>> GameOptions() {
     }
     if (!blur) out.emplace_back("r_motionBlurEnable", "false");
     if (const char* si = std::getenv("ARCHSTONE_SKIP_INTRO"); si != nullptr && si[0] == '1') {
-        out.emplace_back("cp11_debug_skipSplashScreens", "true");
-        out.emplace_back("cp11_debug_skipAutoSaveInfoDialog", "true");
-        out.emplace_back("cp11_networking_skipNetworkCheckStep", "true");
+        // [intro-0110] ARCHSTONE_INTRO_SANS (essais) : les sauts a ne pas faire, une lettre chacun.
+        const char* sans = std::getenv("ARCHSTONE_INTRO_SANS");
+        const auto avec = [sans](char quoi) { return sans == nullptr || std::string_view(sans).find(quoi) == std::string_view::npos; };
+        if (avec('s')) out.emplace_back("cp11_debug_skipSplashScreens", "true");
+        if (avec('a')) out.emplace_back("cp11_debug_skipAutoSaveInfoDialog", "true");
+        if (avec('r')) out.emplace_back("cp11_networking_skipNetworkCheckStep", "true");
     }
     // [vram-pool] (24/12) Qualite textures (0=Max PS5, 1=Haute 8 Go, 2=Moyenne 6 Go, 3=Basse 4 Go) :
     // complete KYTY_TEXTURE_REDUCE/PREFIX en plafonnant le pool natif texturePoolSizeMiBs au lancement.

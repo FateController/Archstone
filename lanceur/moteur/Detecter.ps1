@@ -14,13 +14,23 @@ function Get-ArchstonePc {
  try{ $o.hz=[int](Get-CimInstance Win32_VideoController | Measure-Object CurrentRefreshRate -Maximum).Maximum }catch{}
  [pscustomobject]$o
 }
+# [vram-profils] (Astra et Claude, 27/12 : le profil Equilibre remplacait Moyenne par Haute et remplissait la carte d'un joueur) qualite la plus haute
+# qu'un PROFIL a le droit de choisir : 0 aucune limite, 2 Moyenne, 3 Basse. Le choix direct du joueur n'est jamais touche.
+function Get-ArchstoneLimiteTextures([int]$Gio,[int]$Ram) {
+ if($Gio -gt 0 -and $Gio -lt 8){return 3}
+ if(($Gio -gt 0 -and $Gio -le 12) -or ($Ram -gt 0 -and $Ram -le 20)){return 2}
+ return 0
+}
+function Get-ArchstoneLimiteDetectee {
+ try { $p=Get-ArchstonePc; return Get-ArchstoneLimiteTextures $p.video $p.memoire } catch { return 0 }
+}
 # Trois niveaux, les memes que les profils de l'accueil. La memoire de la carte decide, puis le processeur (c'est lui qui limite Demon's Souls).
 function Get-ArchstoneDepart {
  param($Pc,[bool]$Dlss)
  $n=if($Pc.video -ge 12){2}elseif($Pc.video -ge 8){1}else{0}
  if($Pc.coeurs -and $Pc.coeurs -lt 6 -and $n -gt 0){$n--}
  $mode=@('4','3','2')[$n]; $rtx=$Dlss -and $Pc.marque -eq 'NVIDIA' -and $Pc.carte -match 'RTX'
- $tq=if($Pc.video -ge 12){'0'}elseif($Pc.video -ge 8){'2'}else{'3'}
+ $tq=if(!$Pc.video){'3'}else{[string](Get-ArchstoneLimiteTextures $Pc.video $Pc.memoire)}
  $r=[ordered]@{'reconstruction'=$(if($rtx){'2'}else{'1'});'sl-mode'=$mode;'fsr-mode'=$mode;'preset'="$n";'sortie'='auto';'fps-limit'='0';'fullscreen'='1';'present-mode'='immediate';'fsr-sharp'='80';'dlss-preset'='0';'ombres-lampes'=$(if($n -eq 2){'2'}else{'1'});'ARCH_ANISO'='4';'ARCH_TEX_QUALITY'=$tq;'ARCH_TEX_LOD'='0'}
  $q=@(@('0','1','0','0'),@('1','1','0','0'),@('1','2','1','1'))[$n]; $b={param($x) if($x -ne '0'){'true'}else{'false'}}
  $r['options-jeu']=@('TargetFramesPerSecond=Unlocked','gameMinDeltaTime=0','r_iblResolution=Full','Gtao_Falloff=4.0',"r_tessellationEnable=$(& $b $q[0])",'r_tessellationDensity=8.0','r_tessellationFadeOutStart=12.0','r_tessellationSmallestEdgeLength=0.04',"r_enableSpotShadows=$(& $b $q[1])","r_contactShadowsEnabled=$(& $b $q[2])","r_enableAmbientShadowing=$(& $b $q[3])",'r_motionBlurEnable=false') -join "`r`n"

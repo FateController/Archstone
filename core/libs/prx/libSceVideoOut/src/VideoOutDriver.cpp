@@ -60,6 +60,7 @@ extern "C" void Aps5AfterMainPresent();
 extern "C" bool Aps5MenuCapturesInput();
 extern "C" bool Aps5MenuLastInputPad();
 extern "C" void Aps5MenuMouse(int kind, float x, float y);
+extern "C" bool Aps5TouchesEvent(const SDL_Event* event);   // [touches-f1]
 
 namespace {
 // [f1-clic] La fenetre du menu F1 est cachee (son image est posee sur celle du jeu) : elle ne recoit aucun message de souris.
@@ -1028,6 +1029,9 @@ void VideoOutDriver::presentLoop(std::stop_token token, std::promise<void>& star
                     if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_CLOSE) windowCloseSeen = true;
                     if (event.type == SDL_QUIT) return true;
                     const bool padOwnedMouse = padInput->MouseModeEnabled();
+#ifdef _WIN32
+                    if (Aps5TouchesEvent(&event)) continue;   // [touches-f1] la touche attendue par F1 ne va ni au menu ni au jeu
+#endif
                     feedMenuMouse(event, window);
                     padInput->HandleEvent(event, window);
                     if (window.Handle() != nullptr) {

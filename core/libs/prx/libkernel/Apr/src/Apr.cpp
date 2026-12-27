@@ -48,6 +48,7 @@
 #include <vector>
 #ifdef _WIN32
 #include <windows.h>
+#include "Paquet.hpp"
 #endif
 
 namespace {
@@ -62,6 +63,7 @@ struct AprFile {
     std::filesystem::path path;
     std::uint64_t size;
     int iconId = -1;
+    std::uint64_t date = 0;   // [paquet-0110] derniere modification, 0 inconnue
 };
 
 #ifdef _WIN32
@@ -134,7 +136,8 @@ std::unordered_map<std::string, std::uint32_t>& g_idsByPath = *new std::unordere
 // and one size query per path took over 20 s; a listing costs one directory read. Names are compared
 // case-insensitively, like the host file system.
 std::mutex& g_directoriesLock = *new std::mutex();
-std::unordered_map<std::string, std::unordered_map<std::string, std::uint64_t>>& g_directories = *new std::unordered_map<std::string, std::unordered_map<std::string, std::uint64_t>>();
+struct FileFacts { std::uint64_t size = 0, date = 0; };
+std::unordered_map<std::string, std::unordered_map<std::string, FileFacts>>& g_directories = *new std::unordered_map<std::string, std::unordered_map<std::string, FileFacts>>();
 
 std::string _foldCase(std::string text) {
     for (auto& character : text) {
@@ -149,13 +152,14 @@ std::filesystem::path _hostPath(const std::filesystem::path& path) {
     return error ? path : verbatim;
 }
 
-bool _fileSize(const std::filesystem::path& path, std::uint64_t& bytes) {
+bool _fileSize(const std::filesystem::path& path, std::uint64_t& bytes, std::uint64_t& date) {
+    date = 0;
     {
         std::lock_guard lock(g_directoriesLock);
         const auto directory = _foldCase(path.parent_path().string());
         auto listed = g_directories.find(directory);
         if (listed == g_directories.end()) {
-            std::unordered_map<std::string, std::uint64_t> sizes;
+            std::unordered_map<std::string, FileFacts> sizes;
 #ifdef _WIN32
             // The find data carries each size; std::filesystem would query every entry again.
             WIN32_FIND_DATAW entry{};
@@ -164,7 +168,8 @@ bool _fileSize(const std::filesystem::path& path, std::uint64_t& bytes) {
                 do {
                     if ((entry.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0) continue;
                     const auto size = (static_cast<std::uint64_t>(entry.nFileSizeHigh) << 32u) | entry.nFileSizeLow;
-                    sizes.emplace(_foldCase(std::filesystem::path(entry.cFileName).string()), size);
+                    const auto modified = (static_cast<std::uint64_t>(entry.ftLastWriteTime.dwHighDateTime) << 32u) | entry.ftLastWriteTime.dwLowDateTime;
+                    sizes.emplace(_foldCase(std::filesystem::path(entry.cFileName).string()), FileFacts{size, modified});
                 } while (FindNextFileW(find, &entry));
                 FindClose(find);
             }
@@ -174,13 +179,14 @@ bool _fileSize(const std::filesystem::path& path, std::uint64_t& bytes) {
                 std::error_code entryError;
                 if (!it->is_regular_file(entryError)) continue;
                 const auto size = it->file_size(entryError);
-                if (!entryError) sizes.emplace(_foldCase(it->path().filename().string()), size);
+                if (!entryError) sizes.emplace(_foldCase(it->path().filename().string()), FileFacts{size, 0});
             }
 #endif
             listed = g_directories.emplace(directory, std::move(sizes)).first;
         }
         if (const auto file = listed->second.find(_foldCase(path.filename().string())); file != listed->second.end()) {
-            bytes = file->second;
+            bytes = file->second.size;
+            date = file->second.date;
             return true;
         }
     }
@@ -209,6 +215,13 @@ namespace lecture {
 bool On() { static const bool on = [] { const char* v = std::getenv("ARCHSTONE_LECTURE_VIVE"); return v == nullptr || v[0] != '0'; }(); return on; }
 bool ParSubOn() { static const bool on = [] { const char* v = std::getenv("ARCHSTONE_LECTURE_PAR"); return On() && (v == nullptr || v[0] != '0'); }(); return on; }
 inline std::atomic<std::uint64_t> g_hits {0}, g_misses {0}, g_ram_hits {0}, g_replis {0}, g_sub_par {0}, g_sub_inflight_max {0}, g_wait_calls {0};
+// [paquet-0110] les petits fichiers du jeu dans un seul (Paquet.hpp)
+// (dans son propre dossier : « vider le cache » renomme celui des shaders, et l'archive, jusqu'a 3 Gio, y resterait en double)
+paquet::Paquet& petits() {
+    static paquet::Paquet& p = *new paquet::Paquet([] { const wchar_t* d = _wgetenv(L"ARCHSTONE_PAQUET_DOSSIER"); return std::wstring(d != nullptr && *d != 0 ? d : L"_PipelineCache"); }());
+    return p;
+}
+inline std::atomic<std::uint64_t> g_paquet_hits {0}, g_avance_ouverts {0};
 using Poignee = std::shared_ptr<void>;
 Poignee Ouvert(std::uint32_t id, const std::filesystem::path& chemin) {
     constexpr std::size_t MaxPoignees = 2048;
@@ -316,6 +329,28 @@ struct CacheRam {
     }
 };
 CacheRam& cacheRam() { static CacheRam& c = *new CacheRam(); return c; }
+// [calme-0110] Les ouvertures en avance ne servent qu'aux chargements. Avant, la file des fichiers seulement NOMMES par le jeu
+// (jusqu'a 65 536) continuait a se vider pendant la partie : l'antivirus analysait chacun, deux coeurs pris en continu (partie21, 27/12).
+// ARCHSTONE_OUVRE_CALME=0 : comme avant.
+std::atomic<std::uint64_t> g_octets_lus {0};
+struct Calme {
+    using Horloge = std::chrono::steady_clock;
+    static constexpr double DebitChargement = 60.0 * 1048576.0;   // octets par seconde ; une partie en lit bien moins
+    const bool actif = [] { const char* v = std::getenv("ARCHSTONE_OUVRE_CALME"); return v == nullptr || v[0] != '0'; }();
+    const Horloge::time_point depart = Horloge::now();
+    Horloge::time_point repere = depart, finCharge = depart + std::chrono::seconds(60);   // le demarrage compte comme un chargement
+    std::uint64_t avant = 0;
+    bool Permis() {   // appele sous Avance::verrou
+        if (!actif) return true;
+        const auto t = Horloge::now();
+        if (const double s = std::chrono::duration<double>(t - repere).count(); s >= 1.0) {
+            const auto o = g_octets_lus.load(std::memory_order_relaxed);
+            if (static_cast<double>(o - avant) / s >= DebitChargement) finCharge = std::max(finCharge, t + std::chrono::seconds(3));
+            avant = o; repere = t;
+        }
+        return t < finCharge;
+    }
+};
 // [ouvre-avance] (24/12) 6 fils basse priorite : connus (fichiers-lus.txt) EN PREMIER sans pause (~3 s),
 // puis demandes (_resolve) en LIFO (dernier niveau nomme en priorite), + pre-chargement RAM des <= 64 Kio.
 struct Avance {
@@ -328,12 +363,15 @@ struct Avance {
     std::size_t nonFlushes = 0;
     std::atomic<std::uint64_t> faits {0};
     bool actif = false;
+    Calme calme;
+    bool enPause = false;
+    std::uint64_t epargnes = 0;
     Avance() {
         const char* v = std::getenv("ARCHSTONE_OUVRE_AVANCE");
         if (!On() || (v != nullptr && v[0] == '0')) return;
         actif = true;
         if (std::ifstream liste("_PipelineCache/fichiers-lus.txt"); liste) for (std::string l; std::getline(liste, l);) if (!l.empty() && notes.emplace(l, true).second) connus.push_back(l);
-        for (int i = 0; i < 6; ++i) std::thread([this] { Travail(); }).detach();
+        for (int i = 0; i < 6; ++i) std::thread([this, i] { Travail(i == 0); }).detach();
     }
     static void Chauffer(HANDLE h, const std::string& cle) {
         LARGE_INTEGER sz {};
@@ -345,19 +383,30 @@ struct Avance {
             }
         }
     }
-    void Travail() {
+    // [calme-0110] Un seul fil pour les fichiers seulement nommes : a six, l'antivirus etait noye et les vraies lectures du jeu attendaient
+    // (24 000 ouvertures inutiles pendant un seul changement de monde, 27/12 14h36). `nommes` : ce fil-la.
+    void Travail(bool nommes) {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         const auto debut = std::chrono::steady_clock::now();
         for (;;) {
             std::pair<std::uint32_t, std::filesystem::path> d; std::string connu; bool dernier = false;
             {
                 std::unique_lock l(verrou);
-                reveil.wait(l, [&] { return prochain < connus.size() || !demandes.empty(); });
+                reveil.wait(l, [&] { return prochain < connus.size() || (nommes && !demandes.empty()); });
+                if (!calme.Permis()) {
+                    if (!enPause) { enPause = true; std::fprintf(stderr, "[calme-0110] ouvertures en avance suspendues : %zu connus et %zu nommes restent, %llu faites, %llu deja connus epargnes\n", connus.size() - prochain, demandes.size(), static_cast<unsigned long long>(faits.load()), static_cast<unsigned long long>(epargnes)); }
+                    l.unlock();
+                    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                    continue;
+                }
+                enPause = false;
                 if (prochain < connus.size()) { connu = connus[prochain++]; dernier = prochain == connus.size(); }
                 else { d = std::move(demandes.back()); demandes.pop_back(); }   // LIFO : niveau courant d'abord
             }
             if (!connu.empty()) {
-                if (const HANDLE h = CreateFileA(connu.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr); h != INVALID_HANDLE_VALUE) {
+                if (petits().Contient(paquet::Nom(connu))) {}   // [paquet-0110] lu dans l'archive : rien a ouvrir
+                else if (const HANDLE h = CreateFileA(connu.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr); h != INVALID_HANDLE_VALUE) {
+                    g_avance_ouverts.fetch_add(1, std::memory_order_relaxed);
                     Chauffer(h, connu);
                     CloseHandle(h);
                 }
@@ -375,10 +424,13 @@ struct Avance {
         if (!actif) return;
         {
             std::lock_guard l(verrou);
+            // [calme-0110] Un fichier seulement nomme n'est plus ouvert d'avance : meme a un seul fil, l'antivirus qui l'analyse fait attendre
+            // les vraies lectures (banc-tempete : 99 % a 47 ms contre 1,7). Les fichiers deja lus une fois sont ouverts au demarrage.
+            if (calme.actif) { ++epargnes; return; }
             if (demandes.size() >= 65536) demandes.pop_front();
             demandes.emplace_back(id, p);
         }
-        reveil.notify_one();
+        reveil.notify_all();   // un seul des six fils prend les nommes
     }
     void Lu(const std::filesystem::path& p) {   // retenu pour la prochaine fois (flush groupe par 256)
         if (!actif) return;
@@ -399,6 +451,7 @@ struct Mesure {   // temps passe dans les lectures, tous fils confondus
         static std::atomic<std::uint64_t> total {0}, nombre {0}, micros {0};
         static std::atomic<std::int64_t> dernier {0};
         const auto fin = std::chrono::steady_clock::now();
+        g_octets_lus.fetch_add(octets, std::memory_order_relaxed);   // [calme-0110]
         total += octets; ++nombre; micros += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(fin - debut).count());
         const auto t = std::chrono::duration_cast<std::chrono::milliseconds>(fin.time_since_epoch()).count();
         auto avant = dernier.load();
@@ -406,12 +459,15 @@ struct Mesure {   // temps passe dans les lectures, tous fils confondus
         const auto o = total.exchange(0), n = nombre.exchange(0), us = micros.exchange(0);
         const auto hits = g_hits.exchange(0), misses = g_misses.exchange(0), rh = g_ram_hits.exchange(0), replis = g_replis.exchange(0);
         const auto spar = g_sub_par.exchange(0), smax = g_sub_inflight_max.exchange(0), waits = g_wait_calls.exchange(0);
-        std::fprintf(stderr, "[lecture] %.1f Mio, %llu lectures, %.0f ms dedans, en %.1f s (cache=%llu/%llu ram=%llu repli=%llu subpar=%llu inflight=%llu waits=%llu)\n",
+        std::fprintf(stderr, "[lecture] %.1f Mio, %llu lectures, %.0f ms dedans, en %.1f s (cache=%llu/%llu ram=%llu repli=%llu subpar=%llu inflight=%llu waits=%llu paquet=%llu avance=%llu)\n",
             double(o) / 1048576.0, static_cast<unsigned long long>(n), double(us) / 1000.0,
             avant == 0 ? 0.0 : double(t - avant) / 1000.0,
             static_cast<unsigned long long>(hits), static_cast<unsigned long long>(hits + misses),
             static_cast<unsigned long long>(rh), static_cast<unsigned long long>(replis),
-            static_cast<unsigned long long>(spar), static_cast<unsigned long long>(smax), static_cast<unsigned long long>(waits));
+            static_cast<unsigned long long>(spar), static_cast<unsigned long long>(smax), static_cast<unsigned long long>(waits),
+            static_cast<unsigned long long>(g_paquet_hits.exchange(0)), static_cast<unsigned long long>(g_avance_ouverts.exchange(0)));
+        static std::atomic<unsigned> dits {0};
+        if (dits.fetch_add(1) % 6 == 5) petits().Dire();
     }
 };
 // Etage 1+2 : 6 fils de lecture en RAM hote (zero HostWrite/VirtualProtect), puis 1 SEUL fil de validation FIFO.
@@ -519,8 +575,8 @@ bool _resolve(const char* guestPath, std::uint32_t* id, std::uint64_t* size) {
     std::filesystem::path hostPath;
     if (ResolvePathError_nid_no_patch(guestPath, hostPath) != 0) return false;
     MenuF1::Rediriger(hostPath);   // [menu-f1]
-    std::uint64_t bytes = 0;
-    if (!_fileSize(hostPath, bytes)) return false;
+    std::uint64_t bytes = 0, date = 0;
+    if (!_fileSize(hostPath, bytes, date)) return false;
     std::lock_guard lock(g_filesLock);
     const auto key = hostPath.string();
     auto found = g_idsByPath.find(key);
@@ -535,7 +591,7 @@ bool _resolve(const char* guestPath, std::uint32_t* id, std::uint64_t* size) {
 #else
             -1;
 #endif
-        g_files.push_back({std::move(hostPath), bytes, iconId});
+        g_files.push_back({std::move(hostPath), bytes, iconId, date});
     }
     if (Aps5AprResolveCache()) g_resolveCache.emplace(guestPath, std::pair<std::uint32_t, std::uint64_t>{found->second, bytes});   // [apr-async]
     if (id) *id = found->second;
@@ -667,6 +723,7 @@ int _readFile(const Apr::ReadFileCommand& command) {
         const auto cle = file.path.string();
         if (const GuestArena::HostWrite place(reinterpret_cast<void*>(command.destination), command.size); place.Open()) {
             if (lecture::cacheRam().LireDepuis(cle, command.offset, reinterpret_cast<char*>(command.destination), command.size)) { lecture::avance().Lu(file.path); icones_apr::NoterLecture(file.iconId, command.offset, command.size, command.destination); return 0; }
+            if (lecture::petits().Lire(paquet::Nom(cle), file.date, file.size, command.offset, reinterpret_cast<char*>(command.destination), command.size)) { lecture::g_paquet_hits.fetch_add(1, std::memory_order_relaxed); lecture::avance().Lu(file.path); icones_apr::NoterLecture(file.iconId, command.offset, command.size, command.destination); return 0; }
             if (const auto p = lecture::Ouvert(command.fileId, file.path); p != nullptr) {
                 if (lecture::Lire(static_cast<HANDLE>(p.get()), command.offset, reinterpret_cast<char*>(command.destination), command.size, file.size)) { lecture::avance().Lu(file.path); icones_apr::NoterLecture(file.iconId, command.offset, command.size, command.destination); return 0; }
             }
@@ -1423,12 +1480,21 @@ void _lireLotHote(lecture::LotPipeline& lot) {
         l.data.resize(static_cast<std::size_t>(l.cmd.size));
         const auto cle = found->path.string();
         if (lecture::cacheRam().LireDepuis(cle, l.cmd.offset, l.data.data(), l.cmd.size)) {
+            if (l.cmd.offset == 0 && l.cmd.size >= found->size) lecture::petits().Retenir(paquet::Nom(cle), found->date, l.data.data(), found->size);
+            lecture::avance().Lu(found->path);
+            l.ok = true;
+            continue;
+        }
+        const auto nom = found->size <= paquet::FichierMax ? paquet::Nom(cle) : std::string {};
+        if (!nom.empty() && lecture::petits().Lire(nom, found->date, found->size, l.cmd.offset, l.data.data(), l.cmd.size)) {
+            lecture::g_paquet_hits.fetch_add(1, std::memory_order_relaxed);
             lecture::avance().Lu(found->path);
             l.ok = true;
             continue;
         }
         if (const auto p = lecture::Ouvert(l.cmd.fileId, found->path); p != nullptr) {
             if (lecture::Lire(static_cast<HANDLE>(p.get()), l.cmd.offset, l.data.data(), l.cmd.size, found->size)) {
+                if (!nom.empty() && l.cmd.offset == 0 && l.cmd.size >= found->size) lecture::petits().Retenir(nom, found->date, l.data.data(), found->size);
                 lecture::avance().Lu(found->path);
                 l.ok = true;
                 continue;

@@ -44,6 +44,7 @@
 #include "../../../../ModesUpscaling.hpp"
 #include "../../ArchstoneSettings.hpp"
 #include "SameMode.hpp"
+#include "Touches.hpp"   // [touches-f1]
 #include "../../../../ResolutionTrace.hpp"
 
 #include <commctrl.h>
@@ -1557,6 +1558,194 @@ extern "C" void Aps5MenuMouse(int kind, float x, float y) {
 	if (g_menu_mouse_events.size() < 256) { g_menu_mouse_events.push_back({ kind, x, y }); }
 }
 
+// ---------------------------------------------------------------------------
+// [touches-f1] (Fate, 27/12) Changer les touches du clavier, de la souris et de la manette dans F1 : on choisit la case, on appuie.
+// La touche voulue est prise dans les evenements SDL de la fenetre du jeu (fil principal, Aps5TouchesEvent), jamais par une lecture
+// a 60 ms ; le fil du menu montre et demande. Tout l'etat est sous g_touches_lock.
+// ---------------------------------------------------------------------------
+static const char* V2L(const char* s);
+static std::mutex        g_touches_lock;
+static Touches::Etat     g_touches;
+static bool              g_touches_lues = false;
+static int               g_touches_app = 0;      // 0 clavier et souris, 1 manette
+static int               g_touches_col = 0;      // case choisie, clavier et souris
+static int               g_touches_ligne = -1;   // action qui attend une touche
+static int               g_touches_place = 0;
+static bool              g_touches_pad = false;  // elle attend un bouton de manette
+static std::string       g_touches_prise;        // touche deja prise, a confirmer
+static std::string       g_touches_mot;          // dernier message, deja traduit
+static int               g_touches_mot_ligne = -1;
+static bool              g_touches_gachette[2] = {};
+static std::atomic<bool> g_touches_ecoute{false}, g_touches_recharger{false};
+static std::atomic<long long> g_touches_debut{0}, g_touches_fin{-10000};
+constexpr long long      kTouchesAttenteMs = 10000;
+
+static long long touchesMs() { return static_cast<long long>(GetTickCount64()); }
+// pendant l'attente, et le temps de relacher la touche : le menu n'y lit ni fleche ni validation
+static bool touchesOccupe() { return g_touches_ecoute.load() || touchesMs() - g_touches_fin.load() < 350; }
+static const wchar_t* touchesFichier() {
+	const wchar_t* p = _wgetenv(L"ARCHSTONE_TOUCHES");
+	return p != nullptr && *p != 0 ? p : nullptr;
+}
+static void touchesLire() {   // sous verrou
+	if (g_touches_lues || touchesFichier() == nullptr) { return; }
+	g_touches_lues = true;
+	std::ifstream f(std::filesystem::path(touchesFichier()), std::ios::binary);
+	g_touches = Touches::lire(std::string(std::istreambuf_iterator<char>(f), {}));
+}
+static bool touchesEcrire(const Touches::Etat& neuf) {   // sous verrou : fichier d'a cote puis remplace d'un coup, jamais une moitie
+	const std::filesystem::path p(touchesFichier()), a = p.parent_path() / L"touches.ini.neuf";
+	std::error_code e;
+	std::filesystem::create_directories(p.parent_path(), e);
+	{
+		std::ofstream f(a, std::ios::binary | std::ios::trunc);
+		f << Touches::ecrire(neuf);
+		f.close();
+		if (!f) { return false; }
+	}
+	if (!MoveFileExW(a.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING)) { return false; }
+	{ std::ofstream f(p.parent_path() / L"clavier.txt", std::ios::binary | std::ios::trunc); f << "f1"; }   // le lanceur redessinera les icones de touches du jeu
+	g_touches = neuf;
+	g_touches_recharger.store(true);
+	return true;
+}
+extern "C" bool Aps5TouchesRecharger() { return g_touches_recharger.exchange(false); }
+
+static void touchesFinir(const std::string& mot) {   // sous verrou
+	g_touches_mot = mot; g_touches_mot_ligne = g_touches_ligne;
+	g_touches_ligne = -1; g_touches_prise.clear();
+	g_touches_fin.store(touchesMs()); g_touches_ecoute.store(false);
+}
+
+static std::string touchesAvec(const char* modele, const std::string& t, const char* x) {
+	std::string s = V2L(modele);
+	if (const auto i = s.find("{t}"); i != std::string::npos) { s.replace(i, 3, t); }
+	if (const auto i = s.find("{x}"); i != std::string::npos) { s.replace(i, 3, x); }
+	return s;
+}
+
+static std::string touchesNom(const std::string& s) {   // "KEY:Left Ctrl" -> ce que le joueur lit sur sa touche
+	if (s.empty()) { return "—"; }
+	const std::string t = s.substr(0, s.find(':')), v = s.substr(s.find(':') + 1);
+	if (t == "MOUSE") { return V2L(v == "LEFT" ? "Clic gauche" : v == "RIGHT" ? "Clic droit" : v == "MIDDLE" ? "Clic molette" : v == "X1" ? "Souris 4" : "Souris 5"); }
+	if (t == "WHEEL") { return V2L(v == "UP" ? "Molette haut" : "Molette bas"); }
+	static constexpr const char* noms[][2] = {{"Space", "Espace"}, {"Return", "Entrée"}, {"Escape", "Échap"}, {"Up", "Flèche haut"}, {"Down", "Flèche bas"},
+		{"Left", "Flèche gauche"}, {"Right", "Flèche droite"}, {"Left Ctrl", "Ctrl"}, {"Right Ctrl", "Ctrl R"}, {"Left Shift", "Shift"}, {"Right Shift", "Shift R"},
+		{"Left Alt", "Alt"}, {"Right Alt", "Alt R"}};
+	for (const auto& n : noms) if (v == n[0]) { return V2L(n[1]); }
+	if (v.size() == 1 && v[0] >= '0' && v[0] <= '9') { return v; }
+	if (v.rfind("Keypad ", 0) == 0) { return "Num " + v.substr(7); }
+	const SDL_Keycode k = SDL_GetKeyFromScancode(SDL_GetScancodeFromName(v.c_str()));   // la lettre de CE clavier : A sur un AZERTY la ou un QWERTY a Q
+	if (k > 0x20 && k < 0x3000 && k != 0x7f) {
+		const wchar_t w[2] = { static_cast<wchar_t>(std::towupper(static_cast<wint_t>(k))), 0 };
+		char u[8] = {};
+		if (WideCharToMultiByte(CP_UTF8, 0, w, 1, u, 7, nullptr, nullptr) > 0) { return u; }
+	}
+	return v;
+}
+static std::string touchesNomBouton(const std::string& b) {
+	const int  kind = g_pad_kind.load();
+	const bool xbox = kind == 3;
+	static constexpr const char* noms[][3] = {{"a", "Croix", "A"}, {"b", "Rond", "B"}, {"x", "Carré", "X"}, {"y", "Triangle", "Y"}, {"leftshoulder", "L1", "LB"},
+		{"rightshoulder", "R1", "RB"}, {"lefttrigger", "L2", "LT"}, {"righttrigger", "R2", "RT"}, {"leftstick", "L3", "LS"}, {"rightstick", "R3", "RS"},
+		{"dpup", "Croix haut", "Croix haut"}, {"dpdown", "Croix bas", "Croix bas"}, {"dpleft", "Croix gauche", "Croix gauche"}, {"dpright", "Croix droite", "Croix droite"}};
+	for (const auto& n : noms) if (b == n[0]) { return V2L(n[xbox ? 2 : 1]); }
+	return "—";
+}
+
+static void touchesDemander(int action) {   // fil du menu
+	const std::lock_guard<std::mutex> garde(g_touches_lock);
+	touchesLire();
+	if (touchesFichier() == nullptr) { return; }
+	g_touches_ligne = action; g_touches_place = g_touches_col; g_touches_pad = g_touches_app == 1;
+	g_touches_prise.clear(); g_touches_mot.clear();
+	if (g_touches_pad && g_pad_kind.load() == 0) { touchesFinir(V2L("Branche une manette d’abord.")); return; }
+	g_touches_debut.store(touchesMs());
+	g_touches_ecoute.store(true);
+}
+static void touchesAnnuler() {
+	const std::lock_guard<std::mutex> garde(g_touches_lock);
+	if (g_touches_ecoute.load()) { touchesFinir(V2L("Rien n’a changé.")); }
+}
+
+static void touchesProposer(const std::string& neuf) {   // sous verrou, fil principal
+	const int ligne = g_touches_ligne;
+	Touches::Etat e = g_touches;
+	const bool sur = g_touches_prise == neuf;   // deuxieme appui sur la meme : oui
+	const Touches::Resultat r = g_touches_pad ? Touches::poserBouton(e, ligne, neuf, sur) : Touches::poserCle(e, ligne, g_touches_place, neuf, sur);
+	const std::string nom = g_touches_pad ? touchesNomBouton(neuf) : touchesNom(neuf);
+	const char* autre = r.autre >= 0 ? V2L(Touches::kActions[static_cast<std::size_t>(r.autre)].nom) : "";
+	switch (r.issue) {
+	case Touches::Issue::Pareil: touchesFinir(V2L("Rien n’a changé.")); return;
+	case Touches::Issue::Prise:
+		g_touches_prise = neuf;
+		g_touches_mot = touchesAvec(r.echange ? "{t} sert déjà à : {x}. Appuie encore dessus pour échanger, ou choisis-en une autre."
+		                                      : "{t} sert déjà à : {x}. Appuie encore dessus pour la lui prendre, ou choisis-en une autre.", nom, autre);
+		g_touches_debut.store(touchesMs());
+		return;
+	case Touches::Issue::Refus: touchesFinir(touchesAvec("Cette touche sert déjà à : {x}. Change celle-là d’abord.", nom, autre)); return;
+	case Touches::Issue::Pose: break;
+	}
+	const bool ok = touchesEcrire(e);
+	std::fprintf(stderr, "[touches-f1] %s = %s : %s\n", Touches::kActions[static_cast<std::size_t>(ligne)].id, neuf.c_str(), ok ? "enregistre" : "NON ecrit");
+	std::fflush(stderr);
+	touchesFinir(V2L(ok ? "C’est enregistré." : "Pas enregistré : le fichier des touches ne s’écrit pas."));
+}
+
+// Rend vrai si l'evenement est pour la case qui attend : le menu et le jeu ne le voient pas.
+extern "C" bool Aps5TouchesEvent(const SDL_Event* ev) {
+	const SDL_Event& e = *ev;
+	int gachette = -1;
+	if (e.type == SDL_CONTROLLERAXISMOTION && (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)) {
+		const int k = e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT ? 1 : 0;   // un appui franc, pas une gachette deja tenue
+		if (e.caxis.value > 16000) { if (!g_touches_gachette[k]) { gachette = k; } g_touches_gachette[k] = true; }
+		else if (e.caxis.value < 8000) { g_touches_gachette[k] = false; }
+	}
+	if (!g_touches_ecoute.load()) { return false; }
+	const std::lock_guard<std::mutex> garde(g_touches_lock);
+	if (!g_touches_ecoute.load() || g_touches_ligne < 0) { return false; }
+	const auto& a = Touches::kActions[static_cast<std::size_t>(g_touches_ligne)];
+	const bool bouton = e.type == SDL_CONTROLLERBUTTONDOWN;
+	// l'appui qui vient de choisir la case peut arriver ici juste apres : il ne compte pas
+	if (g_touches_prise.empty() && touchesMs() - g_touches_debut.load() < 150 &&
+	    (e.type == SDL_KEYDOWN || e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEWHEEL || bouton || gachette >= 0)) { return gachette < 0; }
+	if (e.type == SDL_KEYDOWN) {
+		if (e.key.repeat != 0) { return true; }
+		const SDL_Scancode k = e.key.keysym.scancode;
+		if (k == SDL_SCANCODE_ESCAPE && (g_touches_pad || std::strcmp(a.id, "Options") != 0)) { touchesFinir(V2L("Rien n’a changé.")); return true; }
+		if (g_touches_pad) { return true; }
+		const bool f = (k >= SDL_SCANCODE_F1 && k <= SDL_SCANCODE_F12) || (k >= SDL_SCANCODE_F13 && k <= SDL_SCANCODE_F24);
+		if (f && !(k == SDL_SCANCODE_F7 && std::strcmp(a.id, "ToggleMouse") == 0)) { g_touches_prise.clear(); g_touches_mot = V2L("Les touches F1 à F12 servent à Archstone."); return true; }
+		const char* n = SDL_GetScancodeName(k);
+		if (n == nullptr || *n == 0 || !Touches::ecrivable(n) || SDL_GetScancodeFromName(n) != k || k == SDL_SCANCODE_LGUI || k == SDL_SCANCODE_RGUI) { g_touches_prise.clear(); g_touches_mot = V2L("Cette touche ne peut pas être utilisée."); return true; }
+		touchesProposer(std::string("KEY:") + n);
+		return true;
+	}
+	if (e.type == SDL_MOUSEBUTTONDOWN) {
+		if (g_touches_pad) { touchesFinir(V2L("Rien n’a changé.")); return true; }
+		static constexpr const char* s[] = {nullptr, "MOUSE:LEFT", "MOUSE:MIDDLE", "MOUSE:RIGHT", "MOUSE:X1", "MOUSE:X2"};
+		if (e.button.button >= 1 && e.button.button <= 5) { touchesProposer(s[e.button.button]); }
+		return true;
+	}
+	if (e.type == SDL_MOUSEWHEEL) {
+		if (g_touches_pad || e.wheel.y == 0) { return true; }
+		if (!a.molette) { g_touches_prise.clear(); g_touches_mot = V2L("Cette touche ne peut pas être utilisée."); return true; }
+		static Uint32 dernier = 0;   // un tour de molette envoie plusieurs crans : un seul compte, sinon il se confirmerait tout seul
+		const bool meme = e.wheel.timestamp - dernier < 400;
+		dernier = e.wheel.timestamp;
+		if (!meme) { touchesProposer(e.wheel.y > 0 ? "WHEEL:UP" : "WHEEL:DOWN"); }
+		return true;
+	}
+	if (bouton || gachette >= 0) {
+		if (!g_touches_pad) { if (bouton) { touchesFinir(V2L("Rien n’a changé.")); } return bouton; }
+		if (gachette >= 0) { touchesProposer(gachette ? "righttrigger" : "lefttrigger"); return false; }
+		const char* n = SDL_GameControllerGetStringForButton(static_cast<SDL_GameControllerButton>(e.cbutton.button));
+		if (n != nullptr && Touches::boutonConnu(n)) { touchesProposer(n); }
+		else { touchesFinir(V2L("Rien n’a changé.")); }
+	}
+	return false;   // les autres (relachements, manette branchee) suivent leur chemin
+}
+
 static void menuLoadPad() {
 	if (g_pad_tried) { return; }
 	g_pad_tried = true;
@@ -1573,6 +1762,7 @@ static void menuStepRow(int delta) {
 }static void menuAdjust(int delta) {
 	menuV2Adjust(delta);
 }
+static void menuValider();
 static void menuPumpGamepad() {
 	menuLoadPad();
 	MenuPadState state{};
@@ -1612,7 +1802,10 @@ static void menuPumpGamepad() {
 	if (guide && !guide_down) { toggleMenu(); }
 	combo_down = combo;
 	guide_down = guide;
-	if (g_menu_open) {
+	static bool rt_down = false, lt_down = false;
+	const bool rt = connected && rt_v > 128;
+	const bool lt = connected && lt_v > 128;
+	if (g_menu_open && !touchesOccupe()) {
 		// [menu-manette-repetition] croix maintenue : 1er cran tout de suite, puis repetition (350 ms puis 130 ms).
 		{
 			static std::chrono::steady_clock::time_point suivant[4];
@@ -1626,7 +1819,7 @@ static void menuPumpGamepad() {
 				else if (d == 2) { menuAdjust(-1); } else { menuAdjust(1); }
 			}
 		}
-		if (cur[4] && !g_pad_prev[4]) { menuAdjust(1); }
+		if (cur[4] && !g_pad_prev[4]) { menuValider(); }
 		if (cur[5] && !g_pad_prev[5]) { menuTabStep(-1); }
 		if (cur[6] && !g_pad_prev[6]) { menuTabStep(1); }
 		if (cur[7] && !g_pad_prev[7]) { toggleMenu(); }
@@ -1644,14 +1837,11 @@ static void menuPumpGamepad() {
 		}
 		// Gachettes : droite = suivant, gauche = precedent. Front montant seulement, donc un
 		// appui franc par cran, comme la croix.
-		static bool rt_down = false, lt_down = false;
-		const bool rt = connected && rt_v > 128;
-		const bool lt = connected && lt_v > 128;
 		if (rt && !rt_down) { menuAdjust(1); }
 		if (lt && !lt_down) { menuAdjust(-1); }
-		rt_down = rt;
-		lt_down = lt;
 	}
+	rt_down = rt;
+	lt_down = lt;
 	for (int i = 0; i < 8; i++) { g_pad_prev[i] = cur[i]; }
 }
 
@@ -1744,7 +1934,7 @@ static const ImU32 kV2AideBord  = IM_COL32(0xd9, 0x82, 0x3b, 105);
 static const ImU32 kV2AideTitre = IM_COL32(0xf5, 0xb2, 0x7a, 255);
 static const ImU32 kV2Onglet    = IM_COL32(0xd9, 0x82, 0x3b, 48);
 
-enum V2Kind { V2Choix = 0, V2Tune = 1, V2Mesure = 2, V2Section = 3, V2Action = 4 };
+enum V2Kind { V2Choix = 0, V2Tune = 1, V2Mesure = 2, V2Section = 3, V2Action = 4, V2Touche = 5 };
 
 struct V2Row {
 	const char*        label;
@@ -2876,7 +3066,34 @@ static const V2Row* menuV2Page(int page, int* count) {
 		return g_v2_page0;
 	}
 	case 1: *count = int(std::size(g_v2_page1)); return g_v2_page1;
-	case 3: *count = int(std::size(g_v2_page3)); return g_v2_page3;
+	case 3: {   // [touches-f1] les touches d'abord, puis les reglages de toujours
+		static V2Row r[64];
+		static const char* const appareils[] = { "Clavier et souris", "Manette" };
+		static const char* const combat[] = { "R1", "R2", "L1", "L2", "R3", "Triangle" };
+		static const char* const actions[] = { "Cross", "Circle", "Square", "L3", "Up", "Down", "Left", "Right", "Options", "TouchLeft", "TouchRight" };
+		static const char* const marche[] = { "LeftStickUp", "LeftStickDown", "LeftStickLeft", "LeftStickRight", "ToggleMouse" };
+		int n = 0;
+		if (touchesFichier() != nullptr) {
+			const bool pad = g_touches_app == 1;
+			const auto groupe = [&](const char* titre, const auto& ids) {
+				r[n++] = pcSection(titre);
+				for (const char* id : ids) {
+					const int a = Touches::action(id);
+					if (pad && Touches::kActions[static_cast<std::size_t>(a)].bouton == nullptr) { continue; }
+					r[n++] = { Touches::kActions[static_cast<std::size_t>(a)].nom, nullptr, V2Touche, nullptr, nullptr, 0, a, 0, nullptr, 0, 0, 0, nullptr };
+				}
+			};
+			r[n++] = pcSection("Touches à régler");
+			r[n++] = { "Appareil", "Choisis ce que tu veux régler. La manette et le clavier restent utilisables en même temps.", V2Choix, &g_touches_app, appareils, 2, 0, 0, nullptr, 0, 0, 0, nullptr };
+			groupe("Combat", combat);
+			groupe("Actions", actions);
+			if (!pad) { groupe("Déplacements", marche); }
+			r[n++] = { "Touches d’origine", "Remet les touches d’origine de l’appareil choisi. Appuie 2 fois pour confirmer.", V2Action, nullptr, nullptr, 0, 4, 0, nullptr, 0, 0, 0, nullptr };
+		}
+		for (const auto& row : g_v2_page3) { r[n++] = row; }
+		*count = n;
+		return r;
+	}
 	case 2: g_menuLanguageChoice = menuLanguage().load(std::memory_order_relaxed); *count = static_cast<int>(sizeof(g_v2_page2) / sizeof(g_v2_page2[0])); return g_v2_page2;
 	case 4: {
 		static V2Row visible[sizeof(g_v2_page4) / sizeof(g_v2_page4[0])];
@@ -3219,6 +3436,9 @@ static void menuV2ValueText(const V2Row& it, char* out, int size) {
 		} else if (it.info == 3) {
 			const bool armed = g_v2_confirm_action == 3 && (nowMs() - g_v2_confirm_ms) < 3500;
 			std::snprintf(out, static_cast<size_t>(size), "%s", V2L(armed ? "Confirmer ?" : "Quitter"));
+		} else if (it.info == 4) {
+			const bool armed = g_v2_confirm_action == 4 && (nowMs() - g_v2_confirm_ms) < 3500;
+			std::snprintf(out, static_cast<size_t>(size), "%s", V2L(armed ? "Confirmer ?" : "Rétablir"));
 		} else {
 			std::snprintf(out, static_cast<size_t>(size), "%s", V2L(g_v2_fullscreen ? "Plein écran sans bordure" : "Fenêtré"));
 		}
@@ -3251,6 +3471,8 @@ static void menuV2AdjustImpl(int delta) {
 		return;
 	}
 	const V2Row& row = page[g_menu_row];
+	if (row.kind == V2Touche) { if (g_touches_app == 0) { g_touches_col ^= 1; } return; }   // [touches-f1] gauche et droite : d'une case a l'autre, jamais un changement
+	if (row.value == &g_touches_app) { g_touches_app ^= 1; g_touches_col = 0; g_v2_confirm_action = 0; return; }
 	if (row.slot == -2 && row.name) {
 		int v = row.value ? *row.value : ArchSettings::read(row.name,row.info,row.vmax);
 		const int sens = std::strcmp(row.name, "ARCH_TEX_QUALITY") == 0 ? -1 : 1;   // [sens] 0 = Max dans le fichier : vers la droite, toujours plus de detail
@@ -3399,10 +3621,22 @@ static void menuV2AdjustImpl(int delta) {
 			std::fprintf(stderr, "[menu-v2] plein ecran impossible : fenetre absente\n");
 		}
 		std::fflush(stderr);
-	} else if (row.kind == V2Action && (row.info == 2 || row.info == 3)) {
+	} else if (row.kind == V2Action && (row.info >= 2 && row.info <= 4)) {
 		const long long t = nowMs();
 		if (g_v2_confirm_action == row.info && (t - g_v2_confirm_ms) < 3500) {
 			g_v2_confirm_action = 0;
+			if (row.info == 4) {   // [touches-f1]
+				const std::lock_guard<std::mutex> garde(g_touches_lock);
+				touchesLire();
+				Touches::Etat e = g_touches;
+				if (g_touches_app == 1) { Touches::boutonsOrigine(e); } else { Touches::clesOrigine(e); }
+				const bool ok = touchesEcrire(e);
+				g_touches_mot = V2L(ok ? "C’est enregistré." : "Pas enregistré : le fichier des touches ne s’écrit pas."); g_touches_mot_ligne = -2;
+				g_touches_fin.store(touchesMs());
+				std::fprintf(stderr, "[touches-f1] touches d'origine, %s : %s\n", g_touches_app == 1 ? "manette" : "clavier et souris", ok ? "enregistre" : "NON ecrit");
+				std::fflush(stderr);
+				return;
+			}
 			if (row.info == 2) {
 				saveMenuNumber("redemarrer.txt", 1);
 				std::fprintf(stderr, "[menu-v2] redemarrage confirme -> ExitProcess(0)\n");
@@ -3441,6 +3675,12 @@ static bool menuV2PresetSet(const int* ptr, int target) {
 	return false;
 }
 
+static int texturePourProfil(int choix) {   // [vram-profils] un profil ne depasse pas ce que la carte et la RAM tiennent
+	char valeur[4] {};
+	const auto n = GetEnvironmentVariableA("ARCHSTONE_TEX_PROFILE_MIN", valeur, sizeof(valeur));
+	if (n != 1 || (valeur[0] != '2' && valeur[0] != '3')) { return choix; }
+	return (std::max)(choix, valeur[0] - '0');
+}
 static void menuV2PresetApply(int p) {
 	if (p < 0 || p > 3) { return; }
 	// [preset-2112] (Claude 21/12, demande Fate 11h16) : preregalages construits sur les vrais reglages du moteur
@@ -3465,7 +3705,7 @@ static void menuV2PresetApply(int p) {
 	menuV2PresetSet(&g_q_soleil, kSoleil[p]);
 	{
 		char tq[8]{};
-		std::snprintf(tq, sizeof(tq), "%d", kTexQ[p]);
+		std::snprintf(tq, sizeof(tq), "%d", texturePourProfil(kTexQ[p]));
 		SetEnvironmentVariableA("ARCH_TEX_QUALITY", tq);
 		menuV2LeverWrite("ARCH_TEX_QUALITY.txt", tq);
 	}
@@ -3493,6 +3733,14 @@ static void menuV2Adjust(int delta) {
 		if (std::memcmp(before, after, sizeof(before)) != 0) { g_v2_preset = 4; }   // un reglage touche : Personnalise
 	}
 	if (g_v2_preset != presetBefore) saveMenuNumber("preset.txt", g_v2_preset);
+}
+
+// [touches-f1] Entree, Croix ou A : sur une touche, on la change ; ailleurs, comme avant
+static void menuValider() {
+	int count = 0;
+	const V2Row* page = menuV2Page(g_menu_page, &count);
+	if (page != nullptr && g_menu_row >= 0 && g_menu_row < count && page[g_menu_row].kind == V2Touche) { touchesDemander(page[g_menu_row].info); return; }
+	menuAdjust(1);
 }
 
 static float g_v2_scroll = 0.0f;
@@ -3675,6 +3923,18 @@ static void menuDrawFrameV2(int W, int H) {
 	const float px1 = std::max(1.0f, std::floor(g_v2_s + 0.5f));   // filets de 1 px CSS
 	const bool  moved = io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f;
 	if (g_v2_logo == nullptr) { menuV2CreateLogo(); }
+	// [touches-f1] copie de l'etat pour cette image ; sans reponse au bout de 10 s, la case n'attend plus
+	if (g_touches_ecoute.load() && touchesMs() - g_touches_debut.load() > kTouchesAttenteMs) { touchesAnnuler(); }
+	Touches::Etat touches;
+	std::string touchesMot, touchesPrise;
+	int touchesLigne = -1, touchesPlace = 0, touchesMotLigne = -1;
+	const bool touchesPad = g_touches_app == 1;
+	if (g_menu_page == 3) {
+		const std::lock_guard<std::mutex> garde(g_touches_lock);
+		touchesLire();
+		touches = g_touches; touchesMot = g_touches_mot; touchesPrise = g_touches_prise; touchesMotLigne = g_touches_mot_ligne;
+		if (g_touches_ecoute.load()) { touchesLigne = g_touches_ligne; touchesPlace = g_touches_place; }
+	}
 	auto P = [&](float x, float y) { return ImVec2(o.x + x, o.y + y); };
 
 	int count = 0;
@@ -3782,11 +4042,11 @@ static void menuDrawFrameV2(int W, int H) {
 	const float vramY = aideY - (showVramBar ? V(8.0f) + vramH : 0.0f);
 	const float y0 = colTop + V(10.0f), yMax = (showVramBar ? vramY : aideY) - V(8.0f);
 	float contentH = 0.0f;
-	float pos[32] = {}, hgt[32] = {};
+	float pos[64] = {}, hgt[64] = {};
 	// Fit the complete graphics page at the reference 720p design height.
 	const bool compact = g_compact != 0;
 	const float rowHeight = V(compact ? 32.0f : 38.0f);
-	const int n = count < 32 ? count : 32;
+	const int n = count < 64 ? count : 64;
 	for (int i = 0; i < n; i++) {
 		if (i > 0) { contentH += V(compact ? 2.0f : 6.0f); }
 		pos[i] = contentH;
@@ -3837,6 +4097,38 @@ static void menuDrawFrameV2(int W, int H) {
 		const float bx0 = x1 - V(304.0f);   // flex 0 0 330px + padding-left 14px
 		const float bx1 = x1 - V(4.0f);
 		const float by0 = cy - V(compact ? 13.0f : 15.0f), by1 = cy + V(compact ? 13.0f : 15.0f);
+		if (it.kind == V2Touche) {   // [touches-f1] deux cases au clavier, une a la manette
+			const int  cases = touchesPad ? 1 : 2;
+			const float lc = (bx1 - bx0 - V(4.0f) * (cases - 1)) / cases;
+			for (int k = 0; k < cases; k++) {
+				const float cx0 = bx0 + k * (lc + V(4.0f)), cx1 = cx0 + lc;
+				const bool  attend = touchesLigne == it.info && (touchesPad || touchesPlace == k);
+				const bool  choisie = sel && (touchesPad || g_touches_col == k);
+				const std::size_t a = static_cast<std::size_t>(it.info);
+				const std::string t = attend ? std::string(V2L(touchesPrise.empty() ? "Appuie…" : "Confirmer ?")) : touchesPad ? touchesNomBouton(touches.boutons[a]) : touchesNom(touches.cles[a][static_cast<std::size_t>(k)]);
+				dl->AddRectFilled(P(cx0, by0), P(cx1, by1), attend ? (touchesPrise.empty() ? kV2Sombre : IM_COL32(204, 82, 54, 240)) : (choisie ? kV2OrClair : kV2Boite), V(3.0f));
+				if (attend) { dl->AddRect(P(cx0, by0), P(cx1, by1), kV2AideTitre, V(3.0f), 0, px1); }
+				ImFont* tf = choisie || attend ? g_v2_bold15 : g_v2_med15;
+				dl->PushClipRect(P(cx0, by0), P(cx1, by1), true);
+				v2Text(dl, tf, o.x + std::max(cx0 + V(4.0f), (cx0 + cx1 - v2W(tf, t.c_str())) * 0.5f), o.y + cy, attend ? (touchesPrise.empty() ? kV2AideTitre : kV2TexteSel) : (choisie ? kV2Sombre : kV2Texte), t.c_str());
+				dl->PopClipRect();
+			}
+			if (y >= y0 - 1.0f && y + rh <= yMax + 1.0f) {
+				ImGui::SetCursorScreenPos(P(x0, y));
+				ImGui::PushID(600 + i);
+				ImGui::InvisibleButton("ligne", ImVec2(x1 - x0, rh));
+				const bool hov = ImGui::IsItemHovered(), clk = ImGui::IsItemClicked();
+				ImGui::PopID();
+				const float mx = io.MousePos.x - o.x;
+				const int   k  = !touchesPad && mx >= bx0 + lc + V(2.0f) ? 1 : 0;
+				if (hov && !touchesOccupe()) {
+					g_menu_hover = i;
+					if (moved) { g_menu_row = i; if (mx >= bx0) { g_touches_col = k; } }
+					if (clk && mx >= bx0) { g_menu_row = i; g_touches_col = k; touchesDemander(it.info); }
+				}
+			}
+			continue;
+		}
 		const bool isBtn = it.kind == V2Action && it.info >= 2;
 		const bool armed = isBtn && g_v2_confirm_action == it.info && (nowMs() - g_v2_confirm_ms) < 3500;
 		dl->AddRectFilled(P(bx0, by0), P(bx1, by1), armed ? IM_COL32(204, 82, 54, 240) : (sel ? kV2OrClair : kV2Boite), V(3.0f));
@@ -3860,7 +4152,7 @@ static void menuDrawFrameV2(int W, int H) {
 			ImGui::PopID();
 			if (hov) {
 				g_menu_hover = i;
-				if (moved) { g_menu_row = i; }   // comme la maquette : survoler choisit la ligne
+				if (moved && !touchesOccupe()) { g_menu_row = i; }   // comme la maquette : survoler choisit la ligne
 			}
 			if (clk) {
 				g_menu_row = i;
@@ -3928,8 +4220,14 @@ static void menuDrawFrameV2(int W, int H) {
 		dl->AddRectFilled(P(x0, aideY), P(x0 + V(4.0f), aideY + aideH), kV2Or, V(3.0f), ImDrawFlags_RoundCornersLeft);
 		const float tx = x0 + V(18.0f);
 		v2Text(dl, g_v2_bold15, o.x + tx, o.y + aideY + V(18.0f), kV2AideTitre, V2L(it.label));
+		const char* conseil = it.desc != nullptr ? V2L(it.desc) : "";
+		if (it.kind == V2Touche) {   // [touches-f1] le dernier message de cette ligne, sinon quoi faire
+			conseil = touchesMotLigne == it.info && !touchesMot.empty() && touchesLigne < 0 ? touchesMot.c_str()
+			        : touchesLigne == it.info ? (!touchesMot.empty() ? touchesMot.c_str() : V2L(touchesPad ? "Appuie sur un bouton de ta manette. Options (Menu) ou Échap annule." : "Appuie sur une touche, un bouton de souris ou la molette. Échap annule."))
+			        : V2L(touchesPad ? "Valide ou clique, puis appuie sur le bouton de ta manette. Agit tout de suite." : "Valide ou clique, puis appuie sur la touche, le bouton de souris ou tourne la molette. Agit tout de suite.");
+		} else if (it.kind == V2Action && it.info == 4 && touchesMotLigne == -2 && !touchesMot.empty()) { conseil = touchesMot.c_str(); }
 		dl->PushClipRect(P(x0, aideY), P(x1, aideY + aideH), true);
-		v2Wrapped(dl, g_v2_med14, o.x + tx, o.y + aideY + V(30.0f), kV2Texte, it.desc != nullptr ? V2L(it.desc) : "", x1 - V(12.0f) - tx, V(20.0f));
+		v2Wrapped(dl, g_v2_med14, o.x + tx, o.y + aideY + V(30.0f), kV2Texte, conseil, x1 - V(12.0f) - tx, V(20.0f));
 		dl->PopClipRect();
 	}
 
@@ -4132,7 +4430,7 @@ void paintMenu() {
 		ImGuiIO& mouseIo = ImGui::GetIO();
 		for (const MenuMouseEvent& e : events) {
 			if (e.kind == 0) { mouseIo.AddMousePosEvent(e.x, e.y); }
-			else if (e.kind == 3) { for (int k = 0; k < 4 && k < std::abs(static_cast<int>(e.y)); k++) { menuV2Step(e.y > 0.0f ? -1 : 1); } }
+			else if (e.kind == 3) { if (touchesOccupe()) { continue; } for (int k = 0; k < 4 && k < std::abs(static_cast<int>(e.y)); k++) { menuV2Step(e.y > 0.0f ? -1 : 1); } }
 			else { mouseIo.AddMouseButtonEvent(0, e.kind == 1); }
 		}
 	}
@@ -4224,6 +4522,7 @@ static void writeMenuPause(bool open) {
 void toggleMenu() {
 	static bool registered = false;
 	if (g_menu_open) {
+		touchesAnnuler();   // [touches-f1]
 		{
 			// [menu-v2-pause] le fil du jeu attend dans Aps5MenuFlipGate : on le reveille ici,
 			// sous le meme mutex que la lecture.
@@ -4566,13 +4865,15 @@ HWND ensureFpsBox(HWND parent) {
 					const bool ok = ((GetAsyncKeyState(VK_RETURN) | GetAsyncKeyState(VK_SPACE)) & 0x8000) != 0;
 					// [menu-v2-touches] memes touches pour les deux interfaces : menuStepRow / menuAdjust /
 					// menuTabStep savent laquelle est active. Rien ne change quand le levier est a 0.
+					if (!touchesOccupe()) {   // [touches-f1]
 					if (q && !k_q) { menuTabStep(-1); }
 					if (e && !k_e) { menuTabStep(1); }
 					if (u && !k_up) { menuStepRow(-1); }
 					if (d && !k_dn) { menuStepRow(1); }
 					if (l && !k_lf) { menuAdjust(-1); }
 					if (r && !k_rt) { menuAdjust(1); }
-					if (ok && !k_ok) { menuAdjust(1); }
+					if (ok && !k_ok) { menuValider(); }
+					}
 					k_up = u; k_dn = d; k_lf = l; k_rt = r; k_q = q; k_e = e; k_ok = ok;
 				}
 				// [menu-imgui] le menu se peint a chaque tick du fil (60 ms), jamais dans la boucle du jeu
@@ -5396,7 +5697,8 @@ extern "C" void Aps5PreparationGate(bool (*quitter)(void*), void* donnee) {
 	while (!g_prep_finie.load() && !s.finished) {
 		const std::uint64_t t = nowMs(), change = g_prep_change.load();
 		if (t - debut > 95000) { fin = "95 s"; break; }   // [liste-2612] le moteur s'arrete a 90 s et finit pendant la partie
-		if (t - debut > 4000 && t > change && t - change > 4000) { fin = "preparation immobile"; break; }
+		if (t - debut > 4000 && t > change && t - change > 20000) {   // [barre-0110] 4 s : disque ou antivirus lent, le jeu partait a 12 % et traduisait pendant la partie (partie21)
+			 fin = "preparation immobile"; break; }
 		if (quitter(donnee)) { fin = "fermeture"; break; }
 		Sleep(5);
 	}
@@ -5467,6 +5769,7 @@ extern "C" bool Aps5MenuCapturesInput() {
 extern "C" bool Aps5MenuLastInputPad() { return false; }
 extern "C" void Aps5MenuLastInput(bool) {}
 extern "C" void Aps5MenuMouse(int, float, float) {}
+extern "C" bool Aps5TouchesRecharger() { return false; }
 
 // Hors Windows la fenetre hote n'est pas peinte en GDI : l'ecran reste inerte.
 namespace VideoOut::ShaderScreen {
