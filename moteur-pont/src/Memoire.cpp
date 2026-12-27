@@ -3,6 +3,7 @@
 #include "kernel/memory.h"
 
 #include "MemoryShim.hpp"
+#include "ArretMemoire.hpp"
 #include "RamEssai.hpp"
 #ifdef _WIN32
 #include "Guetteur.hpp"
@@ -266,37 +267,30 @@ namespace Garde {
 #ifdef _WIN32
 std::mutex g_verrou;
 HANDLE g_fin = nullptr, g_fil = nullptr;
-uint64_t LibreMio() {
-	MEMORYSTATUSEX etat {sizeof(etat)};
-	return GlobalMemoryStatusEx(&etat) != 0 ? RamEssai(etat.ullAvailPhys >> 20u, 'u') : UINT64_MAX;
-}
-// [arret-secours] (Fate, 27/12 : ecran bleu chez un joueur de 16 Go) les ecrans bleus connus sont venus entre 460 et 600 Mio de RAM libre.
-// Sous kArret Mio pendant 300 ms, le jeu recoit une demande de fermeture normale, une seule fois ; il n'est jamais tue d'ici.
-// ARCHSTONE_ARRET_MIO : le seuil en Mio, 0 pour l'eteindre.
+// [arret-secours] (Fate, 27/12 : ecran bleu chez un joueur de 16 Go) le jeu recoit une demande de fermeture normale, une seule fois ; il
+// n'est jamais tue d'ici. Quand : ArretMemoire.hpp. ARCHSTONE_ARRET_MIO : le seuil de RAM en Mio, 0 pour l'eteindre.
 BOOL CALLBACK FermerFenetre(HWND fenetre, LPARAM compte) {
 	DWORD qui = 0;
 	GetWindowThreadProcessId(fenetre, &qui);
 	if (qui == GetCurrentProcessId() && IsWindowVisible(fenetre) && GetWindow(fenetre, GW_OWNER) == nullptr && PostMessageW(fenetre, WM_CLOSE, 0, 0)) ++*reinterpret_cast<unsigned*>(compte);
 	return TRUE;
 }
-void ArretSecours(uint64_t libre) {
-	static const uint64_t seuil = [] {
-		const char* v = std::getenv("ARCHSTONE_ARRET_MIO");
-		const auto  n = v != nullptr ? std::strtoull(v, nullptr, 10) : 650ull;
-		return n <= 65536 ? uint64_t {n} : uint64_t {650};
-	}();
-	static unsigned bas  = 0;
-	static bool     fait = false;
-	bas = libre < seuil ? bas + 1u : 0u;
-	if (fait || bas < 3u) return;
+void ArretSecours() {
+	static ArretMemoire juge(std::getenv("ARCHSTONE_ARRET_MIO"));
+	static bool         fait = false;
+	MEMORYSTATUSEX      etat {sizeof(etat)};
+	if (fait || GlobalMemoryStatusEx(&etat) == 0) return;
+	const uint64_t ram = RamEssai(etat.ullAvailPhys >> 20u, 'u'), engagee = RamEssai(etat.ullAvailPageFile >> 20u, 'e');
+	const int      pourquoi = juge.Juger(ReadGuardsOn(), ram, engagee);
+	if (pourquoi == 0) return;
 	unsigned fenetres = 0;
 	EnumWindows(&FermerFenetre, reinterpret_cast<LPARAM>(&fenetres));
 	fait = fenetres != 0;
-	if (fait) { std::fprintf(stderr, "[arret-secours] %llu Mio de RAM libre : fermeture du jeu avant que Windows manque de memoire\n", static_cast<unsigned long long>(libre)); std::fflush(stderr); }
+	if (fait) { std::fprintf(stderr, "[arret-secours] %llu Mio de RAM libre, %llu Mio avant la limite de Windows : fermeture du jeu, %s\n", static_cast<unsigned long long>(ram), static_cast<unsigned long long>(engagee), pourquoi == 2 ? "Windows n'a plus de memoire a donner" : "RAM presque pleine"); std::fflush(stderr); }
 }
 DWORD WINAPI Surveiller(void* secours) {
 	while (WaitForSingleObject(g_fin,100)==WAIT_TIMEOUT) {
-		if (secours) ArretSecours(LibreMio());
+		if (secours) ArretSecours();
 		CoolHotReads();
 	}
 	return 0;
