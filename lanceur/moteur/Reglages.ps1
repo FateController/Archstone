@@ -86,6 +86,7 @@ function Lire-Reglages {
             $rep = [ordered]@{ ok = $true; gpu = $gpu; nvidia = $rtx; dlssFg = $(if (-not $rtx) { 0 } elseif ($gpu -match 'RTX\s*50\d\d') { 6 } elseif ($gpu -match 'RTX\s*40\d\d') { 2 } else { 0 }); fg = $o[1]; count = $o[0]; corner = $o[2] }
             foreach ($n in $fichiers.Keys) { $x = ([string](& $lire (Join-Path $lev $fichiers[$n][0]) $fichiers[$n][2])).ToLowerInvariant(); if ($x -notmatch $fichiers[$n][1]) { $x = $fichiers[$n][2] }; $rep[$n] = $x }
             $rep['res'] = [string](Get-ArchstonePart $lev); $rep['sortie'] = [string](Get-ArchstoneSortie $lev)
+            $rep['introvue'] = $(if (Test-Path -LiteralPath (Join-Path $arch 'intro-vue.txt')) { '1' } else { '0' })
             $h = & $lireOpt
             foreach ($n in $options.Keys) { $x = $h[$options[$n]]; $rep[$n] = $(if ($null -eq $x) { $(if ($n -eq 'blur') { '0' } else { '1' }) } elseif ($x -match '^(true|1)') { '1' } else { '0' }) }
             $rep['spot'] = $(if ([string]$h['r_enableSpotShadows'] -match '^(false|0)') { '0' } elseif ((& $lire (Join-Path $lev 'ombres-lampes.txt') '2') -eq '1') { '1' } else { '2' })

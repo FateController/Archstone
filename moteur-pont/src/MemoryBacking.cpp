@@ -34,6 +34,7 @@
 #endif
 
 namespace Libs::LibKernel::Memory {
+void NoterPages(uint64_t adresse, uint64_t taille) noexcept;   // Memoire.cpp
 constexpr uint64_t kExtendedMemoryBase  = 0x080000000000ull;   // [greffe2] n'existe plus dans leur en-tete
 constexpr uint64_t kExtendedMemorySize  = 512ull * 1024 * 1024 * 1024;
 
@@ -1331,7 +1332,7 @@ constexpr int      kSlot  = 30;
 constexpr unsigned kSlots = 1u << 17;   // 128 k entrees de 8 octets = 1 Mio, .bss du PRX
 
 struct Entry {
-	std::atomic<uint64_t> key {~0ull};   // (page << 8) | protection Windows demandee
+	std::atomic<uint64_t> key {~0ull};   // (page << 9) | protection Windows demandee, garde comprise
 };
 Entry                 g_cache[kSlots];
 std::atomic<uint64_t> g_vp_sautes {0};      // VirtualProtect non emis : page deja dans l'etat demande
@@ -1344,7 +1345,9 @@ inline unsigned Slot(uint64_t page) {
 	return static_cast<unsigned>(((page * 0x9E3779B97F4A7C15ull) >> 40) & (kSlots - 1));
 }
 
-inline uint64_t Key(uint64_t page, DWORD protection) { return (page << 8) | (protection & 0xffu); }
+// (une page de garde en lecture seule n'est pas une page en lecture seule : la garde compte dans la cle)
+inline DWORD    Etat(DWORD protection) { return (protection & 0xffu) | ((protection & PAGE_GUARD) != 0 ? 0x100u : 0u); }
+inline uint64_t Key(uint64_t page, DWORD protection) { return (page << 9) | Etat(protection); }
 
 inline bool CacheHit(uint64_t page, DWORD protection) {
 	return g_cache[Slot(page)].key.load(std::memory_order_relaxed) == Key(page, protection);
@@ -1355,7 +1358,7 @@ inline bool Deja(uint64_t page, DWORD protection) {
 	MEMORY_BASIC_INFORMATION info {};
 	const auto*              address = reinterpret_cast<const void*>(static_cast<std::uintptr_t>(page << 12));
 	if (VirtualQuery(address, &info, sizeof(info)) != sizeof(info) || info.State != MEM_COMMIT ||
-	    (info.Protect & 0xffu) != (protection & 0xffu)) {
+	    Etat(info.Protect) != Etat(protection)) {
 		g_cache[Slot(page)].key.store(~0ull, std::memory_order_relaxed);
 		return false;
 	}
@@ -1500,6 +1503,7 @@ bool ProtectGuestHostMemory(uint64_t vaddr, uint64_t size, Common::VirtualMemory
 	const bool writable = (protection & PROT_WRITE) != 0;
 	const uint64_t vp_func_t0 = Aps5VpFuncBegin();   // [vp-prof] duree de la fonction entiere
 #ifdef _WIN32
+	if (protection == PROT_NONE) Libs::LibKernel::Memory::NoterPages(vaddr, size);   // [garde-froide] Memoire.cpp
 	const DWORD host_protection = protection == PROT_NONE                               ? PAGE_NOACCESS
 	                              : (protection & PROT_EXEC) != 0 && writable             ? PAGE_EXECUTE_READWRITE
 	                              : (protection & PROT_EXEC) != 0 && (protection & PROT_READ) != 0 ? PAGE_EXECUTE_READ

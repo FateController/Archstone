@@ -157,6 +157,14 @@ bool UpdatePreset(PerformanceSize::Size next, bool loading = false) {
 constexpr float kSeuilReconstruction = 160.0f, kSeuilTaa = 1.0e9f;
 float* g_seuil = nullptr;
 
+// [cadre-2612] la section se deplace avec la conversion protegee : on la cherche par son nom
+bool DansSection3d(unsigned char* base, const unsigned char* p) {
+    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    auto* s = IMAGE_FIRST_SECTION(nt);
+    for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; ++i)
+        if (std::memcmp(s[i].Name, ".3dmode", 8) == 0) return p >= base + s[i].VirtualAddress && p < base + s[i].VirtualAddress + 0x200;
+    return false;
+}
 float* TrouverSeuil(const std::vector<Range>& all) {
     auto* base = reinterpret_cast<unsigned char*>(::GetModuleHandleW(nullptr));
     auto* code = base + 0xa63700;
@@ -167,7 +175,7 @@ float* TrouverSeuil(const std::vector<Range>& all) {
     std::memcpy(&d, code + 29, 4);
     auto* p = code + 33 + d;
     float v = 0;
-    if (!Inside(all, p, 4) || p < base + 0x3b71000 || p >= base + 0x3b71200) return nullptr;   // notre section, jamais une constante partagee du jeu
+    if (!Inside(all, p, 4) || !DansSection3d(base, p)) return nullptr;   // notre section, jamais une constante partagee du jeu
     std::memcpy(&v, p, 4);
     return v == 720.0f ? reinterpret_cast<float*>(p) : nullptr;
 }

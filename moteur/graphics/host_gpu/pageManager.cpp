@@ -1050,6 +1050,41 @@ void PageManager::SettleProtection(uint64_t vaddr) noexcept {
 	else Impl::ProtectHost(PageStart(vaddr), PAGE_SIZE, perms);
 }
 
+uint64_t PageManager::SwapNoAccess(uint64_t begin, uint64_t end, bool guard, bool (*guest_none)(uint64_t)) noexcept {
+	uint64_t changed = 0;
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
+	constexpr DWORD Guarded = PAGE_GUARD | PAGE_READONLY;
+	const DWORD     to      = guard ? Guarded : PAGE_NOACCESS;
+	end                     = std::min(end, ADDRESS_SIZE);
+	for (uint64_t at = PageStart(begin); at < end;) {
+		const uint64_t           chunk_end = std::min(end, (at / REGION_SIZE + 1) * REGION_SIZE);
+		auto*                    region    = m_impl->FindRegion(at);
+		std::optional<SpinGuard> lock;
+		if (region != nullptr) lock.emplace(region->lock);
+		const auto due = [&](uint64_t page) {
+			if (region != nullptr) {
+				const auto perms = Impl::PermsOf(*region, (page % REGION_SIZE) / PAGE_SIZE);
+				if (perms == NO_ACCESS_PROTECTION) return true;
+				if (perms != READ_WRITE_PROTECTION) return false;
+			}
+			return guest_none != nullptr && guest_none(page);
+		};
+		// (No VirtualQuery here: it walks a run of equal pages to its end, hundreds of MiB, once a region.)
+		while (at < chunk_end) {
+			const bool change = due(at);
+			uint64_t   next   = at + PAGE_SIZE;
+			while (next < chunk_end && due(next) == change) next += PAGE_SIZE;
+			DWORD old = 0;
+			if (change && VirtualProtect(reinterpret_cast<void*>(at), next - at, to, &old) != 0) changed += (next - at) / PAGE_SIZE;
+			at = next;
+		}
+	}
+#else
+	(void)begin, (void)end, (void)guard, (void)guest_none;
+#endif
+	return changed;
+}
+
 bool PageManager::WatchedSpan(uint64_t vaddr, uint64_t size, uint64_t* first, uint64_t* end) const noexcept {
 	bool           any  = false;
 	const uint64_t stop = UINT64_MAX - vaddr < size ? UINT64_MAX : vaddr + size;

@@ -18,6 +18,11 @@ function LJ([string]$cle,[object[]]$a=@()){
 if(!(Test-Path -LiteralPath "$Jeu\fabrique.json")){ throw (LJ 'not_installed') }
 $fab=[IO.File]::ReadAllText("$Jeu\fabrique.json") | ConvertFrom-Json
 if(!(Test-Path -LiteralPath "$($fab.app0)\sce_sys\param.json")){ throw (LJ 'copy_missing_drive' @($fab.app0)) }
+# [cadre-2612] copie installee avant la 0.1.9 : programme refait une fois avec la protection contre le crash des tissus. En cas d'echec, on joue avec l'ancien.
+if($fab.cadre -ne 1 -and !@(Get-Process DSRemake -ErrorAction SilentlyContinue).Count){
+ [void](New-Item -ItemType Directory -Force "$Don\journaux"); $rc=& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$Moteur\Installer.ps1" -Racine $Racine -Reconvertir -Lang $Langue 2>&1
+ [IO.File]::AppendAllText("$Don\journaux\protection.txt","$(Get-Date -f s) code $LASTEXITCODE $($rc | Select-Object -Last 1)`r`n"); $fab=[IO.File]::ReadAllText("$Jeu\fabrique.json") | ConvertFrom-Json
+}
 if((Get-FileHash -LiteralPath "$Jeu\DSRemake.exe").Hash -ne $fab.exe){ throw (LJ 'exe_changed') }
 if(@(Get-Process DSRemake -ErrorAction SilentlyContinue | Where-Object { $_.HasExited -ne $true }).Count){ throw (LJ 'game_running') }
 [void](New-Item -ItemType Directory -Force $R,"$Don\journaux")
@@ -42,6 +47,11 @@ if($codeF1 -eq 'zh'){ $codeF1=if($Langue -match '^zh-(Hant|TW|HK|MO)'){'zh-Hant'
 $indexF1=[Math]::Max(0,[array]::IndexOf($codesF1,$codeF1))
 $E.ARCHSTONE_LANG=$codesF1[$indexF1]
 $E.ARCHSTONE_OMBRES_LAMPES='1'; $E.ARCHSTONE_SKIP_INTRO=& $l 'skip-intro' '[01]' '0'
+# [intro-2612] sauter les intros des la toute premiere partie laisse le logo du titre vide (vu 3 fois sur copie neuve, jamais avec les intros) : elles passent
+# une fois, puis l'option s'applique. A refaire quand le pilote graphique change (ses programmes sont refaits).
+$pilote=try{ (@(Get-CimInstance Win32_VideoController -ErrorAction Stop | ForEach-Object { "$($_.Name) $($_.DriverVersion)" }) | Sort-Object) -join '; ' }catch{ 'inconnu' }
+$introVue="$Loc\intro-vue.txt"; $introCle="1|$pilote"
+if($E.ARCHSTONE_SKIP_INTRO -eq '1' -and !((Test-Path -LiteralPath $introVue) -and [IO.File]::ReadAllText($introVue).Trim() -eq $introCle)){ $E.ARCHSTONE_SKIP_INTRO='0' }
 foreach($k in 'MASTER','MUSIC','VOICE','SPEAKER','CAM','INV','DZL','DZR','VIB','TRIG','MOUSE','KEY','SIZE','COMPACT','PAGES','ANISO','TEX_QUALITY','TEX_LOD'){ $v=& $l "ARCH_$k" '[0-9]{1,3}' ''; if($v -ne ''){$E["ARCH_$k"]=$v} }
 # [vram-reduce] (24/12) Qualite des textures -> vrai saut de mips Vulkan prouve (0=Max PS5, 1=Haute 8Go prefix, 2=Moyenne 6Go -3.8Go, 3=Basse 4Go -4.0Go)
 $tq = if($E.Contains('ARCH_TEX_QUALITY')){ [int]$E['ARCH_TEX_QUALITY'] } else { 0 }
@@ -66,13 +76,34 @@ if(Test-Path -LiteralPath $mn){ $x=[IO.File]::ReadAllText($mn) | ConvertFrom-Jso
   # le pilote NVIDIA ne laisse garder les programmes faits en jeu que si son propre dossier est vide : un dossier neuf a chaque lancement (rien d'autre n'y va)
   $nv="$Moteur\..\jeu\_PipelineCache\nv"; Remove-Item -LiteralPath $nv -Recurse -Force -ErrorAction SilentlyContinue; [void](New-Item -ItemType Directory -Force $nv); $E['__GL_SHADER_DISK_CACHE_PATH']=(Get-Item $nv).FullName
   $E.KYTY_UPSCALER=if($dlssLa){'dlss'}else{'fsr'} } }   # si DLSS est installe, on le charge pour permettre le switch DLSS/FSR/TAA en direct via F1
+# [liste-2612] liste des programmes graphiques, faite depuis la copie du joueur (10 s sur SSD, une seule fois). Le moteur les traduit derriere la barre
+# de demarrage au lieu de les decouvrir en pleine partie. Un echec n'empeche jamais de jouer.
+try{
+ $pj=[IO.File]::ReadAllText("$($fab.app0)\sce_sys\param.json"); $tid=[regex]::Match($pj,'"titleId"\s*:\s*"([^"]+)"').Groups[1].Value; if(!$tid){$tid='PPSA01341'}; $ver=[regex]::Match($pj,'"contentVersion"\s*:\s*"([^"]+)"').Groups[1].Value; if(!$ver){$ver='01.007.000'}
+ $O="$Moteur\shaders"; $liste="$Jeu\released-${tid}_${ver}.seeds"; $marque="$Jeu\released.txt"
+ $depart="$Jeu\depart-${tid}_${ver}.seeds"; $E.ARCHSTONE_DEPART="$O\essentiel.hints"; $cle="2|$((Get-FileHash -LiteralPath "$O\complet.hints").Hash)|$($fab.app0)"
+ if(!(Test-Path -LiteralPath $liste -PathType Leaf) -or !(Test-Path -LiteralPath $depart -PathType Leaf) -or !(Test-Path -LiteralPath $marque -PathType Leaf) -or [IO.File]::ReadAllText($marque).Trim() -ne $cle){
+  $libre=(New-Object IO.DriveInfo ([IO.Path]::GetPathRoot((Get-Item -LiteralPath $Jeu).FullName))).AvailableFreeSpace
+  if($libre -lt 3GB){ throw "liste des shaders : $([int]($libre/1MB)) Mio libres, il en faut 3072" }
+  $T="$Don\liste-travail"; Remove-Item -LiteralPath $T -Recurse -Force -ErrorAction SilentlyContinue; [void](New-Item -ItemType Directory -Force $T); $w=[Diagnostics.Stopwatch]::StartNew()
+  $pas={param($nom,$arguments) $q=Start-Process "$O\archshaders.exe" -ArgumentList $arguments -WorkingDirectory $T -WindowStyle Hidden -PassThru -RedirectStandardOutput "$T\$nom.out" -RedirectStandardError "$T\$nom.err"; $null=$q.Handle
+   if(!$q.WaitForExit(240000)){ $q.Kill(); throw "liste des shaders : $nom trop long" }; if($q.ExitCode){ throw "liste des shaders : $nom code $($q.ExitCode) $(Get-Content -LiteralPath "$T\$nom.err" -Tail 2 -ErrorAction SilentlyContinue)" } }
+  & $pas 'graines' @('--game',"`"$($fab.app0)`"",'--make-seeds',"`"$T\tout.seeds`"",'--states',"`"$O\pass-states.json`"")
+  & $pas 'choix' @('--game',"`"$($fab.app0)`"",'--seeds',"`"$T\tout.seeds`"",'--apply-hints',"`"$O\complet.hints`"",'--out',"`"$T\choix.seeds`"")
+  & $pas 'depart' @('--game',"`"$($fab.app0)`"",'--seeds',"`"$T\tout.seeds`"",'--apply-hints',"`"$O\essentiel.hints`"",'--out',"`"$T\depart.seeds`""); Move-Item -LiteralPath "$T\depart.seeds" $depart -Force
+  if((Get-Item -LiteralPath "$T\choix.seeds").Length -lt 1MB){ throw 'liste des shaders : vide' }
+  Remove-Item -LiteralPath $marque -Force -ErrorAction SilentlyContinue; Move-Item -LiteralPath "$T\choix.seeds" $liste -Force; [IO.File]::WriteAllText($marque,$cle); Remove-Item -LiteralPath $T -Recurse -Force -ErrorAction SilentlyContinue
+  [IO.File]::AppendAllText("$Don\journaux\liste-shaders.txt","$(Get-Date -f s) faite en $([math]::Round($w.Elapsed.TotalSeconds,1)) s, $((Get-Item -LiteralPath $liste).Length) octets`r`n")
+ }
+}catch{ try{ [IO.File]::AppendAllText("$Don\journaux\liste-shaders.txt","$(Get-Date -f s) $($_.Exception.Message)`r`n") }catch{} }
 # journaux des dix dernieres parties
 Get-ChildItem -LiteralPath "$Don\journaux" -Filter 'jeu-*' -File | Sort-Object LastWriteTime -Descending | Select-Object -Skip 18 | Remove-Item -Force -ErrorAction SilentlyContinue
 if($Preparer){ ($E.GetEnumerator() | ForEach-Object {"$($_.Key)=$($_.Value)"}) | Set-Content -LiteralPath "$Don\journaux\preparation.txt" -Encoding utf8; 'Pret, jeu non lance.'; exit 0 }
 foreach($x in $E.GetEnumerator()){ [Environment]::SetEnvironmentVariable($x.Key,$x.Value,'Process') }
 $j="$Don\journaux\jeu-$(Get-Date -f yyyyMMdd-HHmmss)"
-$p=Start-Process "$Jeu\DSRemake.exe" -WorkingDirectory $Jeu -RedirectStandardError "$j.err" -RedirectStandardOutput "$j.out" -NoNewWindow -PassThru; $hd=$p.Handle
+$debutJeu=Get-Date; $p=Start-Process "$Jeu\DSRemake.exe" -WorkingDirectory $Jeu -RedirectStandardError "$j.err" -RedirectStandardOutput "$j.out" -NoNewWindow -PassThru; $hd=$p.Handle
 $p.WaitForExit()
+if($E.ARCHSTONE_SKIP_INTRO -eq '0' -and ((Get-Date)-$debutJeu).TotalSeconds -ge 150){ try{ [IO.File]::WriteAllText($introVue,$introCle) }catch{} }   # [intro-2612]
 $redem="$R\redemarrer.txt"
 if(Test-Path -LiteralPath $redem){ Remove-Item -LiteralPath $redem -Force -ErrorAction SilentlyContinue; & $PSCommandPath -Langue $Langue; exit $LASTEXITCODE }
 exit $p.ExitCode

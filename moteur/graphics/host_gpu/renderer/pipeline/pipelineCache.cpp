@@ -71,6 +71,7 @@
 #include <utility>
 #include <vector>
 #include <xxhash.h>
+#include <zstd.h>
 
 extern "C" {
 // 1: find graphics pipelines through a block-hashed index of the full key.
@@ -687,6 +688,19 @@ static bool ShaderPrefetchEnabled() {
 	return (prefetch == nullptr || std::string_view(prefetch) != "0") && KYTY_BUILD == KYTY_BUILD_RELEASE &&
 	       !PipelineCacheTitleId().empty();
 }
+
+// [liste-2612] (Archstone) The first start with the release's list: its programs translated on nearly every CPU behind the
+// start-up bar, until ReleaseStartupTranslation. 0 no, 1 the list is being read, 2 translating, 3 let go.
+static std::atomic<uint32_t> g_startup_translation {0};
+static constexpr size_t      StartupLeast = 200; // (fewer left to translate: beside the game, as before)
+// (The list is still to be read or translated: the bar keeps room for it.)
+bool StartupTranslationPending() {
+	const auto stage = g_startup_translation.load(std::memory_order_acquire);
+	return stage == 1 || stage == 2;
+}
+void                         ReleaseStartupTranslation() { g_startup_translation.store(3, std::memory_order_release); }
+
+#include "archstoneDepart.inc"
 
 struct PipelineCache::ProgramCache {
 	struct ProgramKey {
@@ -2256,6 +2270,16 @@ struct PipelineCache::ProgramCache {
 			                 "translate on {} threads ({} after the recorded ones), loaded in {} ms",
 			                 p.groups.size(), p.inputs.records.size(), added, ranked, threads, p.gentle_threads,
 			                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begin).count());
+			if (g_startup_translation.load(std::memory_order_acquire) == 1) {
+				const size_t left  = p.groups.size() - std::min(p.cache_loaded, p.groups.size());
+				uint32_t     stage = 1;
+				if (g_startup_translation.compare_exchange_strong(stage, left > StartupLeast ? 2u : 3u) && left > StartupLeast) {
+					const uint32_t cpus = std::max(1u, std::thread::hardware_concurrency());
+					threads             = std::max(threads, std::clamp(cpus > 2u ? cpus - 2u : 1u, 1u, 16u));
+					PipelineCacheLog("[liste] first start: {} programs to translate behind the start-up bar on {} threads", left,
+					                 threads);
+				}
+			}
 			p.ready.store(true, std::memory_order_release);
 			// (Nothing spins while it translates beside the weave, until the "all" line: spin-gate.h's Quiet.)
 			if (!p.groups.empty()) SpinGate::Quiet(SpinGate::QuietPrefetch, true);
@@ -2296,7 +2320,9 @@ struct PipelineCache::ProgramCache {
 			// The recorded programs after those the game met first.
 			auto* met = p.Followed();
 			if (met == nullptr) {
-				if (worker >= p.gentle_threads && p.next.load(std::memory_order_relaxed) >= p.recorded_groups) break;
+				if (worker >= p.gentle_threads && p.next.load(std::memory_order_relaxed) >= p.recorded_groups &&
+				    g_startup_translation.load(std::memory_order_acquire) != 2)
+					break;
 				met = WaitForMemory(p); // (one that came up in the wait first)
 			}
 			if (met != nullptr) {
@@ -3761,7 +3787,7 @@ struct PipelineCache::ProgramCache {
 	// warm_recipes, since the game's recording appends to the cache's vectors meanwhile (Get, AddPipeline): a record's
 	// words stay where they are (growing the vector moves each record's buffer along, not its words).
 	void LoadWarmup(const std::filesystem::path& path, const std::string& identity,
-	                const std::filesystem::path& adopt_from = {}) {
+	                const std::filesystem::path& adopt_from = {}, uint32_t depart_subgroup = 0, bool depart_all = false) {
 		if (!warmup.Open(path, identity))
 			PipelineCacheLog("Shader warmup: ignoring invalid cache {}", Common::PathToString(path));
 		if (!adopt_from.empty() && warmup.records.empty()) {
@@ -3770,6 +3796,7 @@ struct PipelineCache::ProgramCache {
 				                 warmup.pipelines.size(), Common::PathToString(adopt_from));
 			else PipelineCacheLog("Shader warmup: could not adopt {}", Common::PathToString(adopt_from));
 		}
+		if (warmup.records.empty() && depart_subgroup != 0) ArchstoneDepart::Fill(warmup, PipelineCacheGameId(), depart_subgroup, depart_all);
 		PipelineCacheLog("Shader warmup: loaded {} shader inputs and {} pipeline recipes", warmup.records.size(), warmup.pipelines.size());
 		warm_records.assign(warmup.records.begin(), warmup.records.end());
 		warm_recipes = warmup.pipelines;
@@ -4989,6 +5016,10 @@ PipelineCache::PipelineCache(GraphicContext& graphics)
 	                                                    "(KYTY_PIPELINE_FAST_BUILD=0: optimized at once)"
 	                                                  : "made optimized (KYTY_PIPELINE_FAST_BUILD=1: unoptimized first)");
 	// KYTY_SHADER_WARMUP: 1 (default), record, or 0 (none).
+	// [liste-2612] ARCHSTONE_TRADUIRE_DABORD=0: the list translated beside the game only.
+	if (const char* first = std::getenv("ARCHSTONE_TRADUIRE_DABORD");
+	    (first == nullptr || std::string_view(first) != "0") && ShaderPrefetchEnabled() && !ReleasedPlayPath().empty())
+		g_startup_translation.store(1, std::memory_order_release);
 	const char* warmup             = std::getenv("KYTY_SHADER_WARMUP");
 	bool        prefetch_by_warmup = false; // (RunWarmup starts the shader prefetch)
 	if (warmup == nullptr) warmup = "1";
@@ -5040,7 +5071,8 @@ PipelineCache::PipelineCache(GraphicContext& graphics)
 		const bool         compile_shaders      = std::string_view(warmup) == "1" && !low_ram;
 		if (low_ram && std::string_view(warmup) == "1")
 			PipelineCacheLog("Shader warmup: recording only (RAM {} MiB)", ram >> 20u);
-		m_program_cache->LoadWarmup(path, title + device, adopt_from);
+		m_program_cache->LoadWarmup(path, title + device, adopt_from, m_graphics.SupportsComputeWave64() ? 64u : 32u,
+		                            ram == 0 || ram >= (uint64_t {12} << 30u));
 		// The warmup by scene (local/scene-tags.h): Demon's Souls reports the map it loads (libAmpr); KYTY_SCENE_WARMUP=0
 		// makes every recorded pipeline at start-up, as before.
 		const char* by_scene = std::getenv("KYTY_SCENE_WARMUP");
@@ -5341,10 +5373,14 @@ PipelineCache::PrefetchProgress PipelineCache::GetPrefetchProgress() const {
 		return {std::min(programs.warm_done.load(std::memory_order_relaxed), total), total,
 		        phase == 1 ? "Preparing recorded shaders" : "Preparing recorded pipelines"};
 	}
+	const auto  startup  = programs.prefetch_end.load(std::memory_order_acquire) == 0
+	                           ? g_startup_translation.load(std::memory_order_acquire) : 0u;
 	const auto* prefetch = programs.prefetch_live.load(std::memory_order_acquire);
-	if (prefetch == nullptr || !prefetch->ready.load(std::memory_order_acquire)) return {};
+	if (prefetch == nullptr || !prefetch->ready.load(std::memory_order_acquire))
+		return {0, 0, startup == 1 || startup == 2 ? "Reading the shader list" : nullptr};
 	const auto total = prefetch->groups.size();
-	return {std::min(prefetch->finished.load(std::memory_order_relaxed), total), total};
+	return {std::min(prefetch->finished.load(std::memory_order_relaxed), total), total,
+	        startup == 2 ? "Translating shaders" : nullptr};
 }
 
 bool PipelineCache::PrefetchWaitEnabled() {

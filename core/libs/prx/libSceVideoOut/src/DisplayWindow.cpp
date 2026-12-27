@@ -524,7 +524,7 @@ static int fgChoices() {
 static int g_fg_type = 0, g_fg_mult = 0;
 static const char* const kFgType[]   = { "Désactivée", "DLSS Frame Generation", "FSR Frame Generation" };
 static const char* const kFgTypeF[]  = { "Désactivée", "FSR Frame Generation" };   // carte sans DLSS Frame Generation
-static const char* const kFgMult[]   = { "Adaptatif", "x2", "x3", "x4", "x5", "x6" };
+static const char* const kFgMult[]   = { "x2", "x3", "x4", "x5", "x6" };
 static bool fgRates(int& game, int& generated) {
 	char rates[48]{};
 	const auto n = GetEnvironmentVariableA("APS5_FG_RATES", rates, sizeof(rates));
@@ -562,7 +562,8 @@ void loadOverlayConfig() {
 	const int lus = std::fscanf(f, "%d %d %d", &lv, &fg, &coin);
 	if (lus >= 2) {
 		g_level = lv < 0 ? 0 : (lv > 4 ? 4 : lv);
-		g_fg    = fg < 0 ? 0 : (fg > 8 ? 8 : fg);
+		// [sans-adaptatif] (Fate, 27/12 00h12 : trop de vraies images perdues) retire des menus ; un ancien choix devient x2
+		g_fg    = fg == 7 ? 2 : fg == 8 ? 1 : fg < 0 || fg > 6 ? 0 : fg;
 		fgPublish();
 		if (lus >= 3) { g_fps_corner = coin < 0 ? 0 : (coin > 3 ? 3 : coin); }
 		std::fprintf(stderr, "[fps-presets] reglage lu : preset %d, generation %d, coin %d\n", g_level, g_fg, g_fps_corner);
@@ -646,12 +647,23 @@ int fpsLowMs10() {
 // sous les ames et la barre de vie du jeu, qui occupent le haut de l'image
 int fpsTop(int height) { return height * 9 / 100 > 14 ? height * 9 / 100 : 14; }
 
+// [barre-jeu] (Fate, 26/12 21h54) avancement des shaders pendant la partie, publie par le moteur (0 a 99) ; -1 : rien a montrer
+int shadersEnJeu() {
+	char       t[8] = {};
+	const auto n    = GetEnvironmentVariableA("ARCHSTONE_SHADERS_EN_JEU", t, sizeof(t));
+	if (n == 0 || n >= sizeof(t)) { return -1; }
+	const int v = std::atoi(t);
+	return v < 0 || v > 99 ? -1 : v;
+}
+constexpr int kBarreShaders = 34;
+
 int fpsBoxHeight(int level) {
-	if (level <= 0) { return 0; }
-	if (level == 1) { return 84; }
-	if (level == 2) { return 108; }
-	if (level == 3) { return 186; }
-	return 212;
+	const int barre = shadersEnJeu() >= 0 ? kBarreShaders : 0;
+	if (level <= 0) { return barre; }
+	if (level == 1) { return 84 + barre; }
+	if (level == 2) { return 108 + barre; }
+	if (level == 3) { return 186 + barre; }
+	return 212 + barre;
 }
 
 // [fps-presets] la boite change de taille quand le preset change ; elle reste collee au coin
@@ -706,7 +718,11 @@ void paintFpsBox() {
 		                      OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
 	}
 	HWND hwnd = g_fps_box;
-	if (hwnd == nullptr || IsWindow(hwnd) == FALSE || g_level <= 0) {
+	const int shaders = shadersEnJeu();
+	static int last_shaders = -1;
+	if (hwnd == nullptr || IsWindow(hwnd) == FALSE || (g_level <= 0 && shaders < 0)) {
+		if (last_shaders >= 0 && hwnd != nullptr && !archHudEnabled()) { ShowWindow(hwnd, SW_HIDE); }
+		last_shaders = shaders;
         if (archHudEnabled()) ArchHud::hide(false);
 		return;
 	}
@@ -783,12 +799,13 @@ void paintFpsBox() {
 		now_gen = 0;
 	}
 	static int last_game = -1, last_corner = -1;
-	if (last_game == game && last_corner == g_fps_corner && now_gen == last_gen && now_fps == last_fps && now_ms == last_ms && now_low == last_low && g_level == last_lvl &&
+	if (last_shaders == shaders && last_game == game && last_corner == g_fps_corner && now_gen == last_gen && now_fps == last_fps && now_ms == last_ms && now_low == last_low && g_level == last_lvl &&
 	    g_fg == last_fg) {
 		return;
 	}
 	last_gen = now_gen;
 	last_game = game;
+	last_shaders = shaders;
 	last_corner = g_fps_corner;
 	last_fps = now_fps;
 	last_ms  = now_ms;
@@ -849,6 +866,7 @@ void paintFpsBox() {
 	const int lab_x = w - 14 - sf.cx;
 	const int lab_y = top + sn.cy - sf.cy - 2;
 
+	if (g_level > 0) {
 	SelectObject(mem, f_big);
 	SetTextColor(mem, ombre);
 	for (int dy = -1; dy <= 1; dy++) {
@@ -870,8 +888,9 @@ void paintFpsBox() {
 	SelectObject(mem, f_small);
 	SetTextColor(mem, col);
 	TextOutW(mem, lab_x, lab_y, L"FPS", 3);
+	}
 
-	int y = top + sn.cy + 2;
+	int y = g_level > 0 ? top + sn.cy + 2 : top;
 	SelectObject(mem, f_lab);
 
 	// sous le total : les images du jeu (couleur selon leur rythme) et les images calculees (bleu)
@@ -884,7 +903,7 @@ void paintFpsBox() {
 		TextOutW(mem, right - size.cx, top_y, text, static_cast<int>(wcslen(text)));
 		return right - static_cast<int>(size.cx);
 	};
-	if (now_gen > 0) {
+	if (g_level > 0 && now_gen > 0) {
 		// [fps-longshot] format epure Longshot : "Base 54" en couleur FPS + ", DLSS FG" / ", FSR 3 FG" en gris clair #d2d2d2
 		const wchar_t* maker = (g_fg == 1 || g_fg == 8) ? L"FSR 3 FG" : L"DLSS FG";
 		wchar_t suffix[48] = {};
@@ -896,10 +915,12 @@ void paintFpsBox() {
 		text_line(left, y, prefix, col_game);
 		SelectObject(mem, f_lab);
 		y += 22;
-	} else if (g_fg) {
+	} else if (g_level > 0 && g_fg) {
 		const wchar_t* maker = (g_fg == 1 || g_fg == 8) ? L"FSR 3 FG" : L"DLSS FG";
 		wchar_t part[64] = {};
-		std::swprintf(part, 64, french ? L"%ls en pause" : L"%ls paused", maker);
+		// [adapt-2612] « en pause » faisait croire a une panne : en adaptatif, zero image ajoutee veut dire que le jeu suffit
+		if (g_fg == 7 || g_fg == 8) { std::swprintf(part, 64, french ? L"%ls adaptatif : inutile ici" : L"Adaptive %ls: not needed", maker); }
+		else { std::swprintf(part, 64, french ? L"%ls en attente" : L"%ls waiting", maker); }
 		SelectObject(mem, f_small);
 		text_line(w - 14, y, part, doux);
 		SelectObject(mem, f_lab);
@@ -1020,6 +1041,23 @@ void paintFpsBox() {
 		std::swprintf(d, 96, L"min %.1f   max %.1f ms", static_cast<double>(mn) / 10.0, static_cast<double>(mx) / 10.0);
 		text_line(w - 14, y + 6, d, doux);
 		y += 26;
+	}
+
+	// [barre-jeu] dessin d'Astra (HUD-fin) : une ligne « Shaders 64 % » et un trait fin orange, puis tout disparait a la fin
+	if (shaders >= 0) {
+		wchar_t t[48] = {};
+		std::swprintf(t, 48, L"%d %%", shaders);
+		SelectObject(mem, f_lab);
+		const int left = text_line(w - 14, y + 4, t, RGB(255, 180, 108));
+		text_line(left - 8, y + 4, french ? L"Pr\u00e9paration des shaders" : L"Preparing shaders", RGB(226, 220, 208));
+		RECT   fond {14, y + 24, w - 14, y + 27}, fait = fond;
+		fait.right = fond.left + (fond.right - fond.left) * shaders / 100;
+		HBRUSH b1 = CreateSolidBrush(RGB(96, 90, 80)), b2 = CreateSolidBrush(RGB(226, 146, 73));
+		FillRect(mem, &fond, b1);
+		FillRect(mem, &fait, b2);
+		DeleteObject(b1);
+		DeleteObject(b2);
+		y += 28;
 	}
 
 	SelectObject(mem, old_font);
@@ -2686,8 +2724,8 @@ static const V2Row kGraphicsRows[] = {
 	{ "Génération d’images", nullptr, V2Section, nullptr, nullptr, 0, 0, 0, nullptr, 0, 0, 0, nullptr },
 	{ "Technologie (F2)", "Ajoute des images calculées entre celles du jeu. Plus fluide, un peu moins réactif. F2 l’allume ou la coupe en jeu.",
 	  V2Choix, &g_fg_type, kFgType, 3, 0, 0, nullptr, 0, 0, 0, nullptr },
-	{ "Multiplicateur", "Adaptatif ajoute juste ce qu’il faut pour atteindre ta limite d’images, sans trop ralentir le jeu. x2 ajoute une image entre deux vraies, x4 en ajoute trois.",
-	  V2Choix, &g_fg_mult, kFgMult, 6, 0, 0, nullptr, 0, 0, 0, nullptr },
+	{ "Multiplicateur", "Ajoute des images calculées entre celles du jeu. Plus fluide, un peu moins réactif. F2 l’allume ou la coupe en jeu.",
+	  V2Choix, &g_fg_mult, kFgMult, 5, 0, 0, nullptr, 0, 0, 0, nullptr },
 };
 static const char* const kMenuKeys[]={"F1","F3","Inser"};
 static const char* const kMenuSizes[]={"Petite","Moyenne","Grande"};
@@ -2791,13 +2829,13 @@ static const V2Row* menuV2Page(int page, int* count) {
 		const bool dlssCard = FsrLive::Read("ARCHSTONE_GPU_DLSS", 1) == 1 && (both || GetModuleHandleW(L"sl.interposer.dll") != nullptr);   // [dlss-absent] fichiers NVIDIA pas installes : DLSS n'est pas propose   // [modes] ecrit par le moteur ; inconnu = comme avant
 		const bool dlssFg = fgChoices() > 2;   // [reglages-2212]
 		g_fg_type = g_fg == 0 ? 0 : (dlssFg ? (g_fg >= 2 && g_fg != 8 ? 1 : 2) : 1);
-		g_fg_mult = g_fg >= 7 ? 0 : g_fg >= 2 ? g_fg - 1 : 1;
+		g_fg_mult = g_fg >= 2 ? g_fg - 2 : 0;
 		for (auto row : kGraphicsRows) {
 			if (row.value == &g_fg_type && !dlssFg) { row.choices = kFgTypeF; row.count = 2; }
 			if (row.value == &g_fg_mult) {
 				if (g_fg == 0) continue;
-				row.count = g_fg_type == 1 && dlssFg ? fgChoices() - 1 : 2;
-				if (row.count == 2 && g_fg_mult == 1) row.desc = "FSR ajoute une seule image entre deux vraies : x2 est son maximum.";
+				row.count = g_fg_type == 1 && dlssFg ? fgChoices() - 2 : 1;
+				if (row.count < 2) continue;   // x2 seulement (FSR, RTX 40) : rien a choisir
 			}
 			if (row.value == &g_q_spot) continue;   // [sans-moyen]
 			if (row.info == 6 && next >= 0 && next <= 2) {
@@ -3321,9 +3359,9 @@ static void menuV2AdjustImpl(int delta) {
 			static int dlssVoulu = 2;
 			const bool dlssFg = fgChoices() > 2;
 			if (row.value == &g_fg_mult) {
-				if (g_fg_type == 1 && dlssFg) { g_fg = dlssVoulu = v == 0 ? 7 : 1 + v; }
-				else { g_fg = v == 0 ? 8 : 1; }
-			} else { g_fg = v == 0 ? 0 : (v == 1 && dlssFg ? (dlssVoulu == 7 ? 7 : std::min(dlssVoulu, fgChoices() - 1)) : 1); }
+				if (g_fg_type == 1 && dlssFg) { g_fg = dlssVoulu = 2 + v; }
+				else { g_fg = 1; }
+			} else { g_fg = v == 0 ? 0 : (v == 1 && dlssFg ? std::min(dlssVoulu, fgChoices() - 1) : 1); }
 			fgPublish();
 		}
 		if (row.value == &g_level || row.value == &g_fps_corner) { resizeFpsBox(); }
@@ -5357,7 +5395,7 @@ extern "C" void Aps5PreparationGate(bool (*quitter)(void*), void* donnee) {
 	const char*         fin   = "preparation finie";
 	while (!g_prep_finie.load() && !s.finished) {
 		const std::uint64_t t = nowMs(), change = g_prep_change.load();
-		if (t - debut > 60000) { fin = "60 s"; break; }
+		if (t - debut > 95000) { fin = "95 s"; break; }   // [liste-2612] le moteur s'arrete a 90 s et finit pendant la partie
 		if (t - debut > 4000 && t > change && t - change > 4000) { fin = "preparation immobile"; break; }
 		if (quitter(donnee)) { fin = "fermeture"; break; }
 		Sleep(5);

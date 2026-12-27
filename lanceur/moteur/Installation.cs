@@ -4,7 +4,7 @@
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.IO; using System.IO.Compression; using System.Net; using System.Reflection; using System.Runtime.InteropServices; using System.Security.Cryptography; using System.Text; using System.Threading; using System.Threading.Tasks; using System.Web.Script.Serialization; using System.Windows.Forms;
 using System.Globalization; using System.Management.Automation; using System.Management.Automation.Runspaces;
 using Microsoft.Web.WebView2.Core; using Microsoft.Web.WebView2.WinForms;
-[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.8.0")] [assembly: AssemblyFileVersion("0.1.8.0")]
+[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.9.0")] [assembly: AssemblyFileVersion("0.1.9.0")]
 static class Depart {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string p);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -64,7 +64,7 @@ static class Dlss {
   }
 }
 static class Maj {
-  public const string CurrentTag = "v0.1.8-beta";
+  public const string CurrentTag = "v0.1.9-beta";
   const string ReleasesApi = "https://api.github.com/repos/FateController/Archstone/releases?per_page=5";
   const string RepoPrefix = "https://github.com/FateController/Archstone";
   static int[] ParseVer(string tag, out bool pre) {
@@ -563,7 +563,7 @@ sealed class Fenetre : Form {
     if (pret == null) { pret = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\ArchstoneJeuPret"); parti = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\ArchstoneLanceurParti"); } pret.Reset(); parti.Reset();
     try { AllowSetForegroundWindow(ASFW_ANY); } catch (Exception) { }
     Process q = Script(Q(M("Jouer.ps1")) + " -Langue " + langue + (aBlanc ? " -Preparer" : "")); StringBuilder b = new StringBuilder(); q.ErrorDataReceived += delegate(object s, DataReceivedEventArgs a) { if (a.Data != null && b.Length < 4000) lock (b) b.AppendLine(a.Data); }; q.BeginErrorReadLine(); q.OutputDataReceived += delegate { }; q.BeginOutputReadLine();
-    Process g = null; for (int i = 0; i < 100 && !q.HasExited && (g = Jeu()) == null; i++) await Task.Delay(200);
+    Process g = null; for (int i = 0; i < 1500 && !q.HasExited && (g = Jeu()) == null; i++) await Task.Delay(200);   // [liste-2612] le premier lancement fait d'abord la liste des shaders
     if (g == null) { string x; await Task.Delay(100); lock (b) x = b.ToString().Trim(); bool bien = q.HasExited && q.ExitCode == 0; q.Dispose(); partie = false; int k = x.IndexOf('\n'); if (k > 0) x = x.Substring(0, k).Trim(); return aBlanc && bien ? D("ok", true, "dryRun", true, "launched", false) : D("ok", true, "refused", true, "launched", false, "reasons", new object[] { x == "" ? "Jouer.ps1" : x }, "codes", new object[0]); }
     Suite(q, g); return D("ok", true, "launched", true, "refused", false, "pid", g.Id, "windowOk", true, "reasons", new object[0], "codes", new object[0]);
   }

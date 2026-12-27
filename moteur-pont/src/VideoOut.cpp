@@ -610,6 +610,8 @@ void VideoOutShutdown() {
 namespace Libs::Graphics {
 
 static std::jthread g_avancement;
+void ReleaseStartupTranslation();   // [liste-2612] pipelineCache.cpp
+bool StartupTranslationPending();
 Presenter& WindowInit(uint32_t width, uint32_t height) {
     auto& state = KytyShim::Present::State();
     {
@@ -632,7 +634,7 @@ Presenter& WindowInit(uint32_t width, uint32_t height) {
         const auto debut = Horloge::now();
         auto visible = debut;              // la fenetre est a l'ecran
         bool fenetre = false, fini = false;
-        double total = 0, reel = 0;
+        double total = 0, reel = 0, base = -1;   // [liste-2612] base : ou en etait la barre quand la traduction de la liste commence
         // (Fate, 23/12 15h49 : la barre commence a 95 %) la relecture prend moins d'une seconde, avant meme que la fenetre arrive : la barre part de
         // zero quand la fenetre est la, suit le vrai travail et ne va jamais plus vite que deux secondes pour tout l'ecran.
         while (!fin.stop_requested() && Horloge::now() - debut < std::chrono::minutes(5)) {
@@ -647,10 +649,15 @@ Presenter& WindowInit(uint32_t width, uint32_t height) {
                 std::fprintf(stderr, "[startup] ready, recorded=%d, background=%zu/%zu\n",
                              total > 0 ? 1 : 0, p.done, p.total);
             } else if (!fini && p.total != 0) {
-                const bool pipelines = std::strstr(p.label, "pipelines") != nullptr;
+                const bool pipelines = std::strstr(p.label, "pipelines") != nullptr, liste = std::strcmp(p.label, "Translating shaders") == 0;
                 total = std::max(total, static_cast<double>(p.total));
                 const double f = static_cast<double>(p.done) / static_cast<double>(p.total);
-                reel = std::max(reel, std::min(0.99, pipelines ? 0.5 + f * 0.5 : f * 0.5));
+                if (liste && base < 0) base = std::min(reel, 0.5);
+                // (26/12 22h37 : la barre montait a 96 % avant la liste, puis plus rien ne bougeait et le jeu partait a 14 s) la liste a venir garde sa place
+                const double part = StartupTranslationPending() ? 0.35 : 1.0;
+                reel = std::max(reel, std::min(0.99, liste ? base + f * (1.0 - base) : part * (pipelines ? 0.5 + f * 0.5 : f * 0.5)));
+            } else if (!fini && base < 0 && StartupTranslationPending()) {
+                reel = std::max(reel, std::min(0.45, reel + 0.0005));   // la liste se lit : pas de total, la barre avance d'un peu plus de 1 % par seconde
             }
             if (!fenetre) {
                 auto& etat = KytyShim::Present::State();
@@ -666,15 +673,27 @@ Presenter& WindowInit(uint32_t width, uint32_t height) {
                 const auto n = static_cast<std::uint32_t>(std::max(total, 100.0)), a = static_cast<std::uint32_t>(f * n);
                 KytyShim::ShaderScreen::Manifest(true, a + (f >= 1.0), n + 1, f >= 1.0 ? 0 : 1, n - a, a, n, f >= 1.0, 1);
                 if (fini && f >= 1.0) break;
+                // [liste-2612] PC lent : le jeu demarre, la suite se traduit a cote, doucement
+                if (base >= 0 && t - visible > std::chrono::seconds(90)) { std::fprintf(stderr, "[liste] %zu/%zu, la suite pendant la partie\n", p.done, p.total); break; }
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(40));
         }
+        ReleaseStartupTranslation();
         const bool skipIntro = std::getenv("ARCHSTONE_SKIP_INTRO") != nullptr && std::getenv("ARCHSTONE_SKIP_INTRO")[0] == '1';
         const int holdTicks = skipIntro ? 22 : 14;   // [skip-intro] garde le rideau noir le temps de passer les ecrans sautes sans flash
         for (int i = 0; i < holdTicks && !fin.stop_requested(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));   // la barre se remplit
         const auto n = static_cast<std::uint32_t>(std::max(total, 100.0));
         ReglagesVif::DeclencherFondu(320, 40); // [fondu-menu] fondu noir doux apres la fermeture du rideau shaders
+        const bool reste = base >= 0 && !fini;
         KytyShim::ShaderScreen::Manifest(false, n + 1, n + 1, 0, 0, n, n, 1, 1);   // totaux gardes : le jeu repart tout de suite, sans ses 4 s d'attente
+        // [barre-jeu] (Fate, 26/12 21h54) ce qui reste se voit pendant la partie, dans le coin du compteur (libSceVideoOut)
+        for (int avant = -1; reste && !fin.stop_requested();) {
+            const auto p = presenter.Renderer().GetPipelineCache().GetPrefetchProgress();
+            if (p.total == 0 || p.done >= p.total) break;
+            if (const int v = static_cast<int>(p.done * 100 / p.total); v != avant) { avant = v; ReglagesVif::Ecrire("ARCHSTONE_SHADERS_EN_JEU", std::to_string(v).c_str()); }
+            for (int i = 0; i < 10 && !fin.stop_requested(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        if (reste) ReglagesVif::Ecrire("ARCHSTONE_SHADERS_EN_JEU", "");
     });
     std::lock_guard lock(state.mutex);
     state.window = std::move(host);

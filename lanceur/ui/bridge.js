@@ -537,13 +537,16 @@
       if (g) g.textContent = QUICK.gpu ? T(QUICK.nvidia ? '{g} reconnue, DLSS disponible' : '{g} reconnue, FSR disponible', { g: QUICK.gpu }) : T('Carte graphique non reconnue');
       if (dot) dot.className = QUICK.gpu ? 'ok' : '';
       var sk = m.querySelector('#qSkipIntro');
-      if (sk) sk.checked = QUICK.skipintro === '1';
+      if (sk) {   /* [intro-2612] cachee tant que les intros ne sont pas passees une fois, puis toujours visible (Fate, 26/12 23h41) */
+        sk.checked = QUICK.skipintro === '1';
+        if (sk.parentNode) sk.parentNode.style.display = QUICK.introvue === '1' ? 'inline-flex' : 'none';
+      }
     }
     if (s) {
       var put = function (id, v) { var e = s.querySelector('#' + id); if (e && v !== undefined && v !== null) e.value = String(v); };
       for (i = 0; i < QKEYS.length; i++) put(QKEYS[i][0], QUICK[QKEYS[i][1]]);
       /* generation : technologie puis multiplicateur (un seul nombre dans le fichier : 1 = FSR x2, 2 a 6 = DLSS) */
-      var fg = Number(QUICK.fg) || 0;
+      var fg = Number(QUICK.fg) || 0; if (fg === 7) fg = 2; else if (fg === 8) fg = 1;   /* [sans-adaptatif] ancien choix : x2 */
       put('qFgt', fg === 0 ? '0' : (fg === 1 ? 'fsr' : 'dlss')); put('qFgx', fg < 2 ? '2' : String(fg));
       /* seulement ce que la carte sait faire */
       var lim = function (id, ok) { var e = s.querySelector('#' + id); if (!e) return; for (var k = 0; k < e.options.length; k++) e.options[k].disabled = !ok(e.options[k].value); };
@@ -2003,6 +2006,7 @@
         /* Le processus est mort : le bouton redevient actif, l'ecran le dit. */
         LAUNCH.state = 'closed';
         LAUNCH.pid = 0;
+        setTimeout(function () { quick(); }, 2500);   /* [intro-2612] l'option d'intro apparait des la premiere fermeture */
         paintPlay();
         refresh();
       }, function () {

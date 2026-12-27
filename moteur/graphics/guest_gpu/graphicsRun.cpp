@@ -166,6 +166,25 @@ void GuestGpu::Shutdown() {
 		m_stopping  = true;
 		m_work_available.SignalAll();
 	}
+	// [fermeture-2612] (Fate, 26/12 23h25: the game stayed open after a close.) The GPU thread leaves once its queues are empty;
+	// work that waits for a word the game was to write keeps them full for ever, the game's threads being parked by then
+	// (AttendreLaFin). Two seconds to finish, then what is left goes.
+	for (uint32_t tour = 0; tour < 1000; ++tour) {
+		{
+			Common::LockGuard lock(m_queue_mutex);
+			if (m_commands.empty() && m_submission_count == 0 && !m_processing) break;
+			if (tour >= 200 && !m_processing && m_submission_count != 0) {
+				std::fprintf(stderr, "[fermeture] %u travaux en attente abandonnes\n", m_submission_count);
+				for (auto& queue: m_queues) queue.clear();
+				m_submission_count = 0;
+				m_yields           = 0;
+				m_failed_waits     = {};
+				m_failed_waits_n   = 0;
+				m_work_available.SignalAll();
+			}
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	}
 	if (m_thread.joinable()) {
 		m_thread.join();
 	}

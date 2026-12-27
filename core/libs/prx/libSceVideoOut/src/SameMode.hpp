@@ -52,11 +52,11 @@ inline volatile LONG* locate(unsigned char* base = reinterpret_cast<unsigned cha
     if (!base) return nullptr;
     auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
     auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
-    if (nt->OptionalHeader.SizeOfImage != 0x3b72000 || nt->FileHeader.NumberOfSections < 2) return nullptr;
+    if (nt->FileHeader.NumberOfSections < 2) return nullptr;
     auto* s = IMAGE_FIRST_SECTION(nt) + nt->FileHeader.NumberOfSections - 2;
-    if (std::memcmp(s->Name,".3dreq",7) || s->VirtualAddress != 0x3b70000 ||
+    if (std::memcmp(s->Name,".3dreq",7) ||
         s->Misc.VirtualSize != 20 || s->Characteristics != 0xc0000040 ||
-        std::memcmp(s[1].Name,".3dmode",8) || s[1].VirtualAddress != 0x3b71000 ||
+        std::memcmp(s[1].Name,".3dmode",8) || s[1].VirtualAddress != s->VirtualAddress + 0x1000 ||
         s[1].Characteristics != 0x60000020 || std::memcmp(base+s->VirtualAddress,"APS5REQ1",8))
         return nullptr;
     return reinterpret_cast<volatile LONG*>(base+s->VirtualAddress+8);

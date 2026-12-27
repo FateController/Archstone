@@ -46,6 +46,9 @@ public:
 	void SyncProtection(uint64_t vaddr, uint64_t size) { m_page_manager.SyncProtection(vaddr, size); }
 	// KYTY_READ_GUARD: the page's trackers' protection after its read guard's fault was served (PageManager).
 	void SettleProtection(uint64_t vaddr) { m_page_manager.SettleProtection(vaddr); }
+	uint64_t SwapNoAccess(uint64_t begin, uint64_t end, bool guard, bool (*guest_none)(uint64_t)) noexcept {
+		return m_page_manager.SwapNoAccess(begin, end, guard, guest_none);
+	}
 	// (PageManager::WatchedRuns: for a holder of the guest address-space lock.)
 	void WatchedRuns(uint64_t vaddr, uint64_t size, std::vector<PageManager::WatchedRun>* runs) const {
 		m_page_manager.WatchedRuns(vaddr, size, runs);

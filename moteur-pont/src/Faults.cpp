@@ -14,6 +14,11 @@
 #include <atomic>
 #include <cstdint>
 
+namespace Libs::LibKernel::Memory {   // Memoire.cpp
+bool RearmerGarde(uint64_t adresse) noexcept;
+void ReglerGarde(uint64_t adresse, bool servie) noexcept;
+void NoterPages(uint64_t adresse, uint64_t taille) noexcept;
+}
 namespace KytyShim {
 namespace { std::atomic<std::uint64_t> g_fautes {0}, g_perdues {0}; }
 extern "C" std::uint64_t ArchstoneGreffe2Fautes(int quoi) { return (quoi == 0 ? g_fautes : g_perdues).load(std::memory_order_relaxed); }
@@ -83,8 +88,10 @@ bool HandleHostFault(void* pointeurs) {
 	const auto& r = *e->ExceptionRecord;
 	if (r.NumberParameters < 2) return false;
 	const auto adresse = static_cast<std::uint64_t>(r.ExceptionInformation[1]);
-	if (r.ExceptionCode == STATUS_GUARD_PAGE_VIOLATION) return Common::ResumeGuardedCopyAtGuard(e->ContextRecord, adresse);
-	if (r.ExceptionCode != EXCEPTION_ACCESS_VIOLATION) return false;
+	// [garde-memoire] une garde du moteur (Memoire.cpp) se sert comme une absence d'acces, apres avoir ete remise.
+	const bool garde = r.ExceptionCode == STATUS_GUARD_PAGE_VIOLATION && Libs::LibKernel::Memory::RearmerGarde(adresse);
+	if (r.ExceptionCode == STATUS_GUARD_PAGE_VIOLATION && !garde) return Common::ResumeGuardedCopyAtGuard(e->ContextRecord, adresse);
+	if (r.ExceptionCode != EXCEPTION_ACCESS_VIOLATION && !garde) return false;
 	if (Common::ResumeGuardedCopy(e->ContextRecord)) return true;
 	using Acces = Libs::Graphics::PageFaultAccess;
 	const auto acces = r.ExceptionInformation[0] == 8 ? Acces::Execute : r.ExceptionInformation[0] == 1 ? Acces::Write : Acces::Read;
@@ -97,9 +104,11 @@ bool HandleHostFault(void* pointeurs) {
 	const bool  traite = Libs::LibKernel::Memory::HandleGpuFault(acces, adresse, e->ContextRecord->Rip, e->ContextRecord->Rsp);
 	(traite ? g_fautes : g_perdues).fetch_add(1, std::memory_order_relaxed);
 	if (tracer_origines) [[unlikely]] Origine(e->ContextRecord->Rip, acces == Acces::Write, __rdtsc() - t0);
-	if (traite) Boucle(e->ContextRecord->Rip, adresse, acces == Acces::Write);
+	if (traite || garde) Libs::LibKernel::Memory::NoterPages(adresse, 1);
+	if (garde) Libs::LibKernel::Memory::ReglerGarde(adresse, traite);
+	if (traite || garde) Boucle(e->ContextRecord->Rip, adresse, acces == Acces::Write);
 	SetLastError(erreur);
-	return traite;
+	return traite || garde;
 }
 void InstallFaultChain() {
 	GuestArena::GuestArenaSetHostWritePreparer_nid_no_patch(&PrepareHostWrite);

@@ -4,7 +4,7 @@
 #   -Verifier  controle rapide, rien n'est ecrit
 #   -Etat <fichier>  avancement en JSON : { etape, texte, part (0 a 1), fini, ok, erreur }
 #   -Lang <code_langue>  langue du lanceur (ex: en-US, fr-FR, ja-JP, zh-Hans...)
-param([Parameter(Mandatory)][string]$Source,[string]$Racine='',[switch]$Verifier,[string]$Etat='',[string]$Lang='en-US')
+param([string]$Source='',[string]$Racine='',[switch]$Verifier,[switch]$Reconvertir,[string]$Etat='',[string]$Lang='en-US')
 $ErrorActionPreference='Stop'
 if(!$Racine){$Racine=Split-Path -Parent $PSScriptRoot}
 $Moteur=Join-Path $Racine 'moteur'; $Jeu=Join-Path $Racine 'jeu'
@@ -212,7 +212,7 @@ function Complet([string]$app){   # dossier par dossier : nombre de fichiers et 
   }
   if($q[0] -lt [long]$x[0] -or $q[1] -lt [long]$x[1]){
    $ko.Add($d); $nb+=[math]::Max(0,[long]$x[0]-$q[0])
-   if($ko.Count -eq 1){$detail=" [$app\$d] ($($q[0])/$($x[0]), $($q[1])/$($x[1]) B)"}
+   if($ko.Count -eq 1){$detail=" [$app\$d] ($($q[0])/$($x[0]), $($q[1])/$($x[1]) B)"; if($nb -gt 0 -and $nb -le 20){ $detail+=$(if($Lang -like 'fr*'){' Extrais de nouveau le jeu dans un dossier court, par exemple C:\DS.'}else{' Extract the game again into a short folder, for example C:\DS.'}) }}
   } elseif($q[0] -eq [long]$x[0] -and $q[1] -ne [long]$x[1]){ $change.Add($d) }
  }
  if($ko.Count){ throw ((L 'copy_incomplete' @("$(if($nb){"$nb"}else{'?'})", $ko[0]))+$detail) }
@@ -307,8 +307,37 @@ function Effacer([string]$d){   # retire d'abord les liens, un par un : le jeu e
  foreach($l in [IO.Directory]::GetDirectories($d,'*',[IO.SearchOption]::AllDirectories)){ if([IO.File]::GetAttributes($l) -band [IO.FileAttributes]::ReparsePoint){ throw (L 'bad_link' @($l)) } }
  Remove-Item -LiteralPath $d -Recurse -Force
 }
+# [cadre-2612] Conversion avec protection : Windows ecrit sous la pile quand une page surveillee est touchee, et le jeu y garde des valeurs (crash des
+# tissus). --frame-red-zone met ces valeurs a l'abri. Rend l'empreinte du programme fini.
+function Convertir([string]$app0,[string]$eboot,[string]$exe,[string]$journaux){
+ $p=Start-Process "$Moteur\outils\relinker.exe" -ArgumentList '--windows','--frame-red-zone','--sce-module-path',"`"$app0`"","`"$eboot`"","`"$exe`"" -WindowStyle Hidden -PassThru -RedirectStandardOutput "$journaux\conversion.log" -RedirectStandardError "$journaux\conversion-erreurs.log"; $h=$p.Handle
+ $w=[Diagnostics.Stopwatch]::StartNew(); while(!$p.WaitForExit(250)){ Dire 'conversion' (L 'converting') ([math]::Min(.95,$w.Elapsed.TotalSeconds/70)) | Out-Null }
+ if($p.ExitCode){ throw (L 'convert_fail' @($p.ExitCode,"$journaux\conversion-erreurs.log")) }
+ Dire 'finition' (L 'patching') 0 | Out-Null
+ $x=[IO.File]::ReadAllText("$Moteur\correctif-exe.json") | ConvertFrom-Json
+ $b=[IO.File]::ReadAllBytes($exe); $m=[Text.Encoding]::ASCII.GetString($b,0x28,8)
+ if($m -ne 'APS5RZ01'){ throw (L 'unexpected_exe' @('APS5RZ01')) }
+ $fini=PatchDynamic $b $x; if($null -eq $fini){ throw (L 'unexpected_exe' @((Sha $exe).Substring(0,8))) }
+ [IO.File]::WriteAllBytes($exe,$fini); Sha $exe
+}
+# Copie deja installee : le programme est refait depuis l'original garde dans jeu, puis pose d'un coup. Un arret au milieu laisse l'ancien ou le neuf, jamais un melange.
+function RefaireProgramme {
+ $fj="$Jeu\fabrique.json"; $neuf="$fj.neuf"; $f=[IO.File]::ReadAllText($fj) | ConvertFrom-Json
+ if((Test-Path -LiteralPath $neuf) -and (Sha "$Jeu\DSRemake.exe") -eq ([IO.File]::ReadAllText($neuf) | ConvertFrom-Json).exe){ Move-Item -LiteralPath $neuf $fj -Force; return }
+ if($f.cadre -eq 1){ return }
+ foreach($n in 'eboot.bin','app0\sce_module'){ if(!(Test-Path -LiteralPath "$Jeu\$n")){ throw "original absent : $n" } }
+ $T="$Jeu\cadre-travail"; Remove-Item -LiteralPath $T -Recurse -Force -ErrorAction SilentlyContinue; [void](New-Item -ItemType Directory -Force $T)
+ if((Place $Jeu).AvailableFreeSpace -lt 400MB){ throw 'moins de 400 Mio libres' }
+ $sha=Convertir "$Jeu\app0" "$Jeu\eboot.bin" "$T\DSRemake.exe" $T
+ $f | Add-Member -NotePropertyName cadre -NotePropertyValue 1 -Force; $f.exe=$sha
+ [IO.File]::WriteAllText($neuf,($f|ConvertTo-Json),(New-Object Text.UTF8Encoding $false))
+ foreach($g in Get-ChildItem -LiteralPath "$T\app0\sce_module" -Filter *.guest.prx -File){ Move-Item -LiteralPath $g.FullName "$Jeu\app0\sce_module\$($g.Name)" -Force }
+ [IO.File]::Replace("$T\DSRemake.exe","$Jeu\DSRemake.exe","$Jeu\DSRemake.exe.precedent")
+ Move-Item -LiteralPath $neuf $fj -Force; Remove-Item -LiteralPath $T -Recurse -Force -ErrorAction SilentlyContinue
+}
 function Place([string]$chemin){ (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($chemin)))) }
 try {
+ if($Reconvertir){ RefaireProgramme; Dire 'pret' (L 'ready') 1 $true; exit 0 }
  $Source=[IO.Path]::GetFullPath($Source.Trim('"'))
  foreach($n in 'libs','outils\relinker.exe','outils\extraire.exe','correctif-exe.json'){ if(!(Test-Path -LiteralPath "$Moteur\$n")){ throw (L 'incomplete_file' @("moteur\$n")) } }
  $dr=Place $Racine; if($dr.DriveFormat -ne 'NTFS'){ throw (L 'need_ntfs' @($dr.Name,$dr.DriveFormat)) }
@@ -376,28 +405,11 @@ try {
  foreach($f in Get-ChildItem -LiteralPath $A -File | Where-Object {$_.Name -ne 'eboot.bin' -and $_.Name -notlike '*.bak*' -and $_.Name -notlike '*.avant*' -and $_.Name -ne '.complet'}){ Copy-Item -LiteralPath $f.FullName -Destination "$T\app0" }
  [IO.File]::WriteAllText("$T\app0\PackageCmdLineArgs.txt","+cp11_callHomeLockDownEnabled=false`r`n",[Text.Encoding]::ASCII)   # demarrage normal du jeu, sans menu de developpement
  Dire 'conversion' (L 'converting') 0
- $p=Start-Process "$Moteur\outils\relinker.exe" -ArgumentList '--windows','--sce-module-path',"`"$T\app0`"","`"$T\eboot.bin`"","`"$T\DSRemake.exe`"" -WindowStyle Hidden -PassThru -RedirectStandardOutput "$T\conversion.log" -RedirectStandardError "$T\conversion-erreurs.log"; $h=$p.Handle
- $w=[Diagnostics.Stopwatch]::StartNew(); while(!$p.WaitForExit(250)){ Dire 'conversion' (L 'converting') ([math]::Min(.95,$w.Elapsed.TotalSeconds/70)) }
- if($p.ExitCode){ throw (L 'convert_fail' @($p.ExitCode,"$T\conversion-erreurs.log")) }
- Dire 'finition' (L 'patching') 0
- $x=[IO.File]::ReadAllText("$Moteur\correctif-exe.json") | ConvertFrom-Json; $exe="$T\DSRemake.exe"
- $gotSha=Sha $exe
- $b=[IO.File]::ReadAllBytes($exe)
- if($gotSha -eq $x.avant){
-  $aj=[Convert]::FromBase64String($x.ajout); $s=New-Object IO.MemoryStream; $s.Write($b,0,$b.Length); $s.Write($aj,0,$aj.Length)
-  foreach($m in $x.changements){ $s.Position=[long]$m.ou; for($i=0;$i -lt $m.octets.Length;$i+=2){ $s.WriteByte([Convert]::ToByte($m.octets.Substring($i,2),16)) } }
-  [IO.File]::WriteAllBytes($exe,$s.ToArray()); $s.Dispose()
-  if((Sha $exe) -ne $x.apres){ throw (L 'patch_mismatch') }
- } else {
-  $patched=PatchDynamic $b $x
-  if($null -eq $patched){ throw (L 'unexpected_exe' @($gotSha.Substring(0,8))) }
-  [IO.File]::WriteAllBytes($exe,$patched)
- }
- $exeSha=Sha $exe
+ $exe="$T\DSRemake.exe"; $exeSha=Convertir "$T\app0" "$T\eboot.bin" $exe $T
  foreach($n in 'libgcc_s_seh-1.dll','libstdc++-6.dll','libwinpthread-1.dll','mimalloc.dll','mimalloc-redirect.dll'){ Copy-Item -LiteralPath "$Moteur\dll\$n" $T }
  foreach($k in @('libs',"$Moteur\libs"),@('_sd',"$Racine\donnees\sauvegardes"),@('_sd_mem',"$Racine\donnees\sauvegardes-memoire"),@('_trophy',"$Racine\donnees\trophees"),@('_PipelineCache',"$Racine\donnees\shaders"),@('streamline',"$Racine\nvidia"),@('dlss',"$Racine\nvidia")){ [void](New-Item -ItemType Directory -Force $k[1]); LierDossier "$T\$($k[0])" $k[1] }
  [void](New-Item -ItemType Directory -Force "$T\data","$T\hostapp")
- [IO.File]::WriteAllText("$T\fabrique.json",([ordered]@{archstone='0.1';installationId=[guid]::NewGuid().ToString('N');date=(Get-Date).ToString('s');source=$Source;app0=$A;exe=$exeSha}|ConvertTo-Json),(New-Object Text.UTF8Encoding $false))
+ [IO.File]::WriteAllText("$T\fabrique.json",([ordered]@{archstone='0.1';cadre=1;installationId=[guid]::NewGuid().ToString('N');date=(Get-Date).ToString('s');source=$Source;app0=$A;exe=$exeSha}|ConvertTo-Json),(New-Object Text.UTF8Encoding $false))
  # mise en place en une fois
  if(Test-Path -LiteralPath $Jeu){ $v="$Racine\jeu.precedent"; Effacer $v; Move-Item -LiteralPath $Jeu $v }
  Move-Item -LiteralPath $T $Jeu

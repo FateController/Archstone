@@ -117,6 +117,11 @@ public:
 	// The page's protection as its watchers have it, or the guest's own when none holds it, under the page's lock
 	// (KYTY_READ_GUARD: a guard armed again after its fault may outlive a change another thread made meanwhile).
 	void SettleProtection(uint64_t vaddr) noexcept;
+	// Archstone, Windows (moteur-pont/src/Memoire.cpp, garde-memoire): the pages of [begin, end) (guest memory, a run
+	// the caller just saw without access) get a guard page over read-only instead (`guard`), or no access back. Under each
+	// region's lock, so a protection its trackers set meanwhile is not undone. A page no watcher holds changes only
+	// where `guest_none` says the guest itself gave it no access. Returns the pages changed.
+	uint64_t SwapNoAccess(uint64_t begin, uint64_t end, bool guard, bool (*guest_none)(uint64_t)) noexcept;
 	// From the first to the end of the last page of [vaddr, vaddr + size) a watcher holds (its host protection is the
 	// trackers'), by the pages' state: no system call. False when no page of the range has one.
 	[[nodiscard]] bool WatchedSpan(uint64_t vaddr, uint64_t size, uint64_t* first, uint64_t* end) const noexcept;

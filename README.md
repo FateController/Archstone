@@ -1,6 +1,6 @@
 # Archstone
 
-**Demon's Souls (PS5) on PC — native Windows port (v0.1.8 beta).**
+**Demon's Souls (PS5) on PC — native Windows port (v0.1.9 beta).**
 
 Archstone converts *your own decrypted copy* of the game into a native Windows executable on your PC and replaces the console's graphics driver with a high-performance Vulkan renderer.
 
@@ -47,17 +47,18 @@ Measured in Boletaria Palace (1-1), **1440p native Ultra** (no upscaling, 0 gene
 
 - **OS:** Windows 10 or Windows 11 (64-bit) on an **NTFS** drive.
 - **GPU:** Vulkan-capable GPU with up-to-date drivers (4–6 GB VRAM minimum with Medium/Low texture tiers; 8–12 GB+ recommended for High/Max). Currently tested on **NVIDIA**; AMD and Intel are untested.
+- **RAM:** 32 GB recommended. The game and the engine use about 16 GB in the Nexus. More is used in large levels such as Boletaria. **16 GB PCs can run out of memory and blue-screen.** 8 GB is not supported.
 - **Game copy:** Your own **decrypted (ELF)** or **unencrypted (fake-signed) SELF** copy of Demon's Souls (`PPSA01340` / `PPSA01341` / `PPSA01342` / `PPSA01343`, version `01.007.000`). Truly Sony-encrypted retail SELF files cannot be decrypted on PC.
 
 ---
 
 ## Installation
 
-**[Download Archstone 0.1.8 beta (`Archstone-0.1.8-beta.zip`, 81.9 MB)](https://github.com/FateController/Archstone/releases/download/v0.1.8-beta/Archstone-0.1.8-beta.zip)**
+**[Download Archstone 0.1.9 beta (`Archstone-0.1.9-beta.zip`, 81.1 MB)](https://github.com/FateController/Archstone/releases/download/v0.1.9-beta/Archstone-0.1.9-beta.zip)**
 
-SHA-256: `C5820CC1B23982F3B869B260E46D171ED7F40D5EB7A9C5086C49387AA331A1A3`
+SHA-256: `84C49B4016715C6317CCCE8094C73BF5B15ED4B2E8CBE299797C66AF00277454`
 
-1. Download `Archstone-0.1.8-beta.zip` above (or from the [Releases page](https://github.com/FateController/Archstone/releases)).
+1. Download `Archstone-0.1.9-beta.zip` above (or from the [Releases page](https://github.com/FateController/Archstone/releases)).
 2. Extract the archive anywhere on an **NTFS** drive.
 3. Run `Archstone.exe`. The launcher detects your game copy automatically (or lets you select its folder).
 4. Archstone verifies your copy and builds the native Windows executable locally. Your original game files are only read and never modified. Keep them in place: the installed game still reads its data from that folder.
@@ -88,6 +89,8 @@ Open `Archstone.exe` and click **Update** when the banner appears, or use **Help
 
 ## Known Issues
 
+- High memory use (about 16 GB). Lowering it is the next big task.
+- The world preview video at an archstone can look corrupted the first time it opens.
 - Flickering in Soul Form and when collecting souls.
 - Black screen or freeze reported by a player in world 3-2 (Tower of Latria).
 - Short stutters when loading a level or entering a new area.
