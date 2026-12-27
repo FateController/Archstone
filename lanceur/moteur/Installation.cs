@@ -4,7 +4,7 @@
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.IO; using System.IO.Compression; using System.Net; using System.Reflection; using System.Runtime.InteropServices; using System.Security.Cryptography; using System.Text; using System.Threading; using System.Threading.Tasks; using System.Web.Script.Serialization; using System.Windows.Forms;
 using System.Globalization; using System.Management.Automation; using System.Management.Automation.Runspaces;
 using Microsoft.Web.WebView2.Core; using Microsoft.Web.WebView2.WinForms;
-[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.6.0")] [assembly: AssemblyFileVersion("0.1.6.0")]
+[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.7.0")] [assembly: AssemblyFileVersion("0.1.7.0")]
 static class Depart {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string p);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -64,7 +64,7 @@ static class Dlss {
   }
 }
 static class Maj {
-  public const string CurrentTag = "v0.1.6-beta";
+  public const string CurrentTag = "v0.1.7-beta";
   const string ReleasesApi = "https://api.github.com/repos/FateController/Archstone/releases?per_page=5";
   const string RepoPrefix = "https://github.com/FateController/Archstone";
   static int[] ParseVer(string tag, out bool pre) {
@@ -205,6 +205,7 @@ sealed class Fenetre : Form {
   const uint ASFW_ANY = uint.MaxValue;
   [StructLayout(LayoutKind.Sequential)] struct R { public int g, h, d, b; }
   readonly WebView2 vue = new WebView2(); readonly string essai, essaiSource; readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = 1 << 26 }; readonly StringBuilder notes = new StringBuilder(); readonly object verrou = new object();
+  bool repriseShaders, dlssRate;
   bool occupe, partie, cherche; Process enfant; public int Code; string langue; Runspace moteur; float z = 1; EventWaitHandle pret, parti; Dictionary<string, object> trouve, majCache; string derniere = ""; string dest; bool raccourci = true, tousMondes = true; public string[] Reprise;   // [endroit] ou installer, et la suite apres le deplacement
   static readonly string[] Langues = { "ar-AE", "da-DK", "de-DE", "en-GB", "en-US", "es-419", "es-ES", "fi-FI", "fr-CA", "fr-FR", "it-IT", "ja-JP", "ko-KR", "nl-NL", "no-NO", "pl-PL", "pt-BR", "pt-PT", "ru-RU", "sv-SE", "th-TH", "tr-TR", "zh-Hans", "zh-Hant" };
   static string M(string n) { return Path.Combine(Depart.Moteur, n); }
@@ -360,7 +361,14 @@ sealed class Fenetre : Form {
   static object V(Dictionary<string, object> d, string k) { object o; return d != null && d.TryGetValue(k, out o) ? o : null; }
   static long[] Poids(string d) { long n = 0, o = 0; try { foreach (string f in Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories)) { n++; o += new FileInfo(f).Length; } } catch (IOException) { } catch (UnauthorizedAccessException) { } return new[] { n, o }; }
   static string Taille(long o) { return o > 1 << 30 ? (o / 1073741824.0).ToString("0.0") + " GB" : (o / 1048576.0).ToString("0.0") + " MB"; }
-  static Process Jeu() { Process[] p = Process.GetProcessesByName("DSRemake"); return p.Length > 0 ? p[0] : null; }
+  static Process Jeu() {
+    foreach (Process p in Process.GetProcessesByName("DSRemake")) {
+      try { if (!p.HasExited) return p; }
+      catch (System.ComponentModel.Win32Exception) { return p; }
+      catch (InvalidOperationException) { continue; }
+    }
+    return null;
+  }
   Process Script(string args) { ProcessStartInfo p = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + args); p.UseShellExecute = false; p.CreateNoWindow = true; p.WorkingDirectory = Depart.Moteur; p.RedirectStandardOutput = p.RedirectStandardError = true; return Process.Start(p); }
   static string Q(string s) { return "\"" + s.TrimEnd('\\') + (s.EndsWith(":\\") ? "\\\\" : "") + "\""; }
   // ---------------------------------------------------------------- messages
@@ -368,13 +376,16 @@ sealed class Fenetre : Form {
     string brut = a.WebMessageAsJson; if (brut.StartsWith("{")) { await Lanceur(js.Deserialize<Dictionary<string, object>>(brut)); return; }
     string m = a.TryGetWebMessageAsString(); if (m == null) return; string[] p = m.Split(new[] { '|' }, 3);
     try { switch (p[0]) {
-      case "pret": Dire(D("type", "depart", "langue", langue, "installe", Installe, "dlss", File.Exists(Path.Combine(Depart.Racine, @"nvidia\nvngx_dlss.dll")), "racine", Depart.Racine)); if (Reprise != null) { string[] su = Reprise; Reprise = null; raccourci = su[3].StartsWith("1"); tousMondes = su[3].EndsWith("T"); Dire(D("type", "suite", "chemin", su[1], "dlss", su[2] == "1", "fichier", File.Exists(su[1]), "raccourci", raccourci)); break; } Chercher(); await Pc(); Task.Run(delegate { Dictionary<string, object> u = Maj.Verifier(); if (true.Equals(V(u, "available")) && V(u, "downloadUrl") != null) BeginInvoke(new Action(delegate { Dire(D("type", "maj", "tag", V(u, "tag"), "url", V(u, "downloadUrl"))); })); }); if (essai != null) await Essayer(); break;
+      case "pret": Dire(D("type", "depart", "langue", langue, "installe", Installe, "dlss", File.Exists(Path.Combine(Depart.Racine, @"nvidia\nvngx_dlss.dll")), "racine", Depart.Racine)); if (Reprise != null) { string[] su = Reprise; Reprise = null; raccourci = su[3].StartsWith("1"); tousMondes = su[3].EndsWith("T"); Dire(D("type", "suite", "chemin", su[1], "dlss", su[2] == "1", "fichier", File.Exists(su[1]), "raccourci", raccourci, "tous", tousMondes)); break; } Chercher(); await Pc(); Task.Run(delegate { Dictionary<string, object> u = Maj.Verifier(); if (true.Equals(V(u, "available")) && V(u, "downloadUrl") != null) BeginInvoke(new Action(delegate { Dire(D("type", "maj", "tag", V(u, "tag"), "url", V(u, "downloadUrl"))); })); }); if (essai != null) await Essayer(); break;
       case "dossier": if (occupe) return; string c = Montrer(); if (c != null) await Verifier(c, false); break;
       case "fichier": if (occupe) return; using (OpenFileDialog d = new OpenFileDialog()) { d.Filter = "Demon's Souls|" + string.Join(";", Array.ConvertAll(Recherche.Images, delegate(string x) { return "*" + x; })); if (d.ShowDialog(this) == DialogResult.OK) await Verifier(d.FileName, true); } break;
       case "endroit": if (occupe || Installe) return; string en = Montrer(Fr ? "Choisis où installer Archstone" : "Choose where to install Archstone"); if (en == null) return; if (!string.Equals(Path.GetFileName(en.TrimEnd('\\')), "Archstone", StringComparison.OrdinalIgnoreCase)) en = Path.Combine(en, "Archstone"); string no = Refuser(en); if (no == null) dest = en; Dire(D("type", "endroit", "chemin", dest ?? Depart.Racine, "texte", no)); break;
       case "tous": tousMondes = p[1] == "1"; break;
       case "raccourci": raccourci = p[1] == "1"; break;
       case "installer": if (!occupe && p.Length == 3) { if (dest != null && !Installe && !string.Equals(dest, Depart.Racine, StringComparison.OrdinalIgnoreCase)) await Demenager(p[2], p[1] == "1"); else await Installer(p[2], p[1] == "1"); } break;
+      case "reprendreShaders":
+        if (repriseShaders && Installe && !occupe) { occupe = true; await FinirInstallation(null, dlssRate, false); }
+        break;
       case "lanceur": if (Installe && !occupe) Aller("app.html"); break;
       case "licence": Process.Start(Dlss.Licence); break;
       case "langue": if (Array.IndexOf(Langues, p[1]) >= 0) { langue = p[1]; Memoriser("lang", langue); } break;
@@ -515,14 +526,35 @@ sealed class Fenetre : Form {
   }
   async Task Verifier(string c, bool f) { occupe = true; Dire(D("type", "choisi", "chemin", c, "fichier", f)); string x = await Suivre("-Source " + Q(c) + " -Verifier", false); occupe = false; Dire(D("type", "verifie", "ok", x == null, "chemin", c, "texte", x)); }
   async Task Installer(string c, bool dlss) {
-    occupe = true; bool rate = false; string nv = Path.Combine(Depart.Racine, "nvidia");
+    repriseShaders = false; occupe = true; bool rate = false; string nv = Path.Combine(Depart.Racine, "nvidia");
     if (dlss) try { DateTime der = DateTime.MinValue; await Task.Run(delegate { if (!Dlss.Pret(nv)) Dlss.Prendre(nv, delegate(double v) { if ((DateTime.Now - der).TotalMilliseconds > 120) { der = DateTime.Now; Dire(D("type", "etape", "etape", "dlss", "part", v)); } }); }); } catch (Exception x) { rate = true; Noter("dlss.txt", x); }
     string r = await Suivre("-Source " + Q(c), true);
-    if (r == null) { using (Process q = Script(Q(M("Jouer.ps1")) + " -Preparer")) { q.OutputDataReceived += delegate { }; q.BeginOutputReadLine(); string er = await Task.Run(delegate { string t = q.StandardError.ReadToEnd(); q.WaitForExit(); return t; }); if (q.ExitCode != 0) r = er.Trim(); }   // reglages de depart ecrits tout de suite : le lanceur les montre
+    if (r == null) { using (Process q = Script(Q(M("Jouer.ps1")) + " -Preparer -Langue " + langue)) { q.OutputDataReceived += delegate { }; q.BeginOutputReadLine(); string er = await Task.Run(delegate { string t = q.StandardError.ReadToEnd(); q.WaitForExit(); return t; }); if (q.ExitCode != 0) r = er.Trim(); }   // reglages de depart ecrits tout de suite : le lanceur les montre
       if (r == null && dlss && !rate) try { Regler("{\"set\":{\"up\":\"2\"}}"); } catch (Exception x) { Noter("dlss.txt", x); } }
-    if (r == null) { string sh = await Suivre(tousMondes ? "-Tout" : "", true, "Shaders.ps1"); if (sh != null) { Noter("shaders.txt", new Exception(sh)); r = sh; } }
+    await FinirInstallation(r, rate, true);
+  }
+  internal static bool LotEnEchec(Dictionary<string, object> etat) {
+    object lot, fini, ok, etape;
+    return etat != null && etat.TryGetValue("etape", out etape) && "shaders".Equals(etape)
+      && etat.TryGetValue("fini", out fini) && true.Equals(fini)
+      && etat.TryGetValue("ok", out ok) && false.Equals(ok)
+      && etat.TryGetValue("lotEnEchec", out lot) && true.Equals(lot);
+  }
+  async Task FinirInstallation(string r, bool rate, bool automatique) {
+    repriseShaders = false; dlssRate = rate;
+    if (r == null) {
+      for (;;) {
+        r = await Suivre(tousMondes ? "-Tout" : "", true, "Shaders.ps1");
+        if (r == null) break;
+        Noter("shaders.txt", new Exception(r));
+        if (!Installe || !LotEnEchec(Lire(Don(@"journaux\installation.json")))) break;
+        if (!automatique) { repriseShaders = true; break; }
+        automatique = false;
+        Dire(D("type", "repriseShaders"));
+      }
+    }
     if (r == null && raccourci) try { Raccourcis(); } catch (Exception x) { Noter("raccourci.txt", x); }
-    occupe = false; Dire(D("type", "fini", "ok", r == null, "texte", r, "sansdlss", rate));
+    occupe = false; Dire(D("type", "fini", "ok", r == null, "texte", r, "sansdlss", rate, "secours", repriseShaders));
   }
   // ---------------------------------------------------------------- partie
   async Task<Dictionary<string, object>> Jouer(bool aBlanc) {
@@ -568,16 +600,44 @@ static class Recherche {
   public static string Jeu(string racine) {
     List<Copie> L = new List<Copie>(); List<Thread> T = new List<Thread>(); DateTime fin = DateTime.UtcNow.AddSeconds(45);
     foreach (DriveInfo d in DriveInfo.GetDrives()) { if ((d.DriveType != DriveType.Fixed && d.DriveType != DriveType.Removable) || !d.IsReady) continue; string r = d.RootDirectory.FullName; Thread t = new Thread(delegate() { Disque(r, racine, L, fin); }); t.IsBackground = true; t.Start(); T.Add(t); }
-    foreach (Thread t in T) t.Join(); L.Sort(delegate(Copie a, Copie b) { return b.Note != a.Note ? b.Note - a.Note : a.Chemin.Length - b.Chemin.Length; });
-    for (int i = 0; i < L.Count && i < 5; i++) if (Bonne(L[i].Chemin)) return L[i].Chemin; return null;
+    foreach (Thread t in T) t.Join();
+    return Choisir(L, Bonne);
+  }
+  static string Choisir(List<Copie> candidates, Func<string, bool> verifier) {
+    candidates.Sort(delegate(Copie a, Copie b) { return b.Note != a.Note ? b.Note - a.Note : a.Chemin.Length - b.Chemin.Length; });
+    foreach (Copie c in candidates) if (verifier(c.Chemin)) return c.Chemin;
+    return null;
   }
   static bool Bonne(string c) { ProcessStartInfo p = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + Path.Combine(Depart.Moteur, "Installer.ps1") + "\" -Source \"" + c + "\" -Verifier"); p.UseShellExecute = false; p.CreateNoWindow = true; p.RedirectStandardOutput = p.RedirectStandardError = true; using (Process q = Process.Start(p)) { q.ErrorDataReceived += delegate { }; q.BeginErrorReadLine(); q.StandardOutput.ReadToEnd(); q.WaitForExit(); return q.ExitCode == 0; } }
+  static readonly string[] DossiersJeu = { "characters", "levels", "models", "sound", "textures", "parts", "particles", "materials", "misc" };
+  static bool CodeSepare(string path) {
+    return File.Exists(Path.Combine(path, @"decrypted\eboot.bin")) &&
+           File.Exists(Path.Combine(path, @"decrypted\sce_module\libc.prx")) &&
+           File.Exists(Path.Combine(path, @"decrypted\sce_module\libSceNpCppWebApi.prx"));
+  }
+  static bool StructureJeu(string path) {
+    foreach (string name in DossiersJeu) if (!Directory.Exists(Path.Combine(path, name))) return false;
+    return Directory.Exists(Path.Combine(path, "sce_module")) || CodeSepare(path);
+  }
   static void Disque(string r, string racine, List<Copie> L, DateTime fin) {
     Queue<KeyValuePair<string, int>> q = new Queue<KeyValuePair<string, int>>(); q.Enqueue(new KeyValuePair<string, int>(r, 0));
     while (q.Count > 0 && DateTime.UtcNow < fin) {
       KeyValuePair<string, int> x = q.Dequeue(); string pj = Path.Combine(x.Key, @"sce_sys\param.json");
       try {
-        if (File.Exists(pj)) { string t = File.ReadAllText(pj); if (t.IndexOf("PPSA01340") >= 0 || t.IndexOf("PPSA01341") >= 0 || t.IndexOf("PPSA01342") >= 0 || t.IndexOf("PPSA01343") >= 0) { int n = t.IndexOf("01.007.000") >= 0 ? 10 : 0; if (File.Exists(Path.Combine(x.Key, "eboot.bin")) || File.Exists(Path.Combine(x.Key, "eboot.bin.elf")) || File.Exists(Path.Combine(x.Key, @"..\eboot.bin"))) n += 5; string h = Path.GetDirectoryName(x.Key.TrimEnd('\\')); if (h != null && File.Exists(Path.Combine(h, "DSRemake.exe"))) n -= 8; lock (L) L.Add(new Copie { Chemin = x.Key, Note = n }); } continue; }
+        // Metadata may belong to a wrapper, an update or another title.
+        // Only complete layouts consume a verification slot. Keep exploring wrappers.
+        if (File.Exists(pj) && StructureJeu(x.Key)) {
+          string t = File.ReadAllText(pj);
+          if (t.Contains("PPSA01340") || t.Contains("PPSA01341") || t.Contains("PPSA01342") || t.Contains("PPSA01343")) {
+            int n = t.Contains("01.007.000") ? 10 : 0;
+            if (CodeSepare(x.Key) || File.Exists(Path.Combine(x.Key, "eboot.bin")) || File.Exists(Path.Combine(x.Key, "eboot.bin.elf")) || File.Exists(Path.Combine(x.Key, @"..\eboot.bin"))) n += 5;
+            string h = Path.GetDirectoryName(x.Key.TrimEnd('\\'));
+            if (h != null && File.Exists(Path.Combine(h, "DSRemake.exe"))) n -= 8;
+            lock (L) L.Add(new Copie { Chemin = x.Key, Note = n });
+            // Installer.ps1 also checks nested copies if this candidate fails.
+            continue;
+          }
+        }
         foreach (FileSystemInfo e in new DirectoryInfo(x.Key).EnumerateFileSystemInfos()) {
           if ((e.Attributes & FileAttributes.ReparsePoint) != 0) continue; FileInfo f = e as FileInfo;
           if (f == null) { if (x.Value < 6 && !Non.Contains(e.Name) && !e.FullName.StartsWith(racine, StringComparison.OrdinalIgnoreCase)) q.Enqueue(new KeyValuePair<string, int>(e.FullName, x.Value + 1)); }

@@ -5086,6 +5086,9 @@ PipelineCache::PipelineCache(GraphicContext& graphics)
 		if (settings.background) {
 			m_program_cache->warmup.StartWriter();
 			m_program_cache->warming = true;
+			// Publish pending work before starting the worker. A zero total here
+			// means the recording is still being counted, not that startup is ready.
+			m_program_cache->warm_phase.store(1, std::memory_order_release);
 			m_warmup_thread          = std::thread([this, settings] { RunWarmup(settings); });
 		} else {
 			RunWarmup(settings);

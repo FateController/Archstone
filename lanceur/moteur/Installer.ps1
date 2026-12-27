@@ -75,12 +75,35 @@ function PatchDynamic([byte[]]$b,$x){
  }
  return ,$out
 }
-function Trouver([string]$d){   # le dossier qui porte sce_sys\param.json, trois niveaux au plus, sans suivre les liens
- $q=New-Object Collections.Queue; $q.Enqueue(@($d,0)); $n=0
- while($q.Count -and $n -lt 600){ $x=$q.Dequeue(); $n++
-  if(Test-Path -LiteralPath (Join-Path $x[0] 'sce_sys\param.json')){ return ([IO.Path]::GetFullPath($x[0])).TrimEnd('\') }
-  if($x[1] -lt 3){ foreach($s in [IO.Directory]::EnumerateDirectories($x[0])){ if(([IO.File]::GetAttributes($s) -band [IO.FileAttributes]::ReparsePoint) -eq 0){ $q.Enqueue(@($s,($x[1]+1))) } } } }
- return $null
+# Validate a candidate before stopping. A wrapper or update may also have param.json.
+function Controler([string]$d){
+ $q=New-Object Collections.Queue
+ $q.Enqueue(@([IO.Path]::GetFullPath($d),0))
+ $n=0; $best=-1; $erreur=$null
+ while($q.Count -and $n -lt 600){
+  $x=$q.Dequeue(); $n++
+  $path=$x[0]; $depth=$x[1]
+  if([IO.File]::Exists((Join-Path $path 'sce_sys\param.json'))){
+   $stage=0
+   try { return (ControlerDossier $path ([ref]$stage)) }
+   catch { if($stage -gt $best){ $best=$stage; $erreur=$_ } }
+  }
+  if($depth -ge 3){continue}
+  # Prefer app0 over unrelated siblings, without following directory junctions.
+  try { $dirs=[IO.Directory]::GetDirectories($path) }
+  catch [UnauthorizedAccessException],[IO.IOException] { continue }
+  $first=$null; $others=New-Object Collections.Generic.List[string]
+  foreach($s in $dirs){
+   try { if([IO.File]::GetAttributes($s) -band [IO.FileAttributes]::ReparsePoint){continue} }
+   catch [UnauthorizedAccessException],[IO.IOException] { continue }
+   if([IO.Path]::GetFileName($s) -eq 'app0'){ $first=$s }
+   elseif($q.Count+$n+$others.Count -lt 600){ $others.Add($s) }
+  }
+  if($first){ $q.Enqueue(@($first,($depth+1))) }
+  foreach($s in $others){ $q.Enqueue(@($s,($depth+1))) }
+ }
+ if($erreur){throw $erreur}
+ throw (L 'no_param')
 }
 function IsElf([string]$f){
  $fs=[IO.File]::OpenRead($f); try{$m=New-Object byte[] 4; $r=$fs.Read($m,0,4)}finally{$fs.Dispose()}
@@ -154,40 +177,129 @@ function CopyAsElf([string]$src,[string]$dst){
  }
  [IO.File]::WriteAllBytes($dst,$out)
 }
+# EU 01.007.000, misc root only. The retail PS5 path reads these six
+# files. Do not count debug tools, demo scripts, PS4 presets or the empty
+# repository marker. Subdirectories still use the full manifest below.
+function ControlerMiscRetail([string]$app){
+ # Original byte length, LF-only byte length and SHA256 of that LF-only variant.
+ $required=[ordered]@{
+  'gamecommandlineargs.txt'=@(4233,4170,'5d996254b6f95a925a7d53c76bae846c41e92bfd3c3ebb9fe0aaf3c949bc4597')
+  'renderconfig_ps5_charactercreator.txt'=@(331,322,'f870026645cb16a6cde46b5565958747c72b55195a2ffa1557b7a0525d35a017')
+  'renderconfig_ps5_high.txt'=@(331,322,'ddff282378eb5f00236d5d6fcfa92e40de7c9e6ad6b547b40f52567cc4a40874')
+  'renderconfig_ps5_lowenergy.txt'=@(331,321,'85b010956a2cdbbecdcf16b4e3d5dd4ce6188548e3f4a8746e147a612b44523e')
+  'renderconfig_ps5_perf.txt'=@(331,321,'bad74c415436355c624b5a74ddf6a380785220603c98de3aad0e9d61fc2cd1c4')
+  'renderconfig_ps5_trinity.txt'=@(329,319,'a30ec6078836429356395e3f519d45aee5a60458f8146c8a2e554a594eee014f')
+ }
+ foreach($name in $required.Keys){
+  $spec=$required[$name]
+  $path=Join-Path $app "misc\$name"
+  $file=[IO.FileInfo]::new($path)
+  if(!$file.Exists){throw ((L 'copy_incomplete' @('1',"misc\$name"))+" [$path]")}
+  if($file.Length -eq $spec[0]){continue}
+  if($file.Length -eq $spec[1] -and (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -eq $spec[2]){continue}
+  throw ((L 'copy_modified' @("misc\$name"))+" [$path] ($($file.Length)/$($spec[0]) B)")
+ }
+}
 function Complet([string]$app){   # dossier par dossier : nombre de fichiers et poids attendus (jeu-dossiers.txt), sans lire le contenu
  $liste="$Moteur\jeu-dossiers.txt"; if(!(Test-Path -LiteralPath $liste)){ throw (L 'incomplete_file' @('moteur\jeu-dossiers.txt')) }
  . "$Moteur\Dossiers.ps1"; $vu=[ArchstoneDossiers]::Mesurer($app); $ko=New-Object Collections.Generic.List[string]; $change=New-Object Collections.Generic.List[string]; $nb=0
  foreach($l in [IO.File]::ReadAllLines($liste)){ $x=$l.Split([char[]]' ',3); if($x.Count -lt 3){continue}; $d=$x[2]
   if($d -eq '.' -or $d -eq 'sce_module' -or $d -like 'sce_module\*'){ continue }
   $q=$null; if(!$vu.TryGetValue($d,[ref]$q)){$q=[long[]](0,0)}
-  if($q[0] -lt [long]$x[0] -or $q[1] -lt [long]$x[1]){ $ko.Add($d); $nb+=[math]::Max(0,[long]$x[0]-$q[0]) } elseif($q[0] -eq [long]$x[0] -and $q[1] -ne [long]$x[1]){ $change.Add($d) } }
- if($ko.Count){ throw (L 'copy_incomplete' @("$(if($nb){"$nb"}else{'?'})", $ko[0])) }
- if($change.Count){ throw (L 'copy_modified' @($change[0])) }
+  if($d -eq 'misc' -and $x[0] -eq '16' -and $x[1] -eq '241882'){
+   ControlerMiscRetail $app
+   continue
+  }
+  if($q[0] -lt [long]$x[0] -or $q[1] -lt [long]$x[1]){
+   $ko.Add($d); $nb+=[math]::Max(0,[long]$x[0]-$q[0])
+   if($ko.Count -eq 1){$detail=" [$app\$d] ($($q[0])/$($x[0]), $($q[1])/$($x[1]) B)"}
+  } elseif($q[0] -eq [long]$x[0] -and $q[1] -ne [long]$x[1]){ $change.Add($d) }
+ }
+ if($ko.Count){ throw ((L 'copy_incomplete' @("$(if($nb){"$nb"}else{'?'})", $ko[0]))+$detail) }
+ if($change.Count){ throw ((L 'copy_modified' @($change[0]))+" [$app\$($change[0])]") }
 }
-function Controler([string]$d){
- $app=Trouver $d; if(!$app){ throw (L 'no_param') }
+function VerifierModules([string]$dir){
+ foreach($prx in Get-ChildItem -LiteralPath $dir -Filter *.prx -File -ErrorAction Stop | Where-Object {$_.Name -notlike '*.guest.prx'}){
+  if(!(IsElf $prx.FullName) -and !(IsUnencryptedSelf $prx.FullName)){ throw (L 'encrypted_prx' @($prx.Name)) }
+ }
+}
+function CodeJeu([string]$app,[ref]$stage){
+ # Keep code and modules together. A stale optional folder must not mask a usable root.
+ $nestedError=$null
+ $nested="$app\decrypted"; $boot="$nested\eboot.bin"; $modules="$nested\sce_module"
+ if(Test-Path -LiteralPath $boot -PathType Leaf){
+  try {
+   if([IO.FileInfo]::new($boot).Length -lt 10MB){throw (L 'truncated_eboot')}
+   if(!(IsElf $boot) -and !(IsUnencryptedSelf $boot)){throw (L 'encrypted_self')}
+   foreach($name in 'libc.prx','libSceNpCppWebApi.prx'){
+    if(!(Test-Path -LiteralPath "$modules\$name" -PathType Leaf)){throw (L 'copy_incomplete' @('1',"decrypted\sce_module\$name"))}
+   }
+   VerifierModules $modules
+   return @{eboot=$boot;modules=$modules}
+  } catch { $nestedError=$_.Exception.Message }
+ }
+ try {
+  $rootCode=CodeRacine $app $stage
+  if($nestedError){
+   foreach($name in 'libc.prx','libSceNpCppWebApi.prx'){
+    if(!(Test-Path -LiteralPath "$app\sce_module\$name" -PathType Leaf)){throw $nestedError}
+   }
+  }
+  return $rootCode
+ }
+ catch { if($nestedError){throw $nestedError}; throw }
+}
+function ControlerDossier([string]$app,[ref]$stage){
  $p=[IO.File]::ReadAllText("$app\sce_sys\param.json")
  $t=[regex]::Match($p,'"titleId"\s*:\s*"([^"]+)"').Groups[1].Value; $v=[regex]::Match($p,'"contentVersion"\s*:\s*"([^"]+)"').Groups[1].Value
  if($t -and $Titres -notcontains $t){ throw (L 'not_ds' @($t)) }
+ $stage.Value=1
  if($v -ne $Version){ throw (L 'bad_version' @($v,$Version)) }
- $haut=Split-Path -Parent $app
- $cands=@("$app\eboot.bin","$app\eboot.bin.elf","$app\eboot.elf","$haut\eboot.bin","$haut\eboot.bin.elf","$haut\source\eboot.bin","$app\source\eboot.bin") | Where-Object {Test-Path -LiteralPath $_}
- $extraElfs=@(Get-ChildItem -LiteralPath $app -Filter '*.elf' -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -ge 10MB } | ForEach-Object { $_.FullName })
- foreach($xe in $extraElfs){ if($cands -notcontains $xe){ $cands += $xe } }
- if(!$cands.Count){ throw (L 'no_eboot') }
- $eb=$cands | Where-Object { IsElf $_ } | Select-Object -First 1
- if(!$eb){ $eb=$cands | Where-Object { IsUnencryptedSelf $_ } | Select-Object -First 1 }
- if(!$eb){ throw (L 'encrypted_self') }
- if((Get-Item -LiteralPath $eb).Length -lt 10MB){ throw (L 'truncated_eboot') }
- foreach($n in 'characters','levels','models','sound','textures','parts','particles','materials','sce_module','misc'){ if(!(Test-Path -LiteralPath "$app\$n")){ throw (L 'missing_dir' @($n)) } }
- foreach($prx in Get-ChildItem -LiteralPath "$app\sce_module" -Filter *.prx -File | Where-Object {$_.Name -notlike '*.guest.prx'}){
-  if(!(IsElf $prx.FullName) -and !(IsUnencryptedSelf $prx.FullName)){ throw (L 'encrypted_prx' @($prx.Name)) }
+ $stage.Value=2
+ $code=CodeJeu $app $stage
+ $stage.Value=4
+ foreach($n in 'characters','levels','models','sound','textures','parts','particles','materials','misc'){
+  if(!(Test-Path -LiteralPath "$app\$n" -PathType Container)){
+   throw ((L 'missing_dir' @($n)) + " [$app]")
+  }
  }
+ $stage.Value=6
  if(!$t -or $t -eq 'PPSA01341'){ Complet $app } else {
   . "$Moteur\Dossiers.ps1"; $vu=[ArchstoneDossiers]::Mesurer($app); [long]$tot=0; foreach($v2 in $vu.Values){ $tot+=$v2[1] }
   if($tot -lt 45GB){ throw (L 'region_incomplete' @($t, ("{0:N1}" -f ($tot/1GB)))) }
  }
- return @{app0=$app;eboot=$eb}
+ return @{app0=$app;eboot=$code.eboot;modules=$code.modules}
+}
+function CodeRacine([string]$app,[ref]$stage){
+ $haut=Split-Path -Parent $app
+ $cands=@(@("$app\eboot.bin","$app\eboot.bin.elf","$app\eboot.elf","$haut\eboot.bin","$haut\eboot.bin.elf","$haut\source\eboot.bin","$app\source\eboot.bin") | Where-Object {Test-Path -LiteralPath $_ -PathType Leaf})
+ $extraElfs=@(Get-ChildItem -LiteralPath $app -Filter '*.elf' -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -ge 10MB } | ForEach-Object { $_.FullName })
+ foreach($xe in $extraElfs){ if($cands -notcontains $xe){ $cands += $xe } }
+ if(!$cands.Count){ throw (L 'no_eboot') }
+ $stage.Value=3
+ # A short ELF stub must not mask a usable executable later in the list.
+ $usable=@($cands | Where-Object { [IO.FileInfo]::new($_).Length -ge 10MB })
+ $eb=$usable | Where-Object { IsElf $_ } | Select-Object -First 1
+ if(!$eb){ $eb=$usable | Where-Object { IsUnencryptedSelf $_ } | Select-Object -First 1 }
+ if(!$eb){
+  foreach($f in $cands){
+   if([IO.FileInfo]::new($f).Length -lt 10MB -and ((IsElf $f) -or (IsUnencryptedSelf $f))){ throw (L 'truncated_eboot') }
+  }
+  throw (L 'encrypted_self')
+ }
+ $stage.Value=4
+ if(!(Test-Path -LiteralPath "$app\sce_module" -PathType Container)){throw ((L 'missing_dir' @('sce_module'))+" [$app]")}
+ VerifierModules "$app\sce_module"
+ return @{eboot=$eb;modules="$app\sce_module"}
+}
+function LierDossier([string]$lien,[string]$dossier){
+ # Windows PowerShell 5.1 resolves -Target as a wildcard pattern, including title IDs in brackets.
+ $target=if($PSVersionTable.PSVersion.Major -eq 5){[Management.Automation.WildcardPattern]::Escape($dossier)}else{$dossier}
+ [void](New-Item -ItemType Junction -Path $lien -Target $target -ErrorAction Stop)
+}
+function CopierCodeJeu($c,[string]$T){
+ CopyAsElf $c.eboot "$T\eboot.bin"
+ Get-ChildItem -LiteralPath $c.modules -Filter *.prx -File -ErrorAction Stop | Where-Object {$_.Name -notlike '*.guest.prx'} | ForEach-Object { CopyAsElf $_.FullName (Join-Path "$T\app0\sce_module" $_.Name) }
 }
 function Effacer([string]$d){   # retire d'abord les liens, un par un : le jeu et les sauvegardes du joueur sont derriere
  if(!(Test-Path -LiteralPath $d)){ return }
@@ -207,16 +319,41 @@ try {
  if($fichier){
   if($Images -notcontains [IO.Path]::GetExtension($Source).ToLowerInvariant()){ throw (L 'bad_format' @($Images -join ' ')) }
   $L=@(& "$Moteur\outils\extraire.exe" l $Source 2>&1 | ForEach-Object {"$_"}); if($LASTEXITCODE){ throw (L 'cannot_open' @(($L | Where-Object {$_ -like 'erreur*'}) -replace '^erreur : ','')) }
-  $noms=New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-  foreach($l in $L){ if($l -match '^F (\d+) (.+)$'){ $aExtraire+=[long]$Matches[1]; [void]$noms.Add($Matches[2]) } }
-  if(!@($noms | Where-Object {$_ -match '(^|/)sce_sys/param\.json$'}).Count -or !@($noms | Where-Object {$_ -match '(^|/)eboot\.bin$'}).Count){ throw (L 'bad_archive') }
+  # Match executable paths to the same roots that ControlerDossier can use.
+  # This is a listing check only. Actual contents are validated after extraction.
+  $roots=New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+  $boots=New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+  foreach($l in $L){
+   if($l -notmatch '^F (\d+) (.+)$'){continue}
+   $bytes=[long]$Matches[1]; $aExtraire+=$bytes; $path=$Matches[2].Replace('\','/')
+   if($path -match '^(.*?)(?:^|/)sce_sys/param\.json$'){ [void]$roots.Add($Matches[1]); continue }
+   if($bytes -lt 10MB){continue}
+   if($path -match '^(?:(.+)/)?(eboot\.bin|[^/]+\.elf)$'){
+    $dir=[string]$Matches[1]; $name=$Matches[2]
+    [void]$boots.Add("$dir|app")
+    if($name -eq 'eboot.bin' -and $dir -match '^(?:(.+)/)?decrypted$'){
+     [void]$boots.Add("$($Matches[1])|app")
+    }
+    if($name -in 'eboot.bin','eboot.bin.elf'){ [void]$boots.Add("$dir|parent") }
+    if($name -eq 'eboot.bin' -and $dir -match '^(?:(.+)/)?source$'){
+     $baseDir=[string]$Matches[1]
+     [void]$boots.Add("$baseDir|app"); [void]$boots.Add("$baseDir|parent")
+    }
+   }
+  }
+  $paired=$false
+  foreach($root in $roots){
+   $parent=$root.Substring(0,[Math]::Max(0,$root.LastIndexOf('/')))
+   if($boots.Contains("$root|app") -or ($root -and $boots.Contains("$parent|parent"))){$paired=$true;break}
+  }
+  if(!$paired){ throw (L 'bad_archive') }
   $libre=$dr.AvailableFreeSpace; if($libre -lt $aExtraire+2GB){ throw (L 'no_space' @($dr.Name,("{0:N0}" -f ($libre/1GB)),("{0:N0}" -f (($aExtraire+2GB)/1GB)))) }
   if($Verifier){ Dire 'verification' (L 'file_ok' @(("{0:N0}" -f ($aExtraire/1GB)))) 1 $true; exit 0 }
  } else {
   $c=Controler $Source
   if($Verifier){ Dire 'verification' (L 'copy_ok' @($c.app0)) 1 $true; exit 0 }
  }
- if(@(Get-Process DSRemake -ErrorAction SilentlyContinue).Count){ throw (L 'game_running') }
+ if(@(Get-Process DSRemake -ErrorAction SilentlyContinue | Where-Object { $_.HasExited -ne $true }).Count){ throw (L 'game_running') }
  # tout se fabrique a part ; l'ancienne version n'est remplacee qu'a la fin
  $T=Join-Path $Racine 'jeu.en-cours'
  Effacer $T
@@ -234,9 +371,8 @@ try {
   $c=Controler $copie
  }
  Dire 'preparation' (L 'preparing') 0
- $A=$c.app0; CopyAsElf $c.eboot "$T\eboot.bin"
- Get-ChildItem -LiteralPath "$A\sce_module" -Filter *.prx -File | Where-Object {$_.Name -notlike '*.guest.prx'} | ForEach-Object { CopyAsElf $_.FullName (Join-Path "$T\app0\sce_module" $_.Name) }
- foreach($d in Get-ChildItem -LiteralPath $A -Directory | Where-Object {$_.Name -notin 'sce_module','source'}){ try { [void](New-Item -ItemType Junction -Path "$T\app0\$($d.Name)" -Target $d.FullName) } catch { throw (L 'junction_fail' @($Racine)) } }
+ $A=$c.app0; CopierCodeJeu $c $T
+ foreach($d in Get-ChildItem -LiteralPath $A -Directory | Where-Object {$_.Name -notin 'sce_module','source','decrypted'}){ try { LierDossier "$T\app0\$($d.Name)" $d.FullName } catch { throw ((L 'junction_fail' @($Racine))+" [$($d.Name)] "+$_.Exception.Message) } }
  foreach($f in Get-ChildItem -LiteralPath $A -File | Where-Object {$_.Name -ne 'eboot.bin' -and $_.Name -notlike '*.bak*' -and $_.Name -notlike '*.avant*' -and $_.Name -ne '.complet'}){ Copy-Item -LiteralPath $f.FullName -Destination "$T\app0" }
  [IO.File]::WriteAllText("$T\app0\PackageCmdLineArgs.txt","+cp11_callHomeLockDownEnabled=false`r`n",[Text.Encoding]::ASCII)   # demarrage normal du jeu, sans menu de developpement
  Dire 'conversion' (L 'converting') 0
@@ -259,9 +395,9 @@ try {
  }
  $exeSha=Sha $exe
  foreach($n in 'libgcc_s_seh-1.dll','libstdc++-6.dll','libwinpthread-1.dll','mimalloc.dll','mimalloc-redirect.dll'){ Copy-Item -LiteralPath "$Moteur\dll\$n" $T }
- foreach($k in @('libs',"$Moteur\libs"),@('_sd',"$Racine\donnees\sauvegardes"),@('_sd_mem',"$Racine\donnees\sauvegardes-memoire"),@('_trophy',"$Racine\donnees\trophees"),@('_PipelineCache',"$Racine\donnees\shaders"),@('streamline',"$Racine\nvidia"),@('dlss',"$Racine\nvidia")){ [void](New-Item -ItemType Directory -Force $k[1]); [void](New-Item -ItemType Junction -Path "$T\$($k[0])" -Target $k[1]) }
+ foreach($k in @('libs',"$Moteur\libs"),@('_sd',"$Racine\donnees\sauvegardes"),@('_sd_mem',"$Racine\donnees\sauvegardes-memoire"),@('_trophy',"$Racine\donnees\trophees"),@('_PipelineCache',"$Racine\donnees\shaders"),@('streamline',"$Racine\nvidia"),@('dlss',"$Racine\nvidia")){ [void](New-Item -ItemType Directory -Force $k[1]); LierDossier "$T\$($k[0])" $k[1] }
  [void](New-Item -ItemType Directory -Force "$T\data","$T\hostapp")
- [IO.File]::WriteAllText("$T\fabrique.json",([ordered]@{archstone='0.1';date=(Get-Date).ToString('s');source=$Source;app0=$A;exe=$exeSha}|ConvertTo-Json),(New-Object Text.UTF8Encoding $false))
+ [IO.File]::WriteAllText("$T\fabrique.json",([ordered]@{archstone='0.1';installationId=[guid]::NewGuid().ToString('N');date=(Get-Date).ToString('s');source=$Source;app0=$A;exe=$exeSha}|ConvertTo-Json),(New-Object Text.UTF8Encoding $false))
  # mise en place en une fois
  if(Test-Path -LiteralPath $Jeu){ $v="$Racine\jeu.precedent"; Effacer $v; Move-Item -LiteralPath $Jeu $v }
  Move-Item -LiteralPath $T $Jeu

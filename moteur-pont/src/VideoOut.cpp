@@ -630,21 +630,28 @@ Presenter& WindowInit(uint32_t width, uint32_t height) {
     g_avancement = std::jthread([&presenter](std::stop_token fin) {
         using Horloge = std::chrono::steady_clock;
         const auto debut = Horloge::now();
-        auto dernier = debut;
         auto visible = debut;              // la fenetre est a l'ecran
-        bool fenetre = false, vu = false, fini = false;
+        bool fenetre = false, fini = false;
         double total = 0, reel = 0;
         // (Fate, 23/12 15h49 : la barre commence a 95 %) la relecture prend moins d'une seconde, avant meme que la fenetre arrive : la barre part de
         // zero quand la fenetre est la, suit le vrai travail et ne va jamais plus vite que deux secondes pour tout l'ecran.
         while (!fin.stop_requested() && Horloge::now() - debut < std::chrono::minutes(5)) {
             const auto t = Horloge::now();
             const auto p = presenter.Renderer().GetPipelineCache().GetPrefetchProgress();
-            if (p.label != nullptr && p.total != 0) {
+            // The startup worker publishes its phase before CreateVulkan returns.
+            // A null label means only optional background prefetch (or no work)
+            // remains. Do not wait for a timeout on the first launch.
+            if (!fini && p.label == nullptr) {
+                fini = true;
+                reel = 1.0;
+                std::fprintf(stderr, "[startup] ready, recorded=%d, background=%zu/%zu\n",
+                             total > 0 ? 1 : 0, p.done, p.total);
+            } else if (!fini && p.total != 0) {
                 const bool pipelines = std::strstr(p.label, "pipelines") != nullptr;
-                total = std::max(total, static_cast<double>(p.total)); vu = true; dernier = t;
+                total = std::max(total, static_cast<double>(p.total));
                 const double f = static_cast<double>(p.done) / static_cast<double>(p.total);
-                reel = std::max(reel, pipelines ? 0.5 + f * 0.5 : f * 0.5);
-            } else if ((vu && t - dernier > std::chrono::milliseconds(600)) || t - debut > std::chrono::seconds(10)) { fini = true; reel = 1.0; }   // (un blanc entre les deux etapes ne compte pas)
+                reel = std::max(reel, std::min(0.99, pipelines ? 0.5 + f * 0.5 : f * 0.5));
+            }
             if (!fenetre) {
                 auto& etat = KytyShim::Present::State();
                 std::lock_guard verrou(etat.mutex);

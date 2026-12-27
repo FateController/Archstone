@@ -1,10 +1,10 @@
 # Archstone
 
-**Demon's Souls (PS5) on PC — native Windows port (v0.1 beta).**
+**Demon's Souls (PS5) on PC — native Windows port (v0.1.7 beta).**
 
 Archstone converts *your own decrypted copy* of the game into a native Windows executable on your PC and replaces the console's graphics driver with a high-performance Vulkan renderer.
 
-> **No game files are included in this repository or in any release.** No executable, shader, texture, audio, or encryption key from the game is distributed. You must provide your own legally obtained, decrypted copy of Demon's Souls (`PPSA01341`, version `01.007.000`).
+> **No game files are included in this repository or in any release.** No executable, shader, texture, audio, or encryption key from the game is distributed. You must provide your own legally obtained, decrypted copy of Demon's Souls, version `01.007.000`.
 
 ---
 
@@ -23,8 +23,8 @@ Archstone converts *your own decrypted copy* of the game into a native Windows e
 - **Automatic Controller & Keyboard Prompts** — All 24 in-game button icons switch live between **PlayStation**, **Xbox**, and **Keyboard & Mouse** based on your last input, styled to match the original UI.
 - **4 VRAM Texture Quality Tiers** — `Max (PS5)`, `High (8 GB)`, `Medium (6 GB, -3.8 GB VRAM)`, and `Low (4 GB, -4.0 GB VRAM)` alongside synchronized presets (`Low / Medium / High / Ultra`) for both high-end and modest GPUs.
 - **Clean FPS Overlay** — Minimalist corner FPS counter with color-coded `Base XX` real frame rate, frame time, 1% lows, and clean `DLSS FG / FSR 3 FG` display when Frame Generation is active.
-- **Parallel Shader Precompilation & Auto-Updater** — Multi-core precompilation from your own game files to eliminate gameplay shader stutter, plus built-in GitHub Release update checking and one-click in-launcher updates.
-- **ThinLTO + Native Windows PGO Engine** — Optimized Vulkan translation layer (`~21 MB` driver module) with multi-threaded command weaving and CPU visibility culling.
+- **Shader Preparation & Auto-Updater** — Prepares shaders from your own game files, using several CPU cores, to reduce stutter in game. Interrupted work resumes where it stopped. Archstone checks GitHub Releases for updates and installs them when you click **Update**.
+- **ThinLTO + Native Windows PGO Engine** — Optimized Vulkan translation layer with multi-threaded command weaving and CPU visibility culling.
 
 ---
 
@@ -53,28 +53,51 @@ Measured in Boletaria Palace (1-1), **1440p native Ultra** (no upscaling, 0 gene
 
 ## Installation
 
-**[Download Archstone 0.1.6 beta (`Archstone-0.1.6-beta.zip`, 83.7 MB)](https://github.com/FateController/Archstone/releases/download/v0.1.6-beta/Archstone-0.1.6-beta.zip)** — SHA-256 prefix: `73D190FA`
+**[Download Archstone 0.1.7 beta (`Archstone-0.1.7-beta.zip`, 82.5 MB)](https://github.com/FateController/Archstone/releases/download/v0.1.7-beta/Archstone-0.1.7-beta.zip)**
 
-1. Download `Archstone-0.1.6-beta.zip` above (or from the [Releases page](https://github.com/FateController/Archstone/releases/tag/v0.1.6-beta)).
+SHA-256: `2261C4B77495D5725E9E095C1951E5FEDBC51AA6DA4D96D5B482BEC625633DF4`
+
+1. Download `Archstone-0.1.7-beta.zip` above (or from the [Releases page](https://github.com/FateController/Archstone/releases)).
 2. Extract the archive anywhere on an **NTFS** drive.
 3. Run `Archstone.exe`. The launcher detects your game copy automatically (or lets you select its folder).
-4. Archstone verifies your copy and builds the native Windows executable locally. Your original game files are only read and never modified.
+4. Archstone verifies your copy and builds the native Windows executable locally. Your original game files are only read and never modified. Keep them in place: the installed game still reads its data from that folder.
+5. Archstone prepares the shaders. **Prepare every world now** gives the smoothest result but takes longer (about 55 minutes on a Ryzen 5 7600X). Leave it unchecked for a shorter setup.
 
 | Game Copy Format | Status |
 | --- | --- |
-| Extracted folder | Tested |
+| Extracted folder | Tested (EU). A US copy was confirmed working by a player. |
 | `.zar`, `.pkg`, `.ffpkg`, `.ffpfs`, `.ffpfsc`, `.exfat` | Detected and extracted automatically (untested on full retail dumps) |
 | `.zip`, `.rar`, `.7z` | Extract first |
+
+### Updating
+
+Open `Archstone.exe` and click **Update** when the banner appears, or use **Help → Check for updates** in the launcher. This also works from the welcome screen if a previous setup failed. Your converted game, saves, settings, shaders and DLSS files are kept.
 
 > **NVIDIA DLSS:** DLSS binaries are not redistributed in Archstone. On RTX cards, the launcher offers to download them directly from NVIDIA after you accept NVIDIA's license.
 
 ---
 
-## Troubleshooting & Known Limits
+## Troubleshooting
 
-- **Windows SmartScreen warning:** `Archstone.exe` is unsigned in beta. Click *More info → Run anyway* after verifying the release SHA-256.
-- **First launch / shader preparation:** Preparing shaders on first launch takes several minutes depending on your CPU. Updating your GPU driver will trigger shader re-preparation.
-- **Bug reports:** This is an early beta (`v0.1`). When opening an issue, please include your CPU, GPU, VRAM, Windows version, and attach the log file generated by the launcher (`donnees/journaux/`).
+- **"Game copy is incomplete" (`misc`):** Fixed in v0.1.7 for a common case. Some extraction tools skip empty files, and earlier versions required one inside `misc`. Update, then select the same folder again. If a file is really missing, the message now names it.
+- **Crash before the first image on NVIDIA:** v0.1.7 adds a safeguard for a driver fault seen on some cards. If the game still closes at startup, please report it with your driver version and logs.
+- **Shader preparation failed:** Click **Try again**. Finished work is kept. **Play anyway** opens the launcher without the prepared shaders, so expect more stutter.
+- **Encrypted game files:** Archstone cannot decrypt retail files and does not provide any decryption tool.
+- **Windows SmartScreen warning:** `Archstone.exe` is not signed. Check the SHA-256 above before choosing *More info → Run anyway*.
+- **GPU driver updates:** A new driver may require the shaders to be prepared again.
+
+## Known Issues
+
+- Flickering in Soul Form and when collecting souls.
+- Black screen or freeze reported by a player in world 3-2 (Tower of Latria).
+- Short stutters when loading a level or entering a new area.
+- AMD and Intel GPUs have not been tested. Archstone is Windows-only.
+
+## Reporting a Bug
+
+[Open an issue](https://github.com/FateController/Archstone/issues) with your Archstone version, game ID (`PPSA…`), CPU, GPU, driver version and Windows version. For a crash, attach the matching `jeu-*.err` **and** `jeu-*.out` files from `donnees/journaux/`. Remove personal paths first, and never upload game files.
+
+> **Stay safe:** Archstone is only distributed through this repository. Never run a command posted in a comment, even if it claims to fix a bug.
 
 ---
 

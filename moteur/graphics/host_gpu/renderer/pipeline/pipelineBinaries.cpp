@@ -94,13 +94,29 @@ bool UseKeyThunk() {
 #endif
 
 // vkGetPipelineKeyKHR (`info` null: the global key); not loaded: VK_ERROR_FEATURE_NOT_PRESENT.
+#if defined(_WIN64) && defined(__x86_64__) && defined(__GNUC__)
+// A driver query can return with a damaged nonvolatile register (observed
+// in RDI on Windows). Give the call its own unwindable Win64 frame. The
+// post-call barrier forces save/restore and prevents a tail call.
+[[gnu::noinline]] static VkResult ArchstoneQueryKey(PFN_vkGetPipelineKeyKHR query, VkDevice device,
+                                                  const VkPipelineCreateInfoKHR* info, VkPipelineBinaryKeyKHR* key) {
+	VkResult result = query(device, info, key);
+	__asm__ volatile("" : "+a"(result) : : "rbx", "rsi", "rdi", "r12", "r13", "r14", "r15", "memory");
+	return result;
+}
+#endif
+
 VkResult GetPipelineKey(vk::Device device, const VkPipelineCreateInfoKHR* info, VkPipelineBinaryKeyKHR* key,
                         PFN_vkGetPipelineKeyKHR get_key = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPipelineKeyKHR) {
 	if (get_key == nullptr) return VK_ERROR_FEATURE_NOT_PRESENT;
 #if defined(__linux__) && defined(__x86_64__)
 	if (UseKeyThunk()) return CallPipelineKeySaving(get_key, static_cast<VkDevice>(device), info, key);
 #endif
+#if defined(_WIN64) && defined(__x86_64__) && defined(__GNUC__)
+	return ArchstoneQueryKey(get_key, static_cast<VkDevice>(device), info, key);
+#else
 	return get_key(device, info, key);
+#endif
 }
 
 } // namespace

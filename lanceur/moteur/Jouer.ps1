@@ -19,7 +19,7 @@ if(!(Test-Path -LiteralPath "$Jeu\fabrique.json")){ throw (LJ 'not_installed') }
 $fab=[IO.File]::ReadAllText("$Jeu\fabrique.json") | ConvertFrom-Json
 if(!(Test-Path -LiteralPath "$($fab.app0)\sce_sys\param.json")){ throw (LJ 'copy_missing_drive' @($fab.app0)) }
 if((Get-FileHash -LiteralPath "$Jeu\DSRemake.exe").Hash -ne $fab.exe){ throw (LJ 'exe_changed') }
-if(@(Get-Process DSRemake -ErrorAction SilentlyContinue).Count){ throw (LJ 'game_running') }
+if(@(Get-Process DSRemake -ErrorAction SilentlyContinue | Where-Object { $_.HasExited -ne $true }).Count){ throw (LJ 'game_running') }
 [void](New-Item -ItemType Directory -Force $R,"$Don\journaux")
 $dlssLa=(Test-Path -LiteralPath "$Racine\nvidia\nvngx_dlss.dll") -and (Test-Path -LiteralPath "$Racine\nvidia\sl.interposer.dll")
 if(!(Test-Path -LiteralPath "$R\reconstruction.txt")){   # tout premier lancement : reglages choisis selon le PC
@@ -35,7 +35,13 @@ $h=$sortie; if($tech -ne '0'){ $m=if($tech -eq '2'){$sl}else{$fs}; $h=if($m){ Ge
 $E.ARCHSTONE_PRO_OUTPUT="$sortie"; $E.KYTY_RENDER_HEIGHT="$h"; $E.APS5_SL_MODE="$sl"; $E.APS5_FSR_MODE="$fs"; $E.APS5_DLSS_PRESET=& $l 'dlss-preset' '[0-3]' '0'; $E.APS5_FSR_SHARP_PERCENT=& $l 'fsr-sharp' '\d{1,2}|100' '80'
 $E.ARCHSTONE_NEXT_UPSCALER=$tech; $E.APS5_UPSCALER_CHOICE=@{'0'='2';'1'='1';'2'='0'}[$tech]; $E.KYTY_PSSR_UPSCALER=if($tech -eq '1'){'fsr'}else{'dlss'}
 $E.ANYPS5_FPS_LIMIT=& $l 'fps-limit' '0|30|60|120|144|165|240' '0'; $E.ANYPS5_FULLSCREEN=& $l 'fullscreen' '[01]' '1'; $E.KYTY_PRESENT_MODE=& $l 'present-mode' 'immediate|mailbox|fifo' 'immediate'
-$E.ARCHSTONE_OMBRES_LAMPES='1'; $E.ARCHSTONE_LANG=if($Langue -like 'fr*'){'fr'}else{'en'}; $E.ARCHSTONE_SKIP_INTRO=& $l 'skip-intro' '[01]' '0'
+# Same order as MenuI18n::kLangNames. Pass the launcher choice to F1 on every start.
+$codesF1=@('en','fr','es','de','it','pt','pl','nl','ru','ja','ko','zh-Hans','zh-Hant')
+$codeF1=($Langue -split '-')[0].ToLowerInvariant()
+if($codeF1 -eq 'zh'){ $codeF1=if($Langue -match '^zh-(Hant|TW|HK|MO)'){'zh-Hant'}else{'zh-Hans'} }
+$indexF1=[Math]::Max(0,[array]::IndexOf($codesF1,$codeF1))
+$E.ARCHSTONE_LANG=$codesF1[$indexF1]
+$E.ARCHSTONE_OMBRES_LAMPES='1'; $E.ARCHSTONE_SKIP_INTRO=& $l 'skip-intro' '[01]' '0'
 foreach($k in 'MASTER','MUSIC','VOICE','SPEAKER','CAM','INV','DZL','DZR','VIB','TRIG','MOUSE','KEY','SIZE','COMPACT','PAGES','ANISO','TEX_QUALITY','TEX_LOD'){ $v=& $l "ARCH_$k" '[0-9]{1,3}' ''; if($v -ne ''){$E["ARCH_$k"]=$v} }
 # [vram-reduce] (24/12) Qualite des textures -> vrai saut de mips Vulkan prouve (0=Max PS5, 1=Haute 8Go prefix, 2=Moyenne 6Go -3.8Go, 3=Basse 4Go -4.0Go)
 $tq = if($E.Contains('ARCH_TEX_QUALITY')){ [int]$E['ARCH_TEX_QUALITY'] } else { 0 }
@@ -47,7 +53,7 @@ $E.ARCH_PRESET=& $l 'preset' '[0-4]' '4'
 if(!$dlssLa){ foreach($k in 'APS5_SL_VULKAN','APS5_SL_EVALUATE'){$E[$k]='0'} }
 [IO.File]::WriteAllText("$R\render-height.txt","$h",[Text.Encoding]::ASCII); [IO.File]::WriteAllText("$R\render-base.txt","$sortie",[Text.Encoding]::ASCII)
 $ov="$Loc\overlay.txt"; if(!(Test-Path -LiteralPath $ov)){ [IO.File]::WriteAllText($ov,"1 0 1`r`n",[Text.Encoding]::ASCII) }
-[IO.File]::WriteAllText("$Loc\menu-language.ini","[Menu]`r`nFrench=$([int]($Langue -like 'fr*'))`r`n",[Text.Encoding]::ASCII)
+[IO.File]::WriteAllText("$Loc\menu-language.ini","[Menu]`r`nLang=$indexF1`r`nFrench=$([int]($indexF1 -eq 1))`r`n",[Text.Encoding]::ASCII)
 Copy-Item -LiteralPath "$Moteur\acb-image.txt" "$Loc\acb-image.txt" -Force
 $E.APS5_TIME_DIAG='1'   # [temps-jeu] (Fate, 22/12 17h42 : le jeu commence parfois au ralenti) vitesse du jeu contre le temps reel, toutes les 5 s dans le journal ; mesure seulement
 $E.APS5_LEVER_DIR=$R; $E.APS5_ACB_LIVE="$Loc\acb-image.txt"; $E.KYTY_DLSS_FOLDER="$Jeu\dlss"; $E.LOCALAPPDATA=$Don; $E.TEMP=$Don; $E.TMP=$Don
