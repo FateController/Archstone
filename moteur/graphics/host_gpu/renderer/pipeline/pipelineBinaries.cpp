@@ -101,7 +101,7 @@ bool UseKeyThunk() {
 [[gnu::noinline]] static VkResult ArchstoneQueryKey(PFN_vkGetPipelineKeyKHR query, VkDevice device,
                                                   const VkPipelineCreateInfoKHR* info, VkPipelineBinaryKeyKHR* key) {
 	VkResult result = query(device, info, key);
-	__asm__ volatile("" : "+a"(result) : : "rbx", "rsi", "rdi", "r12", "r13", "r14", "r15", "memory");
+	__asm__ volatile("" : "+a"(result) : : "rbx", "rbp", "rsi", "rdi", "r12", "r13", "r14", "r15", "memory");
 	return result;
 }
 #endif
