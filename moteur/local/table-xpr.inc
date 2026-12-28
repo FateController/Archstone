@@ -127,6 +127,7 @@ struct RenderExecutor::TableImageSet {
 	uint64_t              bda_generation = 0;
 	// [f1-direct] (24/12) ReglagesVif::g_samplers_gen quand les samplers du set ont ete choisis (aniso / qualite / finesse / rapport).
 	uint64_t              samplers_generation = 0;
+	std::atomic<uint64_t> icones_generation {0}; // [icones-0112] ReglagesVif::g_icones_gen quand ses icones de boutons ont ete choisies
 	// Proven current in that frame under those registrations, by role (RenderExecutor::Role: [0] also the frame it was
 	// made or refused in); used in that frame (by any executor).
 	uint64_t validated_frame  = UINT64_MAX; // (role 0's; roles 1..: roles)
@@ -1622,6 +1623,7 @@ RenderExecutor::TableImageSet* RenderExecutor::TableResolveSet(CommandBuffer& bu
 			spec->proposed_sets.back().check = [owner, raw] {
 				if (raw->bda_generation != BufferCache::BdaTableGeneration()) return false;
 				if (raw->samplers_generation != ReglagesVif::g_samplers_gen.load(std::memory_order_relaxed)) return false;
+				if (raw->icones_generation.load(std::memory_order_acquire) != ReglagesVif::g_icones_gen.load(std::memory_order_relaxed)) return false;
 				auto& textures = owner->m_context.GetTextureCache();
 				for (const auto& dep: raw->images) {
 					const auto* image = textures.m_slot_images.try_get(dep.id);
@@ -1833,6 +1835,8 @@ RenderExecutor::TableImageSet* RenderExecutor::TableResolveSet(CommandBuffer& bu
 		runtimes[0] = &compute_info.stage;
 	}
 	std::array<PreparedBindings, 2>                prepared;
+	// Stamp before selecting views. An icon discovered during binding must trigger validation.
+	set->icones_generation.store(ReglagesVif::g_icones_gen.load(std::memory_order_acquire), std::memory_order_relaxed);
 	TextureCache::t_pending_images_ok = spec != nullptr && WorkerImagesOn(); // (spec_worker_images)
 	for (uint32_t st = 0; st < stages; ++st) PrepareBindingsInto(*runtimes[st], prepared[st]);
 	for (uint32_t st = 0; st < stages; ++st) RebindImages(prepared[st]);
@@ -2154,6 +2158,12 @@ bool RenderExecutor::TableValidateSet(TableImageSet& set) {
 	const auto resolution = textures.ResolutionEpoch();
 	if (set.bda_generation != BufferCache::BdaTableGeneration()) return false; // (the page table grew since)
 	if (set.samplers_generation != ReglagesVif::g_samplers_gen.load(std::memory_order_relaxed)) return false; // [f1-direct] aniso/qualite/finesse change
+	// [icones-0112] Manette / clavier change, ou icone reconnue depuis : seul un jeu qui contient une icone de bouton est refait.
+	if (const auto icones = ReglagesVif::g_icones_gen.load(std::memory_order_acquire); set.icones_generation.load(std::memory_order_acquire) != icones) [[unlikely]] {
+		for (const auto& dep: set.images)
+			if (const auto* image = textures.m_slot_images.try_get(dep.id); image != nullptr && image->button_icon_id >= 0) return false;
+		if (Role() == 0 && Spec::Current() == nullptr) set.icones_generation.store(icones, std::memory_order_release);
+	}
 	// (A worker's proof is never older than role 0's latest: the registrations since role 0's are what can have moved
 	// the views; its own stays where its last pass left it otherwise, and a registration after it failed it for good.)
 	if (Role() != 0) {
@@ -2678,7 +2688,10 @@ RenderExecutor::TableImageSet* RenderExecutor::TableSet(CommandBuffer& buffer, T
 		// TableValidateSet would find it with nothing to write but its stamps, or its validation is a need of the
 		// turn's. Its last use and the pair's last sets are the turn's stamps.
 		if (set->refused || set->bda_generation != BufferCache::BdaTableGeneration()) return nullptr;
-		if (!scratch.SetProven(*this, *set)) scratch.NoteNeed(Weave::NeedKind::Validate, nullptr, set, 0);
+		// A cached proof of image residency says nothing about the selected button artwork.
+		if (set->icones_generation.load(std::memory_order_acquire) != ReglagesVif::g_icones_gen.load(std::memory_order_acquire) ||
+		    !scratch.SetProven(*this, *set))
+			scratch.NoteNeed(Weave::NeedKind::Validate, nullptr, set, 0);
 		return set;
 	}
 	auto&       table = TableOf<P>();

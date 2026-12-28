@@ -1187,6 +1187,13 @@ void CoolHotReads() {
 void DropHotReadsBacking(uint64_t b,uint64_t size) {
 	if (ReadGuardsOn()) Guards().drop(b,size);
 }
+// [rendre-0112] (Rendre.hpp) VirtualUnlock sur une page non verrouillee la sort du jeu de pages ; sur une page chaude il ouvrirait la porte
+// que la garde doit tenir fermee.
+void SortirDuJeuDePages(const uint8_t* fond,uint64_t size) {
+	const auto sortir=[](uint64_t b,uint64_t n) { (void)VirtualUnlock(reinterpret_cast<void*>(b),n); };
+	if (ReadGuardsOn()) Guards().trim(reinterpret_cast<uint64_t>(fond),size,sortir);
+	else sortir(reinterpret_cast<uint64_t>(fond),size);
+}
 bool RearmerGarde(uint64_t address) noexcept {
 	return IsGpuAddressRange(address,1) && ReadGuardsOn() && Guards().rearm(address & ~uint64_t{4095});
 }

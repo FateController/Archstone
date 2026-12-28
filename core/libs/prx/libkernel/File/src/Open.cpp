@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include "../../../../../ResolutionTrace.hpp"
@@ -490,6 +491,13 @@ std::vector<std::pair<std::string, std::string>> GameOptions() {
         if (avec('a')) out.emplace_back("cp11_debug_skipAutoSaveInfoDialog", "true");
         if (avec('r')) out.emplace_back("cp11_networking_skipNetworkCheckStep", "true");
     }
+    // [tri-0112] Le jeu trie ses triangles un par un sur la carte (doIndexBufferCulling) : environ 2 800 calculs de plus par image a
+    // Boletaria, 1 400 au Nexus, tous traduits par le fil Kyty.Gpu. Coupe. Le gain du 23/12 n'etait que dans le fichier du jeu de Fate,
+    // jamais dans la version des joueurs. options-jeu.txt (doIndexBufferCulling=true) ou ARCHSTONE_TRI_TRIANGLES=1 le remet.
+    const char* tri = std::getenv("ARCHSTONE_TRI_TRIANGLES");
+    if ((tri == nullptr || tri[0] != '1') &&
+        std::none_of(out.begin(), out.end(), [](const auto& o) { return o.first == "doIndexBufferCulling"; }))
+        out.emplace_back("doIndexBufferCulling", "false");
     // [vram-pool] (24/12) Qualite textures (0=Max PS5, 1=Haute 8 Go, 2=Moyenne 6 Go, 3=Basse 4 Go) :
     // complete KYTY_TEXTURE_REDUCE/PREFIX en plafonnant le pool natif texturePoolSizeMiBs au lancement.
     if (const char* tq = std::getenv("ARCH_TEX_QUALITY"); tq != nullptr && tq[0] >= '1' && tq[0] <= '3') {

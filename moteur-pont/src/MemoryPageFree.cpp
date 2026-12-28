@@ -12,8 +12,11 @@
 //  - le fil part avec le moteur graphique et s'arrete avant lui (Memoire.cpp, InstallGpuResources) ;
 //  - eteint sauf KYTY_ENGINE_FREE=giveback (rendre) ou =walk (lire seulement, ne rend rien) ou =low
 //    (rendre seulement quand Windows a moins de 2,5 Gio libres, jusqu'a 3,5). Jouer.ps1 l'allume selon la RAM.
+//  - [rendre-0112] un bloc n'est oublie par le moteur que sur le fil de la carte, le verrou du jeu pris et le bloc revu libre :
+//    repris par le jeu entre-temps, il ne perd rien. Les pages chaudes de la garde ne sont jamais deverrouillees d'ici.
 // Au moindre ecart entre les listes lues et les compteurs du jeu, plus rien n'est rendu jusqu'a la fin de la partie.
 #include "RamEssai.hpp"
+#include "Rendre.hpp"
 #include "loader/demonsSoulsPageFree.h"
 
 #ifndef RENDRE_BANC
@@ -76,33 +79,56 @@ bool Prendre(int patience_ms) {
 }
 void Lacher() { __atomic_store_n(reinterpret_cast<uint64_t*>(g_verrou), 0, __ATOMIC_RELEASE); }
 
-bool Lisible(uint64_t a, uint64_t taille) {
+bool Lisible(uint64_t a, uint64_t taille, bool ecrire = false, uint64_t* debut = nullptr, uint64_t* fin = nullptr) {
 	MEMORY_BASIC_INFORMATION i {};
 	if (VirtualQuery(reinterpret_cast<const void*>(a), &i, sizeof(i)) != sizeof(i) || i.State != MEM_COMMIT) return false;
-	if ((i.Protect & PAGE_GUARD) != 0 || (i.Protect & 0xffu) == PAGE_NOACCESS || (i.Protect & 0xffu) == PAGE_EXECUTE) return false;
-	return a + taille <= reinterpret_cast<uint64_t>(i.BaseAddress) + i.RegionSize;
+	const auto droit = i.Protect & 0xffu;
+	if ((i.Protect & PAGE_GUARD) != 0 || droit == PAGE_NOACCESS || droit == PAGE_EXECUTE) return false;
+	if (ecrire && droit != PAGE_READWRITE && droit != PAGE_WRITECOPY && droit != PAGE_EXECUTE_READWRITE && droit != PAGE_EXECUTE_WRITECOPY) return false;
+	const auto base = reinterpret_cast<uint64_t>(i.BaseAddress), bout = base + i.RegionSize;
+	if (debut != nullptr) *debut = base;
+	if (fin != nullptr) *fin = bout;
+	return a + taille <= bout;
 }
-bool Pointeur(uint64_t p, bool verifie) {
-	const bool place = (p >= 0x100000000ull && p < (uint64_t {1} << 40u)) || (p >= g_image && p + 0x80 <= g_image_fin);
-	return place && (p & 7u) == 0 && (!verifie || Lisible(p, 0x80));
+// [rendre-0112] Les zones vues lisibles pendant UN parcours, verrou du jeu pris : tout est verifie a chaque tour, une question a Windows
+// par zone et non par lien.
+class Zones {
+public:
+	bool Contient(uint64_t a, uint64_t taille) {
+		for (const auto& [debut, fin]: m_zones)
+			if (a >= debut && a + taille <= fin) return true;
+		uint64_t debut = 0, fin = 0;
+		if (!Lisible(a, taille, false, &debut, &fin)) return false;
+		m_zones[m_suivante++ % m_zones.size()] = {debut, fin};
+		return true;
+	}
+private:
+	std::array<std::pair<uint64_t, uint64_t>, 16> m_zones {};
+	size_t                                        m_suivante = 0;
+};
+constexpr uint64_t TailleBloc = 0x80, TailleCompteurs = (Pools - 1) * PoolStride + FreePagesAt + 4;
+bool Pointeur(uint64_t p, uint64_t taille, Zones& zones) {
+	const bool place = (p >= 0x100000000ull && p < (uint64_t {1} << 40u)) || (p >= g_image && p + taille <= g_image_fin);
+	return place && (p & 7u) == 0 && zones.Contient(p, taille);
 }
 
 struct Bloc { uint64_t descripteur = 0, adresse = 0, taille = 0, tete = 0; };
 struct Totaux { std::array<uint64_t, Pools> blocs {}, pages {}, blocs_jeu {}, pages_jeu {}; };
 
 // (Verrou pris) les blocs libres dont toutes les pages sont en place ; faux si un lien n'est pas comme dans le code lu.
-bool Parcourir(std::vector<Bloc>& blocs, Totaux& t, bool verifie) {
+bool Parcourir(std::vector<Bloc>& blocs, Totaux& t) {
+	Zones          zones;
 	const uint64_t compteurs = Lire(g_compteurs);
-	if (!Pointeur(compteurs, verifie)) return false;
+	if (!Pointeur(compteurs, TailleCompteurs, zones)) return false;
 	for (uint64_t p = 0; p < Pools; p++) {
 		const uint64_t fiche = compteurs + p * PoolStride, tete = fiche + FreeHeadAt;
 		t.blocs_jeu[p] = Lire32(fiche + FreeCountAt);
 		t.pages_jeu[p] = Lire32(fiche + FreePagesAt);
 		uint64_t noeud = Lire(fiche + FreeFirstAt);
 		for (uint64_t pas = 0; noeud != tete; pas++) {
-			if (pas > 1'000'000 || !Pointeur(noeud, verifie)) return false;
+			if (pas > 1'000'000 || !Pointeur(noeud, NodeAt, zones)) return false;
 			const uint64_t d = Lire(noeud);
-			if (!Pointeur(d, verifie) || d + NodeAt != noeud || Lire(d + ListAt) != tete) return false;
+			if (!Pointeur(d, TailleBloc, zones) || d + NodeAt != noeud || Lire(d + ListAt) != tete) return false;
 			const uint64_t taille = Lire(d + SizeAt), place = Lire(d + MappedAt);
 			t.blocs[p]++;
 			t.pages[p] += place >> 16u;
@@ -111,6 +137,26 @@ bool Parcourir(std::vector<Bloc>& blocs, Totaux& t, bool verifie) {
 		}
 	}
 	return true;
+}
+
+// (Verrou pris) le bloc est encore celui du parcours, dans la meme liste libre, toutes ses pages en place.
+bool EncoreLibre(const Bloc& b) {
+	return Lire(b.descripteur + ListAt) == b.tete && Lire(b.descripteur + AddressAt) == b.adresse && Lire(b.descripteur + SizeAt) == b.taille &&
+	       Lire(b.descripteur + MappedAt) == b.taille && Lire(b.descripteur + NodeAt) == b.descripteur;
+}
+
+// [rendre-0112] L'oubli par le moteur, sur le fil de la carte. Avant, il se faisait sans le verrou du jeu : un bloc repris juste avant
+// pouvait perdre ce que la carte venait d'y ecrire. Ce fil ne patiente jamais longtemps pour le verrou : le jeu peut l'attendre, lui.
+enum class Oubli { Occupe, Repris, Refuse, Fait };
+struct Demande { const Bloc* bloc = nullptr; uint64_t debut = 0, taille = 0, ns = 0; Oubli oubli = Oubli::Occupe; };
+void Oublier(void* p) {
+	auto&         d     = *static_cast<Demande*>(p);
+	const int64_t debut = Ns();
+	if (Prendre(0)) {
+		d.oubli = !EncoreLibre(*d.bloc) ? Oubli::Repris : Memoire::OublierBlocLibre(d.bloc->adresse + d.debut, d.taille) ? Oubli::Fait : Oubli::Refuse;
+		Lacher();
+	}
+	d.ns = static_cast<uint64_t>(Ns() - debut);
 }
 
 // (Verrou pris, bloc revu libre) les octets jetes, a zero dans les deux vues. Vrai s'il reste a sortir les pages de la vue du jeu.
@@ -152,7 +198,7 @@ DWORD WINAPI Boucle(void*) {
 	(void)SetThreadDescription(GetCurrentThread(), L"Archstone.Rendre");
 	// (valeurs de l'amont, mesurees sur ses PC de 16 Go : morceaux de 64 Kio, 128 Mio par tour, bloc libre depuis 15 tours,
 	// verrou tenu 50 ms au plus par tour, pause de 30 s a 2 min quand Windows est lent)
-	constexpr uint64_t Morceau = uint64_t {64} << 10u, ParTour = uint64_t {128} << 20u;
+	constexpr uint64_t Morceau = uint64_t {64} << 10u, ParTour = uint64_t {128} << 20u, Tranche = uint64_t {2} << 20u;
 	constexpr uint64_t VerrouNs = 8'000'000, LentNs = 2'000'000, MoyenneNs = 1'000'000, SondeNs = 2'000'000;   // [attente-0110] (amont : 50, 20 et 8 ms)
 	constexpr uint64_t Pause = 15, PauseMax = 60;
 	BloquesLibres::Cuaderno            carnet(true, true);
@@ -161,16 +207,16 @@ DWORD WINAPI Boucle(void*) {
 	std::vector<std::pair<const uint8_t*, uint64_t>> a_sortir;
 	bool                               manque = false;
 	uint64_t tour = 0, total = 0, periode = 0, tenu = 0, tenu_max = 0, pause = Pause, reprise = 0, lents = 0, pauses = 0;
+	uint64_t carte = 0, carte_max = 0, repris = 0, refuses = 0, occupes = 0;   // [rendre-0112]
 	int64_t  bilan = Ns() + 30'000'000'000;
 	while (WaitForSingleObject(g_fin, 2000) == WAIT_TIMEOUT) {
 		if (Lire(g_compteurs) == 0) continue;   // l'allocateur du jeu n'existe pas encore
 		tour++;
 		blocs.clear();
 		Totaux     t;
-		const bool verifie = tour <= 3;
 		if (!Prendre(50)) continue;
 		const int64_t debut  = Ns();
-		const bool    lu     = Parcourir(blocs, t, verifie);
+		const bool    lu     = Parcourir(blocs, t);
 		Lacher();
 		tenu_max         = std::max<uint64_t>(tenu_max, static_cast<uint64_t>(Ns() - debut));
 		const bool pareil = lu && t.blocs == t.blocs_jeu && t.pages == t.pages_jeu;
@@ -196,22 +242,30 @@ DWORD WINAPI Boucle(void*) {
 			const uint64_t depuis = carnet.Desde(i);
 			const bool     vite   = carnet.Pronto(v);   // rendu avant 30 s, faute de RAM : seulement ce que la carte ne surveille pas
 			if (fini || reste == 0 || tenu_tour >= VerrouNs || g_arret.load(std::memory_order_relaxed)) break;
-			// hors du verrou : les textures et tampons poses sur ce bloc libre sont oublies par le moteur, comme avant une ecriture complete
-			if (vite) {
-				if (Memoire::GuestRangeWatched(b.adresse, b.taille)) { v.otra = v.primera + BloquesLibres::EdadNormal; continue; }
-			} else {
-				Lent::Operation lente("rendre-preparer", b.adresse + depuis, b.taille - depuis);
-				(void)Memoire::TryPrepareHostOverwrite(b.adresse + depuis, b.taille - depuis);
-			}
-			uint64_t duree_bloc = 0, morceaux_bloc = 0;
+			if (vite && Memoire::GuestRangeWatched(b.adresse, b.taille)) { v.otra = v.primera + BloquesLibres::EdadNormal; continue; }
+			uint64_t duree_bloc = 0, morceaux_bloc = 0, oublie = vite ? b.taille : depuis;   // jusqu'ou le moteur a oublie ce bloc
 			for (uint64_t x = depuis; x < b.taille; x += Morceau) {
 				if (reste == 0 || tenu_tour >= VerrouNs || g_arret.load(std::memory_order_relaxed)) break;
 				if (SonderNs() >= SondeNs) { lent = fini = true; break; }
+				if (x >= oublie) {
+					// les textures et tampons poses sur la suite du bloc, 2 Mio a la fois, une demande a la carte toutes les 4 ms au plus
+					if (WaitForSingleObject(g_fin, 4) != WAIT_TIMEOUT) break;
+					Demande d {&b, x, std::min(Tranche, b.taille - x)};
+					Lent::Operation lente("rendre-oublier", b.adresse + x, d.taille);
+					if (!Memoire::SurFilCarte(&Oublier, &d)) { fini = true; break; }
+					lente.Fin();
+					carte += d.ns; carte_max = std::max(carte_max, d.ns);
+					if (d.oubli != Oubli::Fait) {
+						++(d.oubli == Oubli::Repris ? repris : d.oubli == Oubli::Refuse ? refuses : occupes);
+						v.otra = tour + (d.oubli == Oubli::Refuse ? 15 : 1);
+						break;
+					}
+					oublie = x + d.taille;
+				}
 				if (!Prendre(20)) break;
 				Lent::Operation lente("rendre-morceau", b.adresse + x, Morceau);
 				const int64_t pris  = Ns();
-				const bool    libre = Lire(b.descripteur + ListAt) == b.tete && Lire(b.descripteur + AddressAt) == b.adresse && Lire(b.descripteur + SizeAt) == b.taille &&
-				                   Lire(b.descripteur + MappedAt) == b.taille && Lire(b.descripteur + NodeAt) == b.descripteur;
+				const bool    libre = EncoreLibre(b);
 				uint64_t   octets = 0;
 				const auto n      = std::min(Morceau, b.taille - x);
 				a_sortir.clear();
@@ -225,10 +279,10 @@ DWORD WINAPI Boucle(void*) {
 				if (vite && octets == 0) { v.otra = v.primera + BloquesLibres::EdadNormal; break; }
 				carnet.Trozo(i, x + n);
 				if (sortir) (void)VirtualUnlock(reinterpret_cast<void*>(b.adresse + x), n);
-				for (const auto& [p, m]: a_sortir) (void)VirtualUnlock(const_cast<uint8_t*>(p), m);
+				for (const auto& [p, m]: a_sortir) Memoire::SortirDuJeuDePages(p, m);
 				total += octets; periode += octets;
 				reste -= std::min(reste, n);
-				if (duree >= LentNs) { fini = true; break; }
+				if (duree >= LentNs) { lent = fini = true; break; }   // [rendre-0112] deux tours ainsi : pause (partie27 : verrou tenu 7 a 26 ms cinq fois en 10 s)
 				std::this_thread::yield();
 			}
 			carnet.Fin(i, duree_bloc, morceaux_bloc);
@@ -240,11 +294,12 @@ DWORD WINAPI Boucle(void*) {
 			uint64_t libres = 0;
 			uint64_t attend = 0, lents_n = 0;
 			for (size_t i = 0; i < blocs.size(); i++) { libres += blocs[i].taille; if (!carnet.De(i).dado) attend += blocs[i].taille - std::min(blocs[i].taille, carnet.De(i).hecho); lents_n += carnet.De(i).lento ? 1 : 0; }
-			std::fprintf(stderr, "[rendre] %llu blocs libres, %.0f Mio, a rendre encore %.0f, %llu lents%s ; %s %.0f Mio en 30 s, %.0f depuis le debut ; verrou du jeu tenu %.1f ms, %.2f au plus ; %llu pauses\n",
+			std::fprintf(stderr, "[rendre] %llu blocs libres, %.0f Mio, a rendre encore %.0f, %llu lents%s ; %s %.0f Mio en 30 s, %.0f depuis le debut ; verrou du jeu tenu %.1f ms, %.2f au plus ; %llu pauses ; fil de la carte %.1f ms, %.2f au plus, %llu repris, %llu refuses, %llu occupes\n",
 			             static_cast<unsigned long long>(blocs.size()), static_cast<double>(libres) / 1048576.0, static_cast<double>(attend) / 1048576.0, static_cast<unsigned long long>(lents_n), manque ? ", RAM basse" : "", g_rendre ? "rendu" : "lecture seule, rendu", static_cast<double>(periode) / 1048576.0,
-			             static_cast<double>(total) / 1048576.0, static_cast<double>(tenu) / 1e6, static_cast<double>(tenu_max) / 1e6, static_cast<unsigned long long>(pauses));
+			             static_cast<double>(total) / 1048576.0, static_cast<double>(tenu) / 1e6, static_cast<double>(tenu_max) / 1e6, static_cast<unsigned long long>(pauses),
+			             static_cast<double>(carte) / 1e6, static_cast<double>(carte_max) / 1e6, static_cast<unsigned long long>(repris), static_cast<unsigned long long>(refuses), static_cast<unsigned long long>(occupes));
 			std::fflush(stderr);
-			periode = tenu = tenu_max = pauses = 0;
+			periode = tenu = tenu_max = pauses = carte = carte_max = repris = refuses = occupes = 0;
 			bilan   = maintenant + 30'000'000'000;
 		}
 	}
@@ -277,7 +332,7 @@ bool Trouver() {
 	std::memcpy(&c, site + StatsOperandAt, 4);
 	g_verrou    = reinterpret_cast<uint64_t>(site + LockOperandEnd) + static_cast<int64_t>(v);
 	g_compteurs = reinterpret_cast<uint64_t>(site + StatsOperandEnd) + static_cast<int64_t>(c);
-	return Lisible(g_verrou, 8) && Lisible(g_compteurs, 8);
+	return Lisible(g_verrou, 8, true) && Lisible(g_compteurs, 8);
 }
 } // namespace
 

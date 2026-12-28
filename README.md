@@ -1,6 +1,6 @@
 # Archstone
 
-**Demon's Souls (PS5) on PC — native Windows port (v0.1.11 beta).**
+**Demon's Souls (PS5) on PC — native Windows port (v0.1.12 beta).**
 
 Archstone converts *your own decrypted copy* of the game into a native Windows executable on your PC and replaces the console's graphics driver with a high-performance Vulkan renderer.
 
@@ -54,11 +54,11 @@ Measured in Boletaria Palace (1-1), **1440p native Ultra** (no upscaling, 0 gene
 
 ## Installation
 
-**[Download Archstone 0.1.11 beta (`Archstone-0.1.11-beta.zip`, 81.3 MB)](https://github.com/FateController/Archstone/releases/download/v0.1.11-beta/Archstone-0.1.11-beta.zip)**
+**[Download Archstone 0.1.12 beta (`Archstone-0.1.12-beta.zip`, 81.3 MB)](https://github.com/FateController/Archstone/releases/download/v0.1.12-beta/Archstone-0.1.12-beta.zip)**
 
 SHA-256: `99458B5057C83C5EB6FF6C9554709067F1D1BA59623E91BEF41904752404C554`
 
-1. Download `Archstone-0.1.11-beta.zip` above (or from the [Releases page](https://github.com/FateController/Archstone/releases)).
+1. Download `Archstone-0.1.12-beta.zip` above (or from the [Releases page](https://github.com/FateController/Archstone/releases)).
 2. Extract the archive anywhere on an **NTFS** drive.
 3. Run `Archstone.exe`. The launcher detects your game copy automatically (or lets you select its folder).
 4. Archstone verifies your copy and builds the native Windows executable locally. Your original game files are only read and never modified. Keep them in place: the installed game still reads its data from that folder.

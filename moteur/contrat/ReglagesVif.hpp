@@ -35,6 +35,9 @@ inline bool Direct() { // ARCHSTONE_F1_DIRECT=0 : reglages du lancement seulemen
 }
 // 0 DLSS, 1 FSR, 2 rien (TAA du jeu ; le temps que le jeu le reprenne, simple agrandissement)
 inline std::atomic<int> g_choix {-1}, g_modele {0}, g_aniso {0}, g_nettete_tex {0}, g_qualite_tex {0}, g_prompt_mode {0};
+// [icones-0112] Changement de manette / clavier, ou icone de bouton reconnue : seuls les jeux d'images qui contiennent une icone sont a
+// refaire. Avant, g_samplers_gen les jetait tous (environ 500 par image, une image de 40 a 60 ms a chaque passage manette <-> clavier).
+inline std::atomic<uint64_t> g_icones_gen {1};
 inline std::atomic<uint64_t> g_samplers_gen {1}; // [f1-direct] (24/12) invalide TableImageSet quand aniso / qualite / finesse / rapport change
 inline std::atomic<uint32_t> g_rapport {0}, g_haute {0}; // 3D / sortie de la grande vue, en 256es (0 : pas encore vue)
 // Synchronisation verticale de F1 : 0 le lancement, 1 fifo, 2 mailbox, 3 immediate.
@@ -81,7 +84,7 @@ inline void Relever(bool dlss, bool fsr) {
 	{
 		const int pm = std::clamp(Lire("ARCHSTONE_PROMPT_MODE", 0), 0, 2);
 		if (g_prompt_mode.exchange(pm, std::memory_order_release) != pm) {
-			g_samplers_gen.fetch_add(1, std::memory_order_release);
+			g_icones_gen.fetch_add(1, std::memory_order_release);
 			std::fprintf(stderr, "[icones-jeu] peripherique -> %s\n", pm == 0 ? "PlayStation" : pm == 1 ? "Xbox" : "Clavier-Souris");
 		}
 	}

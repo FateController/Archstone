@@ -419,7 +419,9 @@ void GuestGpu::SendCommandSync(Common::UniqueFunction<void>&& command) {
 		NoteSpecThreadGpuFault(*t_fault_site);
 	// The caller spins a while (~20 us, about the time a guest readback command waits for its turn and runs) before it
 	// sleeps: waking a sleeping caller cost the GPU thread a system call each, ~200 a frame at 1-1 (same process: GPU
-	// thread 16.66 -> 16.38 ms a frame). 0 waiting, 1 done, 2 the caller sleeps.
+	// thread 16.66 -> 16.38 ms a frame). 0 waiting, 1 done, 2 the caller sleeps, 3 done and the sleeping caller woken.
+	// [reveil-0112] `state` is on the caller's stack: the caller that slept leaves only at 3, stored after the notification,
+	// so the GPU thread never notifies on a state that is gone (Astra's review, 27/12).
 	constexpr uint32_t    Spins = 500;
 	// batch_busy_once: a batch thread's busy section closed while it waits here (the command's protections run).
 	struct BatchPause {
@@ -438,7 +440,10 @@ void GuestGpu::SendCommandSync(Common::UniqueFunction<void>&& command) {
 		operation();
 		ended = __rdtsc();
 		LiveCounters::Add(LiveCounters::GuestSyncRunKt, (ended - started) >> 10u);
-		if (state.exchange(1, std::memory_order_acq_rel) == 2) state.notify_one();
+		if (state.exchange(1, std::memory_order_acq_rel) == 2) {
+			state.notify_one();
+			state.store(3, std::memory_order_release); // (the last access)
+		}
 	});
 	const auto woken = [&] { LiveCounters::Add(LiveCounters::GuestSyncWakeKt, (__rdtsc() - ended) >> 10u); };
 	for (uint32_t spin = 0; spin < Spins; ++spin) {
@@ -447,7 +452,10 @@ void GuestGpu::SendCommandSync(Common::UniqueFunction<void>&& command) {
 	}
 	uint32_t expected = 0;
 	if (!state.compare_exchange_strong(expected, 2, std::memory_order_acq_rel)) return woken(); // (done meanwhile)
-	while (state.load(std::memory_order_acquire) != 1) state.wait(2, std::memory_order_acquire);
+	for (uint32_t now; (now = state.load(std::memory_order_acquire)) != 3;) {
+		if (now == 2) state.wait(2, std::memory_order_acquire);
+		else std::this_thread::yield(); // (1: the notification is on its way)
+	}
 	woken();
 }
 

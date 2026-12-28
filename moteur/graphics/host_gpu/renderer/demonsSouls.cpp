@@ -5,6 +5,7 @@
 #include "graphics/shader/recompiler/ir/ShaderIR.h"
 #include "kernel/memory.h"
 #include "loader/systemContent.h"
+#include "frame-capture.h"
 
 #include <algorithm>
 #include <array>
@@ -75,6 +76,12 @@ bool TryLinearCopy(const LinearCopyDispatch& dispatch, BufferCache& cache, uint3
                    uint32_t mode) {
 	const auto copy = LinearCopyOf(dispatch, x, y, z, mode);
 	if (!copy) return false;
+	// Diagnostic only. Capture the two addresses, never dereference a GPU-owned page.
+	if (copy->bytes == 80 && FrameCapture::Active() && FrameCapture::g_call.dispatch) {
+		auto& call = FrameCapture::g_call;
+		call.buffers.push_back({copy->src, copy->bytes, FrameCapture::StageCs, 0});
+		call.buffers.push_back({copy->dst, copy->bytes, FrameCapture::StageCs, 1});
+	}
 	cache.CopyBuffer(copy->dst, copy->src, copy->bytes, false, false);
 	cache.ScheduleCopyFeedback(copy->dst, copy->bytes);
 	return true;

@@ -5,6 +5,7 @@
 #include "MemoryShim.hpp"
 #include "ArretMemoire.hpp"
 #include "RamEssai.hpp"
+#include "Rendre.hpp"
 #ifdef _WIN32
 #include "Guetteur.hpp"
 #endif
@@ -252,8 +253,22 @@ bool TryPrepareHostOverwrite(uint64_t vaddr, uint64_t size) { const Passage pass
 bool TryPrepareHostImageWrite(uint64_t vaddr, uint64_t size) { const Passage passage; auto* g = passage.g; return g != nullptr && size != 0 && IsGpuAddressRange(vaddr, size) && g->InvalidateImages(vaddr, size); }
 bool GuestRangeWatched(uint64_t vaddr, uint64_t size) {
 	uint64_t first = 0, end = 0;
-	auto*    g     = Gpu();
+	const Passage passage;   // [rendre-0112] comptee comme les autres entrees
+	auto*         g = passage.g;
 	return g != nullptr && size != 0 && IsGpuAddressRange(vaddr, size) && g->WatchedSpan(vaddr, size, &first, &end);
+}
+bool SurFilCarte(void (*travail)(void*), void* donnees) {   // [rendre-0112] Rendre.hpp
+	const Passage passage;
+	auto* const   carte = passage.g != nullptr ? passage.g->Gpu() : nullptr;
+	if (carte == nullptr) return false;
+	carte->SendCommandSync([travail, donnees] { travail(donnees); });
+	return true;
+}
+bool OublierBlocLibre(uint64_t vaddr, uint64_t size) {
+	auto* g = Gpu();
+	if (g == nullptr || !Graphics::GuestGpu::IsGpuThread() || size == 0 || !IsGpuAddressRange(vaddr, size)) return false;
+	if (!g->IsMapped(vaddr, size) || g->GetBufferCache().GuestReadbackOver(vaddr, size)) return false;
+	return g->InvalidateMemoryForWrite(vaddr, size);
 }
 void NoteGameFree(uint64_t vaddr, uint64_t size) { if (GuestRangeWatched(vaddr, size)) Gpu()->FreedByGame(vaddr, size); }
 

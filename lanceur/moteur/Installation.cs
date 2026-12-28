@@ -4,7 +4,7 @@
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.IO; using System.IO.Compression; using System.Net; using System.Reflection; using System.Runtime.InteropServices; using System.Security.Cryptography; using System.Text; using System.Threading; using System.Threading.Tasks; using System.Web.Script.Serialization; using System.Windows.Forms;
 using System.Diagnostics.Eventing.Reader; using System.Text.RegularExpressions; using Microsoft.Win32; using System.Globalization; using System.Management.Automation; using System.Management.Automation.Runspaces;
 using Microsoft.Web.WebView2.Core; using Microsoft.Web.WebView2.WinForms;
-[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.11.0")] [assembly: AssemblyFileVersion("0.1.11.0")]
+[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.12.0")] [assembly: AssemblyFileVersion("0.1.12.0")]
 static class Depart {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string p);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -124,7 +124,7 @@ static class Rapports {
   public static int Essai(string racine, string zip) { int n; try { Creer(racine, null, zip, out n); File.WriteAllText(zip + ".txt", n + "\r\n" + Page()); return 0; } catch (Exception x) { File.WriteAllText(zip + ".txt", x.ToString()); return 1; } }
 }
 static class Maj {
-  public const string CurrentTag = "v0.1.11-beta";
+  public const string CurrentTag = "v0.1.12-beta";
   const string ReleasesApi = "https://api.github.com/repos/FateController/Archstone/releases?per_page=5";
   const string RepoPrefix = "https://github.com/FateController/Archstone"; public const string Depot = RepoPrefix;
   static int[] ParseVer(string tag, out bool pre) {

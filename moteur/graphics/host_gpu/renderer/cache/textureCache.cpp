@@ -2721,7 +2721,7 @@ void TextureCache::InitializeImage(ImageId id, bool window) {
 		}
 		if (id >= 0) {
 			image.button_icon_id = id;
-			ReglagesVif::g_samplers_gen.fetch_add(1, std::memory_order_release);
+			ReglagesVif::g_icones_gen.fetch_add(1, std::memory_order_release);
 			std::fprintf(stderr, "[icones-jeu] detecte id=%d (%s) via=%s %ux%u size=0x%llx addr=0x%llx\n",
 			             id, IconesBoutons::kEntries[id].name, via ? via : "?", image.info.extent.width,
 			             image.info.extent.height, static_cast<unsigned long long>(image.info.data.size),
@@ -4556,15 +4556,17 @@ bool TextureCache::IsSampledDepthCurrent(ImageId id, const ImageDesc& desc, uint
 	// anything: the same while the one association there leads to this image.
 	if (image->info.data.address != desc.info.data.address) {
 		if (!image->info.HasStencil() || image->info.stencil.address != desc.info.data.address) return false;
-		uint32_t associations = 0;
-		bool     leads_here   = false;
+		// [pochoir-0112] Archipierre de Demon's Souls : deux associations restent a la meme adresse et menent toutes deux ici. La
+		// recherche en trouve une, donc cette image : la preuve tient tant que TOUTES menent ici. Avant, plus d'une suffisait a la
+		// refuser, et les 43 jeux d'images de l'eclairage etaient refaits une image sur deux jusqu'a la fermeture (partie29).
+		uint32_t associations = 0, leads_here = 0;
 		for (const auto association: m_stencil_associations) {
 			const auto* record = m_slot_images.try_get(association);
 			if (record == nullptr || !record->registered || record->info.data.address != desc.info.data.address) continue;
 			++associations;
-			leads_here = record->depth_id == id;
+			if (record->depth_id == id) ++leads_here;
 		}
-		if (associations != 1 || !leads_here) return false;
+		if (associations == 0 || leads_here != associations) return false;
 	}
 	if (Spec::Current() == nullptr) image->frame_accessed_last = m_frame.load(std::memory_order_relaxed);
 	TouchImage(*image);

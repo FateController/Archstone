@@ -156,6 +156,7 @@ struct Counters {
     volatile int64_t jobs;
     volatile int64_t displayMenu;
     volatile int64_t gameMenuOpen;
+    volatile int64_t introDebut;    // [intro-0112] heure de la premiere image du film d'intro (0 : pas encore)
 };
 Counters* g_counters = nullptr;
 
@@ -330,19 +331,19 @@ void Install() {
         return;
     }
     // [skip-attract] (24/12, demande Fate) : quand ARCHSTONE_SKIP_INTRO=1 :
-    // 1) PlayMovie(0) (0x9c5ae0) retourne aussitot (filet de securite si idle attract).
-    // 2) AdvertiseMovie (0xbc7a60) : NOP sur `je 0xbc7a85` (74 1b -> 90 90) pour sauter directement a InitMenuData (0x1d) sans flash 1 image.
+    // 1) [intro-0112] le film d'intro s'ouvre, puis il est coupe au bout de 0,8 s, dans l'etape du jeu qui attend sa fin (0xbc7ae0), par le chemin
+    //    du jeu quand le joueur appuie sur une touche. Avant, il ne s'ouvrait jamais (PlayMovie(0) rendu aussitot, `je` d'AdvertiseMovie efface) :
+    //    la video du logo etait alors la premiere de la partie, et 26 fois sur 37 elle ne demarrait pas (ecran gris, vert, bleu ou noir). Avec un
+    //    autre film avant elle : 8 fois sur 8 elle etait bonne (journaux du 26 et du 27/12).
     // 3) LoadGameStep::NetWorkCheck (0xbbe3a7) : `leaq 0x329e208(%rip), %rsi` (transparent) -> `0x329e20c` (noir, +4) pour eviter le flash 5 images entre Continuer et le brouillard.
-    unsigned char* playMovieSite = nullptr;
-    unsigned char* advSkipJe = nullptr;
+    unsigned char* introWaitSite = nullptr;
     unsigned char* contFadeLea = nullptr;
     if (const char* si = std::getenv("ARCHSTONE_SKIP_INTRO"); si != nullptr && si[0] == '1') {
-        // [intro-0110] ARCHSTONE_INTRO_SANS (essais) : les sauts a NE PAS faire, une lettre chacun (p, v, n ici ; s, a, r dans libkernel).
+        // [intro-0110] ARCHSTONE_INTRO_SANS (essais) : les sauts a NE PAS faire, une lettre chacun (c = couper le film, n ici ; s, a, r dans libkernel).
         const auto IntroAvec = [](char quoi) { const char* sans = std::getenv("ARCHSTONE_INTRO_SANS"); return sans == nullptr || std::strchr(sans, quoi) == nullptr; };
-        const Pattern kPlayMoviePat("55 48 89 e5 41 57 41 56 41 54 53 48 83 ec 20 4c 8b 35 ?? ?? ?? ?? 89 fb");
-        if (auto found = FindAll(s, kPlayMoviePat, 2); found.size() == 1 && IntroAvec('p')) { playMovieSite = found[0]; }
-        const Pattern kAdvPat("48 83 3d e8 8f 6d 02 00 74 1b c7 43 0c 1d 00 00 00");
-        if (auto found = FindAll(s, kAdvPat, 2); found.size() == 1 && IntroAvec('v')) { advSkipJe = found[0] + 8; }
+        // cmp qword [rip+d], 0 (touche appuyee) ; je fin ; add rsp, 8 ; pop rbx ; pop rbp ; jmp StopMovie ; fin : add rsp, 8 ...
+        const Pattern kIntroWaitPat("48 83 3d 53 8f 6d 02 00 74 0b 48 83 c4 08 5b 5d e9 ?? ?? ?? ?? 48 83 c4 08");
+        if (auto found = FindAll(s, kIntroWaitPat, 2); found.size() == 1 && IntroAvec('c')) { introWaitSite = found[0]; }
         const Pattern kContFadePat("48 8d 35 5a fe 6d 02");
         if (auto found = FindAll(s, kContFadePat, 2); found.size() == 1 && IntroAvec('n')) { contFadeLea = found[0] + 3; }
     }
@@ -356,7 +357,7 @@ void Install() {
     }
     // Assez de tremplins pour tous les sites ? (compte avant toute ecriture : tout ou rien)
     {
-        size_t need = (traversals ? 8 : 0) + dispatches.size() + loops.size() + (jobLoad != nullptr ? 1 : 0) + (playMovieSite != nullptr ? 1 : 0) + (gameMenuSite != nullptr ? 1 : 0) + 1, have = 0;
+        size_t need = (traversals ? 8 : 0) + dispatches.size() + loops.size() + (jobLoad != nullptr ? 1 : 0) + (introWaitSite != nullptr ? 1 : 0) + (gameMenuSite != nullptr ? 1 : 0) + 1, have = 0;
         for (size_t i = 0; i + 16 <= s.size && have < need; i++) {
             if (s.base[i] != 0xC3) { continue; }
             bool pad = true;
@@ -466,16 +467,24 @@ void Install() {
         e.bytes({0x48, 0x8B, 0x45, 0x88});                         // mov rax, [rbp-0x78]
         e.jmpAbs(narrowSite - 0x38);                               // saut vers inc rax
     }
-    unsigned char* playMovieStub = nullptr;
-    if (playMovieSite != nullptr) {
+    unsigned char* introWaitStub = nullptr;
+    if (introWaitSite != nullptr) {
+        int32_t touche = 0;
+        std::memcpy(&touche, introWaitSite + 3, 4);
         e.align16();
-        playMovieStub = e.p;
-        e.bytes({0x85, 0xFF});                                     // test edi, edi (movieId == 0 : Movie_AttractMovie ?)
-        unsigned char* jz = e.jccShort(0x74);                      // jz skip
-        e.raw(playMovieSite, 6);                                   // push rbp; mov rbp, rsp; push r15
-        e.jmpAbs(playMovieSite + 6);                               // suite normale pour toutes les autres videos
-        e.here(jz);
-        e.u8(0xC3);                                                // ret (g_current_movie reste -1 -> film fini)
+        introWaitStub = e.p;
+        e.bytes({0x48, 0xA1}); e.imm64(0x7FFE0008);                // mov rax, [KUSER_SHARED_DATA.InterruptTime] (unites de 100 ns)
+        e.bytes({0x48, 0xB9}); e.imm64(reinterpret_cast<uint64_t>(&g_counters->introDebut));   // mov rcx, &introDebut
+        e.bytes({0x48, 0x83, 0x39, 0x00, 0x75, 0x03, 0x48, 0x89, 0x01});   // cmp qword [rcx], 0 ; jne +3 ; mov [rcx], rax
+        e.bytes({0x48, 0x2B, 0x01, 0x48, 0x3D, 0x00, 0x12, 0x7A, 0x00});   // sub rax, [rcx] ; cmp rax, 8000000 (0,8 s)
+        unsigned char* couper = e.jccShort(0x73);                  // jae couper
+        e.bytes({0x48, 0xB9}); e.imm64(reinterpret_cast<uint64_t>(introWaitSite + 8) + static_cast<int64_t>(touche));   // mov rcx, &touche appuyee
+        e.bytes({0x48, 0x83, 0x39, 0x00});                         // cmp qword [rcx], 0 : l'instruction remplacee
+        unsigned char* rien = e.jccShort(0x74);
+        e.here(couper);
+        e.jmpAbs(introWaitSite + 10);                              // le jeu arrete le film
+        e.here(rien);
+        e.jmpAbs(introWaitSite + 21);
     }
     unsigned char* gameMenuStub = nullptr;
     if (gameMenuSite != nullptr) {
@@ -514,7 +523,7 @@ void Install() {
     for (size_t i = 0; i < loops.size(); i++) { pose(loops[i].load, loopStubs[i], loops[i].moved); }
     if (jobLoad != nullptr) { pose(jobLoad, jobStub, 9); }
     if (narrowSite != nullptr) { pose(narrowSite, narrowStub, 18); }
-    if (playMovieSite != nullptr) { pose(playMovieSite, playMovieStub, 6); }
+    if (introWaitSite != nullptr) { pose(introWaitSite, introWaitStub, 8); }
     if (gameMenuSite != nullptr) { pose(gameMenuSite, gameMenuStub, 7); }
     auto patchInline = [](unsigned char* at, const unsigned char* bytes, size_t n) {
         DWORD prot = 0;
@@ -526,14 +535,13 @@ void Install() {
         }
         return false;
     };
-    const bool advOk  = advSkipJe != nullptr && patchInline(advSkipJe, reinterpret_cast<const unsigned char*>("\x90\x90"), 2);
     const bool contOk = contFadeLea != nullptr && patchInline(contFadeLea, reinterpret_cast<const unsigned char*>("\x5e"), 1);
     if (failed != 0) {
         std::fprintf(stderr, "[scene-guard] ATTENTION : %u site(s) non poses (tremplin), %u poses\n", failed, posed);
     }
 
-    std::fprintf(stderr, "[scene-guard] pose : parcours=%d evenements=%zu boucles=%zu job-physique=%d gpu-collision=%d skip-attract=%d seamless=%d/%d game-menu=%d, stubs %zu o a 0x%llx\n",
-                 traversals ? 8 : 0, dispatches.size(), loops.size(), jobLoad != nullptr ? 1 : 0, narrowSite != nullptr ? 1 : 0, playMovieSite != nullptr ? 1 : 0, advOk ? 1 : 0, contOk ? 1 : 0, gameMenuSite != nullptr ? 1 : 0, codeSize,
+    std::fprintf(stderr, "[scene-guard] pose : parcours=%d evenements=%zu boucles=%zu job-physique=%d gpu-collision=%d intro-coupee=%d fondu=%d game-menu=%d, stubs %zu o a 0x%llx\n",
+                 traversals ? 8 : 0, dispatches.size(), loops.size(), jobLoad != nullptr ? 1 : 0, narrowSite != nullptr ? 1 : 0, introWaitSite != nullptr ? 1 : 0, contOk ? 1 : 0, gameMenuSite != nullptr ? 1 : 0, codeSize,
                  static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(mem)));
     for (const auto& l: loops) {
         std::fprintf(stderr, "[scene-guard]   boucle .elf0+0x%llx (r%u, %u o deplaces)\n",

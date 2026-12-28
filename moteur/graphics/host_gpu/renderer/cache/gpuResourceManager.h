@@ -37,6 +37,7 @@ public:
 	}
 	[[nodiscard]] const std::atomic<uint64_t>* ReadGranules() const noexcept { return m_page_manager.ReadGranules(); }
 	void                        SetGpu(GuestGpu* gpu) noexcept { m_gpu = gpu; }
+	[[nodiscard]] GuestGpu*     Gpu() const noexcept { return m_gpu; } // [rendre-0112]
 	// After a guest protection change: tracked pages get the tracker's protection back.
 	void ReapplyProtection(uint64_t vaddr, uint64_t size) { m_page_manager.ReapplyProtection(vaddr, size); }
 	// The pages of a range the trackers protect (PageManager::WatchedSpan).

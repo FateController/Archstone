@@ -218,6 +218,21 @@ public:
 		}
 		drain();   // (the caller may discard the backing: unlocked before it goes on)
 	}
+	// [rendre-0112] [b, b+bytes) taken out of the working set by `out`, but for the pages held locked here: only `work` unlocks those,
+	// and no page can be locked meanwhile (`calls`).
+	template<class Out> void trim(U b,U bytes,Out out) {
+		std::lock_guard call(calls);
+		const U end=b+bytes;
+		for (U at=b;at<end;) {
+			U stop=end,next=end;
+			{
+				std::lock_guard lock(mu);
+				if (const auto pin=pins.lower_bound(at); pin!=pins.end() && pin->first<end) { stop=pin->first; next=stop+Page; }
+			}
+			if (stop>at) out(at,stop-at);
+			at=next;
+		}
+	}
 	// Every lock given up is really given back.
 	void drain() {
 		for (size_t i=0;i<2*Limit;++i) {
