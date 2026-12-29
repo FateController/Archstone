@@ -1,13 +1,13 @@
 ﻿# Installer.ps1 - prepare la version PC d'Archstone depuis la copie du jeu du joueur. La copie n'est JAMAIS modifiee.
 #   -Source  dossier du jeu, ou un seul fichier : .zar .pkg .ffpfsc .ffpfs .ffpkg .exfat (extrait d'abord dans <Racine>\jeu\copie)
-#   -Racine  dossier d'Archstone (contient « moteur ») ; tout ce qui est fabrique va dans <Racine>\jeu
+#   -Racine  dossier ou ecrire (celui d'Archstone si absent) ; tout ce qui est fabrique va dans <Racine>\jeu
 #   -Verifier  controle rapide, rien n'est ecrit
-#   -Etat <fichier>  avancement en JSON : { etape, texte, part (0 a 1), fini, ok, erreur }
+#   -Etat <fichier>  avancement en JSON : { etape, texte, part (0 a 1), fini, ok, erreur, cle (du dernier texte) }
 #   -Lang <code_langue>  langue du lanceur (ex: en-US, fr-FR, ja-JP, zh-Hans...)
 param([string]$Source='',[string]$Racine='',[switch]$Verifier,[switch]$Reconvertir,[string]$Etat='',[string]$Lang='en-US')
 $ErrorActionPreference='Stop'
 if(!$Racine){$Racine=Split-Path -Parent $PSScriptRoot}
-$Moteur=Join-Path $Racine 'moteur'; $Jeu=Join-Path $Racine 'jeu'
+$Moteur=if($PSScriptRoot){$PSScriptRoot}else{Join-Path $Racine 'moteur'}; $Jeu=Join-Path $Racine 'jeu'
 $Version='01.007.000'; $Titres=@('PPSA01340','PPSA01341','PPSA01342','PPSA01343')
 $Images='.zar','.pkg','.ffpfsc','.ffpfs','.ffpkg','.exfat'
 $script:Der=''
@@ -18,11 +18,12 @@ if(Test-Path -LiteralPath "$Moteur\lang-erreurs.json"){
  $script:Tr=$all.$k
 }
 function L([string]$cle,[object[]]$a=@()){
+ $script:Cle=$cle
  $s=if($script:Tr -and $script:Tr.PSObject.Properties[$cle]){ $script:Tr.$cle }else{ $cle }
  if($a.Count){ [string]::Format($s,$a) }else{ $s }
 }
 function Dire([string]$etape,[string]$texte,[double]$part=-1,[bool]$fini=$false,[bool]$ok=$true,[string]$erreur=''){
- $j=[ordered]@{etape=$etape;texte=$texte;part=[math]::Round($part,4);fini=$fini;ok=$ok;erreur=$erreur} | ConvertTo-Json -Compress
+ $j=[ordered]@{etape=$etape;texte=$texte;part=[math]::Round($part,4);fini=$fini;ok=$ok;erreur=$erreur;cle=$script:Cle} | ConvertTo-Json -Compress
  if($Etat){ for($k=0;$k -lt 5;$k++){ try{[IO.File]::WriteAllText($Etat,$j,(New-Object Text.UTF8Encoding $false));break}catch{Start-Sleep -Milliseconds 30} } }
  if($texte -ne $script:Der){ $script:Der=$texte; Write-Output $texte }
 }

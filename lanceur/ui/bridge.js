@@ -620,7 +620,10 @@
     var btnGo = root.querySelector('#aideMajGo');
     var btnUrl = root.querySelector('#aideMajUrl');
     var fr = isFrLang();
-    if (btnMaj) {
+    if (btnMaj && DATA && DATA.app && DATA.app.gere) {   /* [recomplauncher] il fait les mises a jour lui-meme */
+      btnMaj.style.display = 'none';
+      if (etat) { etat.style.display = ''; etat.textContent = fr ? 'Les mises à jour viennent de RecompLauncher.' : 'Updates come from RecompLauncher.'; }
+    } else if (btnMaj) {
       btnMaj.textContent = fr ? 'Vérifier les mises à jour' : 'Check for updates';
       on(btnMaj, 'click', function (e) {
         e.preventDefault();

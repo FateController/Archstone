@@ -4,7 +4,7 @@
 param([string]$Racine='',[string]$Langue='en-US',[switch]$Preparer,[switch]$Liens)
 $ErrorActionPreference='Stop'
 if(!$Racine){$Racine=Split-Path -Parent $PSScriptRoot}
-$Moteur=Join-Path $Racine 'moteur'; $Jeu=Join-Path $Racine 'jeu'; $Don=Join-Path $Racine 'donnees'; $Loc="$Don\Archstone"; $R="$Loc\leviers-astra"
+$Moteur=$PSScriptRoot; $Jeu=Join-Path $Racine 'jeu'; $Don=Join-Path $Racine 'donnees'; $Loc="$Don\Archstone"; $R="$Loc\leviers-astra"
 $script:Tr=$null
 if(Test-Path -LiteralPath "$Moteur\lang-erreurs.json"){
  $all=[IO.File]::ReadAllText("$Moteur\lang-erreurs.json",[Text.Encoding]::UTF8) | ConvertFrom-Json
@@ -121,7 +121,7 @@ if(Test-Path -LiteralPath $mn){ $x=[IO.File]::ReadAllText($mn) | ConvertFrom-Jso
  if((Get-FileHash -LiteralPath "$Moteur\libs\libSceAgcDriver.prx").Hash.StartsWith($x._pour)){
   $x.PSObject.Properties | Where-Object Name -ne '_pour' | ForEach-Object { $E[$_.Name]=[string]$_.Value }
   # le pilote NVIDIA ne laisse garder les programmes faits en jeu que si son propre dossier est vide : un dossier neuf a chaque lancement (rien d'autre n'y va)
-  $nv="$Moteur\..\jeu\_PipelineCache\nv"; Remove-Item -LiteralPath $nv -Recurse -Force -ErrorAction SilentlyContinue; [void](New-Item -ItemType Directory -Force $nv); $E['__GL_SHADER_DISK_CACHE_PATH']=(Get-Item -LiteralPath $nv).FullName
+  $nv="$Jeu\_PipelineCache\nv"; Remove-Item -LiteralPath $nv -Recurse -Force -ErrorAction SilentlyContinue; [void](New-Item -ItemType Directory -Force $nv); $E['__GL_SHADER_DISK_CACHE_PATH']=(Get-Item -LiteralPath $nv).FullName
   $E.KYTY_UPSCALER=if($dlssLa){'dlss'}else{'fsr'} } }   # si DLSS est installe, on le charge pour permettre le switch DLSS/FSR/TAA en direct via F1
 # [liste-2612] liste des programmes graphiques, faite depuis la copie du joueur (10 s sur SSD, une seule fois). Le moteur les traduit derriere la barre
 # de demarrage au lieu de les decouvrir en pleine partie. Un echec n'empeche jamais de jouer.
@@ -157,5 +157,5 @@ $redem="$R\redemarrer.txt"
 if(Test-Path -LiteralPath $redem){ Remove-Item -LiteralPath $redem -Force -ErrorAction SilentlyContinue
  # [moyen-0115] (Astra) le second jeu heritait des variables du premier : 11 Gio et textures reduites restaient apres un retour en Max
  foreach($k in $envAvant.Keys){ [Environment]::SetEnvironmentVariable($k,$envAvant[$k],'Process') }
- & $PSCommandPath -Langue $Langue; exit $LASTEXITCODE }
+ & $PSCommandPath -Racine $Racine -Langue $Langue; exit $LASTEXITCODE }
 exit $p.ExitCode
