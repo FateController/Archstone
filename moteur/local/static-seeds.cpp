@@ -160,7 +160,8 @@ std::string Utf8(const fs::path& path) {
 
 // Path.read_bytes(): a file it cannot read stops precompile.py.
 std::vector<uint8_t> ReadAll(const fs::path& path) {
-	if (Common::IsArchivePath(path)) { // a game packed into a ZArchive ("game.zar!/dir/file")
+	#ifndef ARCHSTONE_DIRECTORY_ONLY
+if (Common::IsArchivePath(path)) { // a game packed into a ZArchive ("game.zar!/dir/file")
 		Common::File file;
 		if (!file.Open(path, Common::File::Mode::Read) || file.Size() > UINT32_MAX) throw Fatal("cannot read " + Utf8(path));
 		std::vector<uint8_t> data(static_cast<size_t>(file.Size()));
@@ -169,6 +170,7 @@ std::vector<uint8_t> ReadAll(const fs::path& path) {
 		if (read != data.size()) throw Fatal("cannot read " + Utf8(path));
 		return data;
 	}
+#endif
 	std::ifstream file(path, std::ios::binary | std::ios::ate);
 	if (!file) throw Fatal("cannot read " + Utf8(path));
 	const auto size = static_cast<std::streamoff>(file.tellg());
@@ -221,11 +223,14 @@ std::vector<GameFile> FindGameFiles(const fs::path& game, std::string_view suffi
 		directories.pop_back();
 		// (path, name, a directory): a game packed into a ZArchive lists its directories itself (no links there).
 		std::vector<std::tuple<fs::path, std::string, bool>> entries;
-		if (Common::IsArchivePath(directory.path)) {
+		#ifndef ARCHSTONE_DIRECTORY_ONLY
+if (Common::IsArchivePath(directory.path)) {
 			for (const auto& entry: Common::File::GetDirEntries(directory.path)) {
 				entries.emplace_back(directory.path / Common::PathFromUtf8(entry.name), entry.name, !entry.is_file);
 			}
-		} else {
+		} else
+#endif
+		{
 			std::error_code error;
 			for (fs::directory_iterator it(directory.path, error), end; !error && it != end; it.increment(error)) {
 				std::error_code status;
@@ -544,8 +549,13 @@ Relocations RelativeRelocations(Bytes elf, const std::vector<ElfLoad>& loads) {
 // code views.
 std::vector<Shader> EmbeddedShaders(const fs::path& game, std::vector<uint8_t>& image) {
 	auto path = game / "decrypted" / "eboot.bin";
+#ifdef ARCHSTONE_DIRECTORY_ONLY
+	if (!fs::is_regular_file(path)) path = game / "eboot.bin";
+	if (!fs::is_regular_file(path)) return {};
+#else
 	if (!Common::File::IsFileExisting(path)) path = game / "eboot.bin";
 	if (!Common::File::IsFileExisting(path)) return {};
+#endif
 	image             = PlainElf(ReadAll(path));
 	const Bytes elf   = image;
 	const auto  loads = ElfLoads(elf);
@@ -1318,7 +1328,9 @@ std::filesystem::path FindStates() {
 // directories past the limit were left out unlisted. The game folder takes that form, and every path made below it.
 fs::path ExtendedLength(const fs::path& path) {
 #if defined(_WIN32)
-	if (Common::IsArchivePath(path)) return path;
+	#ifndef ARCHSTONE_DIRECTORY_ONLY
+if (Common::IsArchivePath(path)) return path;
+#endif
 	std::error_code error;
 	const auto      absolute = fs::absolute(path, error);
 	if (error) return path;

@@ -40,7 +40,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
-#include "../../../../Archstone-Sources/core/libs/aps5FrameTrace.h"   // [frame-trace]
+#include "../../core/libs/aps5FrameTrace.h"   // [frame-trace]
 
 static int EnvInt(const char* nom) {
     const char* v = std::getenv(nom);

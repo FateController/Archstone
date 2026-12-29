@@ -199,12 +199,20 @@ std::string ByStage(const Lists& records) {
 } // namespace
 
 std::string GameId(const fs::path& game) {
+#ifdef ARCHSTONE_DIRECTORY_ONLY
+	std::ifstream file(game / "sce_sys" / "param.json", std::ios::binary | std::ios::ate);
+	const auto size = file.tellg();
+	if (size < 0 || size > 16 * 1024 * 1024) return {};
+	std::string text(static_cast<size_t>(size), '\0');
+	if (!file.seekg(0).read(text.data(), static_cast<std::streamsize>(text.size()))) return {};
+#else
 	Common::File file;
 	if (!file.Open(game / "sce_sys" / "param.json", Common::File::Mode::Read) || file.Size() > 16 * 1024 * 1024) return {};
 	std::string text(static_cast<size_t>(file.Size()), '\0');
 	uint32_t    read = 0;
 	if (!text.empty()) file.Read(text.data(), static_cast<uint32_t>(text.size()), &read);
 	if (read != text.size()) return {};
+#endif
 	const auto param = nlohmann::json::parse(text, nullptr, false);
 	if (param.is_discarded() || !param.is_object() || !param.contains("titleId") || !param.contains("contentVersion") ||
 	    !param["titleId"].is_string() || !param["contentVersion"].is_string())
@@ -289,7 +297,7 @@ static bool OtherRegion(std::string_view identity, std::string_view game_id) {
 	       version(name) == version(game_id);
 }
 
-int Apply(const fs::path& hints, const fs::path& seeds, const fs::path& out, const std::string& game_id) {
+static int ReadHints(const fs::path& hints, const std::string& game_id, Lists& records, Lists& recipes) {
 	// The hint file: identity line, checksum, one zstd frame.
 	const auto identity = Cache::FileIdentity(hints);
 	if (!identity.starts_with(Identity) || !identity.ends_with('\n') ||
@@ -314,12 +322,33 @@ int Apply(const fs::path& hints, const fs::path& seeds, const fs::path& out, con
 		return 1;
 	}
 	std::vector<uint32_t> body(static_cast<size_t>(size) / 4);
-	Lists                 records, recipes;
 	if (ZSTD_decompress(body.data(), static_cast<size_t>(size), packed.data(), packed.size()) != size ||
 	    XXH3_64bits(body.data(), static_cast<size_t>(size)) != checksum || !ParseBody(body, records, recipes)) {
 		std::fprintf(stderr, "%s: damaged\n", Utf8(hints).c_str());
 		return 1;
 	}
+	return 0;
+}
+
+int Check(const fs::path& hints) {
+	Lists records, recipes;
+	if (ReadHints(hints, {}, records, recipes) || records.empty()) return 1;
+	for (const auto& words: records) {
+		Record hint;
+		if (!NamedCode(words, hint)) return 1;
+	}
+	for (const auto& recipe: recipes) {
+		if (recipe.size() < 3) return 1;
+		for (size_t i = 0; i < 3; ++i)
+			if (recipe[i] != NoShader && recipe[i] >= records.size()) return 1;
+	}
+	std::printf("%zu specialization records, %zu recipes\n", records.size(), recipes.size());
+	return 0;
+}
+
+int Apply(const fs::path& hints, const fs::path& seeds, const fs::path& out, const std::string& game_id) {
+	Lists records, recipes;
+	if (ReadHints(hints, game_id, records, recipes)) return 1;
 	// Each hint with the code of the seed file's program it names.
 	Lists                                        seed_records;
 	std::unordered_map<Code, uint32_t, CodeHash> programs;

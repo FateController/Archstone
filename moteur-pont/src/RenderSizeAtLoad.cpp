@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 #include "PerformanceSize.hpp"
-#include "../../../../Archstone-Sources/core/ModesUpscaling.hpp"
+#include "../../core/ModesUpscaling.hpp"
 #ifndef APS5_PERFORMANCE_TEST
 extern "C" void Aps5BeginImageRenewal(uint32_t, uint32_t, bool);
 #endif

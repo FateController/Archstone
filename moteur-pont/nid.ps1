@@ -1,14 +1,44 @@
-$R='D:\Games\DS-Remake-Recomp'; $D="$R\Archstone-Essais\greffe2"; $B="$R\Developpement\Build-Archstone-Neuf\core\libs"; $env:PATH="$R\Archstone-Compilateurs\msys64\ucrt64\bin;"+$env:PATH
-New-Item -ItemType Directory -Force "$D\pret" | Out-Null
-& objcopy.exe --strip-debug "$D\pont\sortie\libSceAgcDriver.prx" "$D\pret\libSceAgcDriver.prx" *>&1 | Out-File -Encoding utf8 "$D\nid.txt"
-Push-Location $B; & "$B\nid_patcher.exe" libSceAgcDriver --preserve-export-list "$B\libc.exports" "$D\pret\libSceAgcDriver.prx" *>&1 | Out-File -Append -Encoding utf8 "$D\nid.txt"; "NID=$LASTEXITCODE" | Out-File -Append -Encoding utf8 "$D\nid.txt"; Pop-Location
-& objdump.exe -p "$D\pret\libSceAgcDriver.prx" | Select-String 'DLL Name|tlsoffset' | Out-File -Append -Encoding utf8 "$D\nid.txt"
-& objdump.exe -p "$D\pret\libSceAgcDriver.prx" | Select-String 'AgcDriver.*nid_|ComputeContain|SDL_ShowMessageBox' | Out-File -Encoding utf8 "$D\exports-neuf.txt"
-& objcopy.exe --rename-section .eh_frame=.ehfram --rename-section .eh_fram=.ehfram "$D\agc\sortie\libSceAgc.prx" "$D\pret\libSceAgc.prx" *>&1 | Out-File -Append -Encoding utf8 "$D\nid.txt"
-Push-Location $B; & "$B\nid_patcher.exe" libSceAgc --preserve-export-list "$B\libc.exports" "$D\pret\libSceAgc.prx" *>&1 | Out-File -Append -Encoding utf8 "$D\nid.txt"; "NID2=$LASTEXITCODE" | Out-File -Append -Encoding utf8 "$D\nid.txt"; Pop-Location
-& objcopy.exe --rename-section .eh_frame=.ehfram --rename-section .eh_fram=.ehfram "$D\psml\sortie\libScePsml.prx" "$D\pret\libScePsml.prx" *>&1 | Out-File -Append -Encoding utf8 "$D\nid.txt"
-Push-Location $B; & "$B\nid_patcher.exe" libScePsml --preserve-export-list "$B\libc.exports" "$D\pret\libScePsml.prx" *>&1 | Out-File -Append -Encoding utf8 "$D\nid.txt"; "NID3=$LASTEXITCODE" | Out-File -Append -Encoding utf8 "$D\nid.txt"; Pop-Location
-# le jeu charge libScePsml_debug.prx (partie9 : seule l'autre copie avait ete remplacee) : meme module sous les deux noms
-& objcopy.exe --rename-section .eh_frame=.ehfram --rename-section .eh_fram=.ehfram "$D\psml\sortie\libScePsml.prx" "$D\pret\libScePsml_debug.prx" *>&1 | Out-File -Append -Encoding utf8 "$D\nid.txt"
-Push-Location $B; & "$B\nid_patcher.exe" libScePsml_debug --preserve-export-list "$B\libc.exports" "$D\pret\libScePsml_debug.prx" *>&1 | Out-File -Append -Encoding utf8 "$D\nid.txt"; "NID4=$LASTEXITCODE" | Out-File -Append -Encoding utf8 "$D\nid.txt"; Pop-Location
-'FIN' | Out-File -Append -Encoding utf8 "$D\nid.txt"
+param(
+    [string]$RepoRoot     = '',
+    [string]$WorkDir      = '',
+    [string]$CoreBuildDir = '',
+    [string]$Msys2        = ''
+)
+$ErrorActionPreference = 'Stop'
+if (-not $RepoRoot)     { $RepoRoot     = (Resolve-Path "$PSScriptRoot\..").Path }
+if (-not $WorkDir)      { $WorkDir      = if ($env:ARCHSTONE_WORK_DIR) { $env:ARCHSTONE_WORK_DIR } else { Join-Path $RepoRoot 'build\pont' } }
+if (-not $CoreBuildDir) { $CoreBuildDir = if ($env:ARCHSTONE_CORE_BUILD) { $env:ARCHSTONE_CORE_BUILD } else { Join-Path $RepoRoot 'build\core' } }
+if (-not $Msys2)        { $Msys2        = if ($env:ARCHSTONE_MSYS2) { $env:ARCHSTONE_MSYS2 } else { 'C:\msys64' } }
+
+if (Test-Path -LiteralPath "$Msys2\ucrt64\bin") {
+    $env:PATH = "$Msys2\ucrt64\bin;$env:PATH"
+}
+
+$B    = Join-Path $CoreBuildDir 'core\libs'
+$Pret = Join-Path $WorkDir 'pret'
+$Log  = Join-Path $WorkDir 'nid.txt'
+[void](New-Item -ItemType Directory -Force $Pret)
+
+function Patch-Prx([string]$Name, [string]$SrcPrx, [string]$DstPrx, [switch]$StripDebug) {
+    if ($StripDebug) {
+        & objcopy.exe --strip-debug $SrcPrx $DstPrx *>&1 | Out-File -Append -Encoding utf8 $Log
+    } else {
+        & objcopy.exe --rename-section .eh_frame=.ehfram --rename-section .eh_fram=.ehfram $SrcPrx $DstPrx *>&1 | Out-File -Append -Encoding utf8 $Log
+    }
+    if ($LASTEXITCODE -ne 0) { throw "objcopy failed for $Name (code $LASTEXITCODE)" }
+    Push-Location $B
+    try {
+        & "$B\nid_patcher.exe" $Name --preserve-export-list "$B\libc.exports" $DstPrx *>&1 | Out-File -Append -Encoding utf8 $Log
+        $rc = $LASTEXITCODE
+        "NID($Name)=$rc" | Out-File -Append -Encoding utf8 $Log
+        if ($rc -ne 0) { throw "nid_patcher failed for $Name (code $rc)" }
+    } finally { Pop-Location }
+}
+
+'' | Out-File -Encoding utf8 $Log
+Patch-Prx 'libSceAgcDriver'  "$WorkDir\pont\sortie\libSceAgcDriver.prx" "$Pret\libSceAgcDriver.prx" -StripDebug
+& objdump.exe -p "$Pret\libSceAgcDriver.prx" | Select-String 'DLL Name|tlsoffset' | Out-File -Append -Encoding utf8 $Log
+Patch-Prx 'libSceAgc'        "$WorkDir\agc\sortie\libSceAgc.prx"        "$Pret\libSceAgc.prx"
+Patch-Prx 'libScePsml'       "$WorkDir\psml\sortie\libScePsml.prx"      "$Pret\libScePsml.prx"
+Patch-Prx 'libScePsml_debug' "$WorkDir\psml\sortie\libScePsml.prx"      "$Pret\libScePsml_debug.prx"
+'DONE' | Out-File -Append -Encoding utf8 $Log

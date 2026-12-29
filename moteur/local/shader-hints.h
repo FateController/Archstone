@@ -16,6 +16,8 @@
 
 namespace ShaderHints {
 
+int Check(const std::filesystem::path& hints);
+
 // <title>_<version> of the game (the names of its caches) from sce_sys/param.json, or empty.
 std::string GameId(const std::filesystem::path& game);
 

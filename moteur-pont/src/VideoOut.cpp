@@ -1,4 +1,4 @@
-#include "../../../../Archstone-Sources/core/ArchHud/ArchHud.hpp"
+#include "../../core/ArchHud/ArchHud.hpp"
 #include <unordered_map>
 #include "../../moteur/contrat/ReglagesVif.hpp"
 #include "ShaderScreenPublish.hpp"
@@ -755,7 +755,7 @@ void WindowContext::RunOnMainThread(std::function<void()> tache) { tache(); }
 void WindowContext::PostToMainThread(std::function<void()> tache) { tache(); }
 
 // Notre menu F1 et notre compteur : libSceVideoOut les peint dans une memoire partagee, notre afficheur (ArchHud) les pose sur l'image finie.
-#include "../../../../Archstone-Sources/core/ArchHud/PanelRenderer.inc"
+#include "../../core/ArchHud/PanelRenderer.inc"
 struct SystemOverlay::Impl {
     GraphicContext&                graphics;
     std::unique_ptr<PanelRenderer> panneaux;

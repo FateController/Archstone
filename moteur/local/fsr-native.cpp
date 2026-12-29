@@ -36,26 +36,26 @@
 // The FidelityFX Vulkan backend calls a few global Vulkan entry points. The emulator loads Vulkan at run time, so
 // ffx_linux_compat.h routes them here, to the emulator's dispatcher.
 extern "C" {
-void kyty_ffx_vkGetPhysicalDeviceFeatures(VkPhysicalDevice device, VkPhysicalDeviceFeatures* features) {
+void arch_ffx_vkGetPhysicalDeviceFeatures(VkPhysicalDevice device, VkPhysicalDeviceFeatures* features) {
 	VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceFeatures(device, features);
 }
-void kyty_ffx_vkGetPhysicalDeviceFeatures2(VkPhysicalDevice device, VkPhysicalDeviceFeatures2* features) {
+void arch_ffx_vkGetPhysicalDeviceFeatures2(VkPhysicalDevice device, VkPhysicalDeviceFeatures2* features) {
 	VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceFeatures2(device, features);
 }
-void kyty_ffx_vkGetPhysicalDeviceProperties(VkPhysicalDevice device, VkPhysicalDeviceProperties* properties) {
+void arch_ffx_vkGetPhysicalDeviceProperties(VkPhysicalDevice device, VkPhysicalDeviceProperties* properties) {
 	VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceProperties(device, properties);
 }
-void kyty_ffx_vkGetPhysicalDeviceProperties2(VkPhysicalDevice device, VkPhysicalDeviceProperties2* properties) {
+void arch_ffx_vkGetPhysicalDeviceProperties2(VkPhysicalDevice device, VkPhysicalDeviceProperties2* properties) {
 	VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceProperties2(device, properties);
 }
-void kyty_ffx_vkGetPhysicalDeviceMemoryProperties(VkPhysicalDevice device, VkPhysicalDeviceMemoryProperties* properties) {
+void arch_ffx_vkGetPhysicalDeviceMemoryProperties(VkPhysicalDevice device, VkPhysicalDeviceMemoryProperties* properties) {
 	VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceMemoryProperties(device, properties);
 }
-VkResult kyty_ffx_vkEnumerateDeviceExtensionProperties(VkPhysicalDevice device, const char* layer, uint32_t* count,
+VkResult arch_ffx_vkEnumerateDeviceExtensionProperties(VkPhysicalDevice device, const char* layer, uint32_t* count,
                                                        VkExtensionProperties* properties) {
 	return VULKAN_HPP_DEFAULT_DISPATCHER.vkEnumerateDeviceExtensionProperties(device, layer, count, properties);
 }
-PFN_vkVoidFunction kyty_ffx_vkGetDeviceProcAddr(VkDevice device, const char* name) {
+PFN_vkVoidFunction arch_ffx_vkGetDeviceProcAddr(VkDevice device, const char* name) {
 	return VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceProcAddr(device, name);
 }
 }
@@ -184,8 +184,8 @@ float ElapsedMs(std::chrono::steady_clock::time_point& last) {
 
 #define KYTY_FSR_CHECK(state, call)                                                                                    \
 	do {                                                                                                               \
-		if (const FfxErrorCode kyty_ffx_error = (call); kyty_ffx_error != FFX_OK) {                                   \
-			Report("FSR 3: %s failed (0x%x); off\n", #call, static_cast<unsigned>(kyty_ffx_error));                  \
+		if (const FfxErrorCode arch_ffx_error = (call); arch_ffx_error != FFX_OK) {                                   \
+			Report("FSR 3: %s failed (0x%x); off\n", #call, static_cast<unsigned>(arch_ffx_error));                  \
 			(state).failed = true;                                                                                     \
 			return false;                                                                                              \
 		}                                                                                                              \

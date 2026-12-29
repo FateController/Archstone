@@ -15,7 +15,8 @@ import sys
 import tempfile
 import zipfile
 
-OBJDUMP = r"D:\Games\DS-Remake-Recomp\Archstone-Compilateurs\msys64\ucrt64\bin\objdump.exe"
+import shutil
+OBJDUMP = shutil.which("objdump") or os.path.join(os.environ.get("ARCHSTONE_MSYS2", r"C:\msys64"), "ucrt64", "bin", "objdump.exe")
 WIN_SYSTEM_DLLS = {
     "kernel32.dll", "user32.dll", "gdi32.dll", "advapi32.dll", "shell32.dll",
     "ole32.dll", "oleaut32.dll", "ws2_32.dll", "winmm.dll", "version.dll",

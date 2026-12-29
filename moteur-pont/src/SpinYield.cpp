@@ -1,4 +1,4 @@
-#include "../../../../Archstone-Sources/core/kyty/common/ThreadTag.hpp"
+#include "../../core/ArchstoneGPU/common/ThreadTag.hpp"
 #include "prx/libSceAgcDriver/ArchstoneBridge/src/SpinYield.hpp"
 #include <atomic>
 #include <cstdint>
@@ -805,7 +805,7 @@ void OnFlip() {
     InstallSpinBudget();                                 // ne depend pas du detour de tryPop
     if (installerStarted.exchange(true, std::memory_order_acq_rel)) return;
     std::thread([] {
-        Kyty::NameCurrentThread("spin-yield-install");
+        Arch::NameCurrentThread("spin-yield-install");
         EnsureModules();
         InstallDetour();
     }).detach();
