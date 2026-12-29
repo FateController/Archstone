@@ -1,0 +1,119 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Archstone",
+  "repo": "FateController/Archstone",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Your copy of Demon's Souls for PS5, version 01.007.000 (PPSA01340, PPSA01341, PPSA01342 or PPSA01343)",
+      "help": "A decrypted or fake-signed copy: its folder, or one .zar, .pkg, .ffpkg, .ffpfs, .ffpfsc or .exfat file. Keep a folder where it is: the game reads its data from there.",
+      "formats": [
+        { "type": "folder" },
+        { "type": "file", "extensions": ["zar", "pkg", "ffpkg", "ffpfs", "ffpfsc", "exfat"] }
+      ],
+      "check": { "ids": ["PPSA01340", "PPSA01341", "PPSA01342", "PPSA01343"] }
+    }
+  ],
+  "start": {
+    "program": ["Archstone.exe"],
+    "args": ["--play", "--game={input:game}"],
+    "opens": "game"
+  },
+  "prepare": {
+    "program": ["Archstone.exe"],
+    "args": ["--prepare", "--game={input:game}"],
+    "label": "Checks your copy, builds the game for your PC and prepares its main shaders",
+    "done": ["{data}/jeu/fabrique.json", "{data}/jeu/DSRemake.exe"],
+    "options": [
+      {
+        "id": "all_worlds",
+        "label": "Prepare every world now",
+        "note": "Fewer stutters, but a much longer setup: about 55 minutes on a Ryzen 5 7600X.",
+        "default": false,
+        "args": ["--all-worlds"]
+      },
+      {
+        "id": "dlss",
+        "label": "NVIDIA DLSS and frame generation",
+        "note": "Downloads 36 MB from NVIDIA.",
+        "os": ["windows"],
+        "gpu": "nvidia",
+        "args": ["--fetch-dlss", "--accept-nvidia-license"],
+        "license": { "name": "NVIDIA RTX SDKs license", "url": "https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt" }
+      }
+    ]
+  },
+  "config": [
+    { "id": "game", "format": "ini", "file": [{ "path": "{data}/donnees/Archstone/leviers-astra/options-jeu.txt" }] },
+    { "id": "launcher", "format": "json", "file": [{ "path": "{data}/donnees/interface.json" }] }
+  ],
+  "settings": [
+    {
+      "id": "motion_blur",
+      "label": "Motion Blur",
+      "help": "Everything else about the picture, sound and controls is in the game: press F1, or Start and Select.",
+      "in": "game",
+      "choices": [
+        { "label": "Off", "set": { "r_motionBlurEnable": "false" } },
+        { "label": "On", "set": { "r_motionBlurEnable": "true" } }
+      ],
+      "defaults": { "r_motionBlurEnable": "false" }
+    },
+    {
+      "id": "menu_language",
+      "label": "F1 Menu Language",
+      "help": "The language of Archstone's own menu and messages.",
+      "in": "launcher",
+      "choices": [
+        { "label": "Same as Windows", "set": { "lang": "\"auto\"" } },
+        { "label": "English", "set": { "lang": "\"en-US\"" } },
+        { "label": "Français", "set": { "lang": "\"fr-FR\"" } },
+        { "label": "Español", "set": { "lang": "\"es-ES\"" } },
+        { "label": "Deutsch", "set": { "lang": "\"de-DE\"" } },
+        { "label": "Italiano", "set": { "lang": "\"it-IT\"" } },
+        { "label": "Português (Brasil)", "set": { "lang": "\"pt-BR\"" } },
+        { "label": "Polski", "set": { "lang": "\"pl-PL\"" } },
+        { "label": "Nederlands", "set": { "lang": "\"nl-NL\"" } },
+        { "label": "Русский", "set": { "lang": "\"ru-RU\"" } },
+        { "label": "日本語", "set": { "lang": "\"ja-JP\"" } },
+        { "label": "한국어", "set": { "lang": "\"ko-KR\"" } },
+        { "label": "简体中文", "set": { "lang": "\"zh-Hans\"" } },
+        { "label": "繁體中文", "set": { "lang": "\"zh-Hant\"" } }
+      ],
+      "defaults": { "lang": "\"auto\"" }
+    }
+  ],
+  "saves": [
+    "{data}/donnees/sauvegardes",
+    "{data}/donnees/sauvegardes-memoire",
+    "{data}/donnees/trophees"
+  ],
+  "folders": {
+    "logs": [{ "path": "{data}/donnees/journaux" }]
+  },
+  "actions": [
+    { "id": "logs", "label": "Open Logs Folder", "open": "logs" }
+  ],
+  "exit_codes": {
+    "20": "Archstone can't find your copy of the game. Plug its drive back in, or choose the copy again on the game's page.",
+    "21": "The game isn't built from this copy yet. Press Set Up Again on the game's page.",
+    "22": "Your PC ran out of memory, so Archstone closed the game. Use Medium or Low textures (F1 in the game) and close other programs.",
+    "23": "Archstone couldn't start the game. The reason is in archstone.log: press Open Logs Folder."
+  },
+  "system": {
+    "windows": { "version": "10", "graphics": { "vulkan": "1.3" } },
+    "minimum": {
+      "os": "Windows 10 or Windows 11 (64-bit)",
+      "gpu": "Vulkan-capable GPU with up-to-date drivers, 4–6 GB VRAM with Medium/Low textures",
+      "ram": "16 GB PCs can run out of memory and blue-screen: use Medium or Low textures and close other programs",
+      "storage": "An NTFS drive"
+    },
+    "recommended": {
+      "gpu": "8–12 GB+ VRAM for High/Max textures",
+      "ram": "32 GB, with the Windows page file left on"
+    },
+    "notes": "8 GB of RAM is not supported. Currently tested on NVIDIA; AMD and Intel are untested."
+  }
+}
