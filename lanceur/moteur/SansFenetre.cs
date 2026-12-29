@@ -118,7 +118,7 @@ sealed partial class Fenetre {
       if (la) { Avance(.05, pret); r = PreparerJeu(lg); if (r != null) { Noter("preparation-erreur.txt", new Exception(r)); la = false; } }
       if (!la) {
         double fin = tout ? .15 : .4; if (File.Exists(copie) && File.Exists(FabriqueJson)) { File.Delete(DeCote); File.Move(FabriqueJson, DeCote); }
-        Dictionary<string, object> e = SuivreScript("Installer.ps1", "-Source " + Q(copie), lg, .05, fin);
+        Dictionary<string, object> e = SuivreScript("Installer.ps1", "-SansFenetre -Source " + Q(copie), lg, .05, fin);
         if (e != null) { string g = Remettre(fr); if (g != null) return Echec(g);
           r = UneLigne(V(e, "erreur") as string); if (File.Exists(copie) && r.StartsWith("erreur : ")) { r = ErrLang("cannot_open", lg, r.Substring(9)); e["cle"] = "cannot_open"; } /* extraire.exe : fichier illisible */ if (CopieRefusee.Contains(V(e, "cle") as string ?? "")) { Ecrire("wrong-input game " + r); return 1; } return Echec(r); }
         Avance(fin, fr ? "Réglages de départ" : "Choosing the starting settings"); r = PreparerJeu(lg); if (r != null) return Echec(r);

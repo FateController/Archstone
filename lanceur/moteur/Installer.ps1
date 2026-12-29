@@ -2,9 +2,10 @@
 #   -Source  dossier du jeu, ou un seul fichier : .zar .pkg .ffpfsc .ffpfs .ffpkg .exfat (extrait d'abord dans <Racine>\jeu\copie)
 #   -Racine  dossier ou ecrire (celui d'Archstone si absent) ; tout ce qui est fabrique va dans <Racine>\jeu
 #   -Verifier  controle rapide, rien n'est ecrit
-#   -Etat <fichier>  avancement en JSON : { etape, texte, part (0 a 1), fini, ok, erreur, cle (du dernier texte) }
+#   -Etat <fichier>  avancement en JSON : { etape, texte, part (0 a 1), fini, ok, erreur }
+#   -SansFenetre  donne par --prepare (SansFenetre.cs) : ajoute a l'avancement cle (celle du dernier texte), et retire la marque .complet avant d'extraire une image
 #   -Lang <code_langue>  langue du lanceur (ex: en-US, fr-FR, ja-JP, zh-Hans...)
-param([string]$Source='',[string]$Racine='',[switch]$Verifier,[switch]$Reconvertir,[string]$Etat='',[string]$Lang='en-US')
+param([string]$Source='',[string]$Racine='',[switch]$Verifier,[switch]$Reconvertir,[string]$Etat='',[string]$Lang='en-US',[switch]$SansFenetre)
 $ErrorActionPreference='Stop'
 if(!$Racine){$Racine=Split-Path -Parent $PSScriptRoot}
 $Moteur=if($PSScriptRoot){$PSScriptRoot}else{Join-Path $Racine 'moteur'}; $Jeu=Join-Path $Racine 'jeu'
@@ -18,12 +19,12 @@ if(Test-Path -LiteralPath "$Moteur\lang-erreurs.json"){
  $script:Tr=$all.$k
 }
 function L([string]$cle,[object[]]$a=@()){
- $script:Cle=$cle
+ $script:CleTexte=$cle
  $s=if($script:Tr -and $script:Tr.PSObject.Properties[$cle]){ $script:Tr.$cle }else{ $cle }
  if($a.Count){ [string]::Format($s,$a) }else{ $s }
 }
 function Dire([string]$etape,[string]$texte,[double]$part=-1,[bool]$fini=$false,[bool]$ok=$true,[string]$erreur=''){
- $j=[ordered]@{etape=$etape;texte=$texte;part=[math]::Round($part,4);fini=$fini;ok=$ok;erreur=$erreur;cle=$script:Cle} | ConvertTo-Json -Compress
+ $j=[ordered]@{etape=$etape;texte=$texte;part=[math]::Round($part,4);fini=$fini;ok=$ok;erreur=$erreur}; if($SansFenetre){ $j.cle=$script:CleTexte }; $j=$j | ConvertTo-Json -Compress
  if($Etat){ for($k=0;$k -lt 5;$k++){ try{[IO.File]::WriteAllText($Etat,$j,(New-Object Text.UTF8Encoding $false));break}catch{Start-Sleep -Milliseconds 30} } }
  if($texte -ne $script:Der){ $script:Der=$texte; Write-Output $texte }
 }
@@ -416,7 +417,7 @@ try {
  if($fichier){
   Dire 'extraction' (L 'extracting') 0
   if(!$dejaExtrait){
-   if(Test-Path -LiteralPath $marque){ [IO.File]::Delete($marque) }   # une extraction coupee par-dessus une ancienne copie ne doit pas garder l'ancienne marque
+   if($SansFenetre -and (Test-Path -LiteralPath $marque)){ [IO.File]::Delete($marque) }   # une extraction coupee par-dessus une ancienne copie ne doit pas garder l'ancienne marque
    $er=[IO.Path]::GetTempFileName(); $psi=New-Object Diagnostics.ProcessStartInfo "$Moteur\outils\extraire.exe","x `"$Source`" `"$copie`""; $psi.UseShellExecute=$false; $psi.CreateNoWindow=$true; $psi.RedirectStandardOutput=$true; $psi.RedirectStandardError=$true
    $p=[Diagnostics.Process]::Start($psi); $te=$p.StandardError.ReadToEndAsync()
    while($null -ne ($l=$p.StandardOutput.ReadLine())){ if($l -match '^#progress (\d+) (\d+)' -and [long]$Matches[2]){ Dire 'extraction' (L 'extracting') ([double]$Matches[1]/[double]$Matches[2]) } }
