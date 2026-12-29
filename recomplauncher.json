@@ -8,7 +8,7 @@
       "id": "game",
       "role": "game",
       "label": "Your copy of Demon's Souls for PS5, version 01.007.000 (PPSA01340, PPSA01341, PPSA01342 or PPSA01343)",
-      "help": "A decrypted or fake-signed copy: its folder, or one .zar, .pkg, .ffpkg, .ffpfs, .ffpfsc or .exfat file. Keep a folder where it is: the game reads its data from there.",
+      "help": "A decrypted or fake-signed copy: its folder, or one .zar, .pkg, .ffpkg, .ffpfs, .ffpfsc or .exfat file. One of these files can be deleted after setup. A folder has to stay where it is: the game reads its data from there.",
       "formats": [
         { "type": "folder" },
         { "type": "file", "extensions": ["zar", "pkg", "ffpkg", "ffpfs", "ffpfsc", "exfat"] }
@@ -18,7 +18,7 @@
   ],
   "start": {
     "program": ["Archstone.exe"],
-    "args": ["--play", "--game={input:game}"],
+    "args": ["--play"],
     "opens": "game"
   },
   "prepare": {
@@ -26,6 +26,7 @@
     "args": ["--prepare", "--game={input:game}"],
     "label": "Checks your copy, builds the game for your PC and prepares its main shaders",
     "done": ["{data}/jeu/fabrique.json", "{data}/jeu/DSRemake.exe"],
+    "keeps_copy": true,
     "options": [
       {
         "id": "all_worlds",
@@ -91,6 +92,7 @@
     "{data}/donnees/trophees"
   ],
   "folders": {
+    "game": [{ "path": "{data}/copie-du-jeu" }],
     "logs": [{ "path": "{data}/donnees/journaux" }]
   },
   "actions": [
@@ -98,7 +100,7 @@
   ],
   "exit_codes": {
     "20": "Archstone can't find your copy of the game. Plug its drive back in, or choose the copy again on the game's page.",
-    "21": "The game isn't built from this copy yet. Press Set Up Again on the game's page.",
+    "21": "The game isn't built yet. Press Set Up Again on the game's page.",
     "22": "Your PC ran out of memory, so Archstone closed the game. Use Medium or Low textures (F1 in the game) and close other programs.",
     "23": "Archstone couldn't start the game. The reason is in archstone.log: press Open Logs Folder."
   },
@@ -106,14 +108,18 @@
     "windows": { "version": "10", "graphics": { "vulkan": "1.3" } },
     "minimum": {
       "os": "Windows 10 or Windows 11 (64-bit)",
+      "cpu": "64-bit processor with AVX2",
+      "cpu_features": ["avx2"],
       "gpu": "Vulkan-capable GPU with up-to-date drivers, 4–6 GB VRAM with Medium/Low textures",
-      "ram": "16 GB PCs can run out of memory and blue-screen: use Medium or Low textures and close other programs",
+      "ram": "16 GB",
       "storage": "An NTFS drive"
     },
     "recommended": {
+      "cpu": "64-bit processor with AVX2",
+      "cpu_features": ["avx2"],
       "gpu": "8–12 GB+ VRAM for High/Max textures",
       "ram": "32 GB, with the Windows page file left on"
     },
-    "notes": "8 GB of RAM is not supported. Currently tested on NVIDIA; AMD and Intel are untested."
+    "notes": "16 GB PCs can run out of memory and blue-screen: use Medium or Low textures and close other programs. 8 GB of RAM is not supported. Currently tested on NVIDIA; AMD and Intel are untested."
   }
 }
