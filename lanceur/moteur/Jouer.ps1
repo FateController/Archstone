@@ -1,7 +1,8 @@
 ﻿# Jouer.ps1 - lance la version PC fabriquee par Installer.ps1. Les reglages, sauvegardes et journaux sont dans <Racine>\donnees.
 #   -Liens  repare seulement les liens d'un dossier Archstone deplace, puis s'arrete
+#   -Completer  premier reglage : ajoute a options-jeu.txt deja present (ecrit par un lanceur de jeux) les lignes qui manquent, sans toucher aux autres
 #   -Preparer  prepare tout et ecrit l'environnement dans donnees\journaux\preparation.txt, sans lancer le jeu
-param([string]$Racine='',[string]$Langue='en-US',[switch]$Preparer,[switch]$Liens)
+param([string]$Racine='',[string]$Langue='en-US',[switch]$Preparer,[switch]$Liens,[switch]$Completer)
 $ErrorActionPreference='Stop'
 if(!$Racine){$Racine=Split-Path -Parent $PSScriptRoot}
 $Moteur=$PSScriptRoot; $Jeu=Join-Path $Racine 'jeu'; $Don=Join-Path $Racine 'donnees'; $Loc="$Don\Archstone"; $R="$Loc\leviers-astra"
@@ -61,6 +62,8 @@ $pc=try{ Get-ArchstonePc }catch{ [pscustomobject]@{processeur='';coeurs=0;memoir
 if(!(Test-Path -LiteralPath "$R\reconstruction.txt")){   # tout premier lancement : reglages choisis selon le PC
  $d=Get-ArchstoneDepart $pc $dlssLa
  foreach($k in $d.fichiers.Keys){ if(!(Test-Path -LiteralPath "$R\$k.txt")){ [IO.File]::WriteAllText("$R\$k.txt",$d.fichiers[$k],[Text.Encoding]::ASCII) } }
+ if($Completer){ $f="$R\options-jeu.txt"; $la=[IO.File]::ReadAllText($f); $noms=@([regex]::Matches($la,'(?m)^[ \t+]*(\w+)[ \t]*=') | ForEach-Object { $_.Groups[1].Value })
+  $manque=@($d.fichiers['options-jeu'] -split "`r`n" | Where-Object { $noms -notcontains ($_ -split '=')[0] }); if($manque.Count){ [IO.File]::AppendAllText($f,$(if($la -and !$la.EndsWith("`n")){"`r`n"})+($manque -join "`r`n")+"`r`n",[Text.Encoding]::ASCII) } }
  [IO.File]::WriteAllText("$Loc\pc.json",(@{pc=$pc;niveau=$d.niveau;technique=$d.technique}|ConvertTo-Json),(New-Object Text.UTF8Encoding $false))
 }
 $l={param($n,$motif,$def) $f="$R\$n.txt"; if((Test-Path -LiteralPath $f)){ $v=[IO.File]::ReadAllText($f).Trim(); if($v -match "^(?:$motif)$"){return $v.ToLowerInvariant()} }; $def}

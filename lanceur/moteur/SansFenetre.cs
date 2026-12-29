@@ -1,8 +1,9 @@
 // SansFenetre.cs - Archstone.exe sans sa fenetre, pour un lanceur de jeux (recomplauncher.json). Sans ces options, rien ne change.
-//   --prepare --game=<copie> [--all-worlds] [--fetch-dlss --accept-nvidia-license]   controle la copie et fabrique le jeu ; ecrit « progress <0-1> <texte> » (UTF-8)
+//   --prepare [--game=<copie>] [--all-worlds] [--fetch-dlss --accept-nvidia-license]   controle la copie et fabrique le jeu ; ecrit « progress <0-1> <texte> » (UTF-8)
+//     sans --game, ou si l'image a ete supprimee : refait le jeu depuis ce que fabrique.json a note (source, puis app0)
 //   --play [--game=<copie>]   lance directement le jeu et attend sa fin
 // Le travail est fait par les memes scripts que la fenetre : Installer.ps1, Shaders.ps1 et Jouer.ps1.
-using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Text; using System.Threading; using System.Web.Script.Serialization;
+using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Runtime.InteropServices; using System.Text; using System.Threading; using System.Web.Script.Serialization; using Microsoft.Win32.SafeHandles;
 sealed partial class Fenetre {
   // codes de sortie de --play, expliques au joueur dans recomplauncher.json (exit_codes)
   const int CopieAbsente = 20, PasInstalle = 21, MemoirePleine = 22, PasLance = 23;
@@ -40,32 +41,94 @@ sealed partial class Fenetre {
   }
   // reglages de depart, liens et liste des shaders, sans lancer le jeu ; null si tout est pret
   static string PreparerJeu(string lg) {
-    using (Process q = Script(Q(M("Jouer.ps1")) + " -Preparer -Langue " + lg)) { q.OutputDataReceived += delegate { }; q.BeginOutputReadLine(); string er = q.StandardError.ReadToEnd(); q.WaitForExit(); return q.ExitCode == 0 ? null : er.Trim() == "" ? "Jouer.ps1 : code " + q.ExitCode : er.Trim(); }
+    using (Process q = Script(Q(M("Jouer.ps1")) + " -Preparer -Completer -Langue " + lg)) { q.OutputDataReceived += delegate { }; q.BeginOutputReadLine(); string er = q.StandardError.ReadToEnd(); q.WaitForExit(); return q.ExitCode == 0 ? null : er.Trim() == "" ? "Jouer.ps1 : code " + q.ExitCode : er.Trim(); }
   }
+
+  // la copie deja connue : celle choisie a l'installation, sinon le dossier ou le jeu lit ses donnees (l'image a pu etre supprimee) ; null si plus rien n'est la
+  static string CopieNotee() {
+    if (Fabrique("app0") != null && !Lisible(Fabrique("app0"))) using (Process q = Script(Q(M("Jouer.ps1")) + " -Liens")) { q.ErrorDataReceived += delegate { }; q.BeginErrorReadLine(); q.StandardOutput.ReadToEnd(); q.WaitForExit(); }   // Archstone deplace : les adresses sont refaites
+    string s = Fabrique("source"), app = Fabrique("app0"); return s != null && (File.Exists(s) || Directory.Exists(s)) ? s : app != null && Lisible(app) ? app : null;
+  }
+  // copie-du-jeu : l'image extraite, que le jeu lit. recomplauncher.json (folders.game) s'y fie : tant que ce dossier existe, le lanceur peut proposer de supprimer la copie choisie.
+  // Un jeu refait depuis un autre dossier ne doit donc pas la laisser. null si tout est en ordre, sinon la raison.
+  static string CopieExtraite { get { return Path.Combine(Depart.Ecriture, "copie-du-jeu"); } }
+  static string RetirerAncienneCopie(string app, bool fr) {
+    string d = CopieExtraite, reste = null; if (!Directory.Exists(d)) return null;
+    if (app != null && Lisible(app) && Dans(app, d)) return null;   // le jeu la lit : image, ou ce dossier choisi par le joueur
+    foreach (string l in Directory.GetDirectories(Path.Combine(Depart.Ecriture, @"jeu\app0"))) if (Dans(l, d)) reste = l;   // un dossier du joueur qui y mene par un lien
+    if (reste == null && Vider(@"\\?\" + d, ref reste)) return null;
+    return (fr ? "Le jeu est prêt, mais l'ancienne copie extraite n'a pas pu être supprimée en entier. Ferme les programmes qui l'utilisent, puis réessaie : " : "The game is built, but the old extracted copy could not be removed completely. Close the programs that use it, then try again: ") + (reste ?? d).Replace(@"\\?\", "");
+  }
+  // Pendant qu'une image s'extrait, copie-du-jeu existe deja alors que l'ancien jeu lit peut-etre un dossier du joueur : fabrique.json est mis de cote, le lanceur
+  // (prepare.done) ne compte donc plus l'ancien jeu comme pret. Apres un echec ou un arret, il revient seulement si copie-du-jeu est retiree, ou encore entiere s'il la lit.
+  static string DeCote { get { return Path.Combine(Depart.Ecriture, @"jeu\fabrique.json.avant"); } }
+  static string FabriqueJson { get { return Path.Combine(Depart.Ecriture, @"jeu\fabrique.json"); } }
+  static string Remettre(bool fr) {
+    if (!File.Exists(DeCote) || File.Exists(FabriqueJson)) return null; string app = V(LireJson(DeCote), "app0") as string, r = null;
+    if (app != null && Lisible(app) && Directory.Exists(CopieExtraite) && Dans(app, CopieExtraite)) { if (!File.Exists(Path.Combine(CopieExtraite, ".complet"))) return null; }
+    else r = RetirerAncienneCopie(app, fr);
+    if (r == null) File.Move(DeCote, FabriqueJson); return r;
+  }
+  // les vrais chemins, liens et noms courts resolus
+  static bool Dans(string x, string d) { return (Reel(x) + "\\").StartsWith(Reel(d) + "\\", StringComparison.OrdinalIgnoreCase); }
+  static string Reel(string p) {
+    using (SafeFileHandle h = CreateFileW(p, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {
+      StringBuilder b = new StringBuilder(32768); if (h.IsInvalid || GetFinalPathNameByHandleW(h, b, b.Capacity, 0) == 0) throw new IOException(p + " : " + new System.ComponentModel.Win32Exception().Message); return b.ToString().TrimEnd('\\');
+    }
+  }
+  // supprime d et son contenu, chemins longs compris ; un lien est retire sans etre suivi. Continue apres un echec et note le premier.
+  static bool Vider(string d, ref string reste) {
+    uint at = GetFileAttributesW(d); if ((at & 0x400) == 0) {
+      Trouve t; IntPtr h = FindFirstFileW(d + @"\*", out t); if (h != new IntPtr(-1)) { try { do {
+        if (t.nom == "." || t.nom == "..") continue; string f = d + "\\" + t.nom; if ((t.attributs & 0x10) != 0) { Vider(f, ref reste); continue; }
+        if ((t.attributs & 1) != 0) SetFileAttributesW(f, 0x80); if (!DeleteFileW(f) && reste == null) reste = f;
+      } while (FindNextFileW(h, out t)); } finally { FindClose(h); } }
+    }
+    if ((at & 1) != 0) SetFileAttributesW(d, 0x80); RemoveDirectoryW(d); if (GetFileAttributesW(d) == uint.MaxValue) return true; if (reste == null) reste = d; return false;
+  }
+  [StructLayout(LayoutKind.Sequential, Pack = 4, CharSet = CharSet.Unicode)] struct Trouve { public uint attributs; public long cree, lu, ecrit; public uint hautTaille, basTaille, r0, r1; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string nom; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string court; }
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern SafeFileHandle CreateFileW(string p, uint acces, uint partage, IntPtr s, uint mode, uint options, IntPtr m);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern int GetFinalPathNameByHandleW(SafeFileHandle h, StringBuilder b, int n, uint f);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern uint GetFileAttributesW(string p);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool SetFileAttributesW(string p, uint a);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool DeleteFileW(string p);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool RemoveDirectoryW(string p);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindFirstFileW(string p, out Trouve t);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool FindNextFileW(IntPtr h, out Trouve t);
+  [DllImport("kernel32.dll")] static extern bool FindClose(IntPtr h);
+  static bool Lisible(string app) { return File.Exists(Path.Combine(app, @"sce_sys\param.json")); }
 
   public static int Preparer(string[] a) {
     string lg = LangueChoisie(LireJson(Don("interface.json"))), copie = Option(a, "--game"), nv = Path.Combine(Depart.Ecriture, "nvidia"); bool fr = lg.StartsWith("fr"), tout = Array.IndexOf(a, "--all-worlds") >= 0;
     try {
-      if (string.IsNullOrEmpty(copie)) return Echec("Usage: Archstone.exe --prepare --game=<folder or file> [--all-worlds] [--fetch-dlss --accept-nvidia-license]");
+      string r = null; if (string.IsNullOrEmpty(copie) || !File.Exists(copie) || !File.Exists(DeCote)) { r = Remettre(fr); if (r != null) return Echec(r); }   // une image choisie encore : son extraction continue
+      bool connue = string.IsNullOrEmpty(copie) || (MemeCopie(copie) && !File.Exists(copie) && !Directory.Exists(copie));
+      if (connue) {
+        string avant = Fabrique("source"); if (avant == null) return Echec((fr ? "Aucune copie du jeu n'est encore installée : choisis la tienne." : "No copy of the game is set up yet: choose yours.") + " (--prepare --game=<folder or file>)");
+        copie = CopieNotee(); if (copie == null) return Echec(ErrLang("copy_missing_drive", lg, avant));
+      }
       if (Array.IndexOf(a, "--fetch-dlss") >= 0 && !Dlss.Pret(nv)) {
         if (Array.IndexOf(a, "--accept-nvidia-license") < 0) return Echec("NVIDIA DLSS: accept NVIDIA's license first (--accept-nvidia-license): " + Dlss.Licence);
         bool premier = !File.Exists(Path.Combine(nv, "sl.interposer.dll")); string t = fr ? "Téléchargement du DLSS chez NVIDIA" : "Downloading DLSS from NVIDIA"; Avance(0, t);
         try { Dlss.Prendre(nv, delegate(double v) { Avance(.05 * v, t); }); } catch (Exception x) { Noter("dlss.txt", x); return Echec((fr ? "Le DLSS n'a pas pu être téléchargé. Réessaie, ou décoche-le : " : "DLSS could not be downloaded. Try again, or turn it off: ") + x.Message); }
         string choix = Don(@"Archstone\leviers-astra\reconstruction.txt"); if (premier && File.Exists(choix)) File.WriteAllText(choix, "2");   // jeu deja installe : comme le bouton DLSS du lanceur ; sinon Jouer.ps1 choisit selon le PC
       }
-      // deja fabrique depuis cette copie : Jouer.ps1 refait seulement ce qu'une nouvelle version demande
-      bool la = MemeCopie(copie) && File.Exists(Path.Combine(Depart.Ecriture, @"jeu\DSRemake.exe")); string r = null, pret = fr ? "Contrôle de l'installation" : "Checking what is already built";
+      // deja fabrique depuis cette copie : Jouer.ps1 refait seulement ce qu'une nouvelle version demande.
+      bool la = (connue || MemeCopie(copie)) && File.Exists(Path.Combine(Depart.Ecriture, @"jeu\DSRemake.exe")); string pret = fr ? "Contrôle de l'installation" : "Checking what is already built";
       if (la) { Avance(.05, pret); r = PreparerJeu(lg); if (r != null) { Noter("preparation-erreur.txt", new Exception(r)); la = false; } }
       if (!la) {
-        double fin = tout ? .15 : .4; Dictionary<string, object> e = SuivreScript("Installer.ps1", "-Source " + Q(copie), lg, .05, fin);
-        if (e != null) { r = UneLigne(V(e, "erreur") as string); if (File.Exists(copie) && r.StartsWith("erreur : ")) { r = ErrLang("cannot_open", lg, r.Substring(9)); e["cle"] = "cannot_open"; } /* extraire.exe : fichier illisible */ if (CopieRefusee.Contains(V(e, "cle") as string ?? "")) { Ecrire("wrong-input game " + r); return 1; } return Echec(r); }
+        double fin = tout ? .15 : .4; if (File.Exists(copie) && File.Exists(FabriqueJson)) { File.Delete(DeCote); File.Move(FabriqueJson, DeCote); }
+        Dictionary<string, object> e = SuivreScript("Installer.ps1", "-Source " + Q(copie), lg, .05, fin);
+        if (e != null) { string g = Remettre(fr); if (g != null) return Echec(g);
+          r = UneLigne(V(e, "erreur") as string); if (File.Exists(copie) && r.StartsWith("erreur : ")) { r = ErrLang("cannot_open", lg, r.Substring(9)); e["cle"] = "cannot_open"; } /* extraire.exe : fichier illisible */ if (CopieRefusee.Contains(V(e, "cle") as string ?? "")) { Ecrire("wrong-input game " + r); return 1; } return Echec(r); }
         Avance(fin, fr ? "Réglages de départ" : "Choosing the starting settings"); r = PreparerJeu(lg); if (r != null) return Echec(r);
       }
       // les shaders : l'essentiel, ou tous les mondes si le joueur l'a coche. Un echec n'empeche pas de jouer : le jeu fabrique ce qui manque.
       Dictionary<string, object> s = LireJson(Don(@"shaders\static\installation-shaders.json"));
-      if (s != null && V(s, "installationId") as string == Fabrique("installationId") && (!tout || true.Equals(V(s, "tout")))) { Avance(1, la ? "Already built" : ErrLang("ready", lg)); return 0; }
+      if (s != null && V(s, "installationId") as string == Fabrique("installationId") && (!tout || true.Equals(V(s, "tout")))) { r = RetirerAncienneCopie(Fabrique("app0"), fr); if (r != null) return Echec(r); Avance(1, la ? "Already built" : ErrLang("ready", lg)); return 0; }
       Dictionary<string, object> k = SuivreScript("Shaders.ps1", tout ? "-Tout" : "", lg, fait, .99); if (LotEnEchec(k)) k = SuivreScript("Shaders.ps1", tout ? "-Tout" : "", lg, fait, .99);   // une seconde fois, seulement les lots rates
       if (k != null) { Noter("shaders.txt", new Exception(V(k, "erreur") as string)); Ecrire(UneLigne(V(k, "erreur") as string)); }
+      r = RetirerAncienneCopie(Fabrique("app0"), fr); if (r != null) return Echec(r);
       Avance(1, k == null ? ErrLang("ready", lg) : fr ? "Prêt, mais les shaders n'ont pas pu être préparés : le jeu peut saccader au début" : "Ready, but the shaders could not be prepared: the game may stutter at first"); return 0;
     } catch (Exception x) { try { Noter("preparation-erreur.txt", x); } catch (Exception) { } return Echec(x.Message); }
   }

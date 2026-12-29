@@ -416,6 +416,7 @@ try {
  if($fichier){
   Dire 'extraction' (L 'extracting') 0
   if(!$dejaExtrait){
+   if(Test-Path -LiteralPath $marque){ [IO.File]::Delete($marque) }   # une extraction coupee par-dessus une ancienne copie ne doit pas garder l'ancienne marque
    $er=[IO.Path]::GetTempFileName(); $psi=New-Object Diagnostics.ProcessStartInfo "$Moteur\outils\extraire.exe","x `"$Source`" `"$copie`""; $psi.UseShellExecute=$false; $psi.CreateNoWindow=$true; $psi.RedirectStandardOutput=$true; $psi.RedirectStandardError=$true
    $p=[Diagnostics.Process]::Start($psi); $te=$p.StandardError.ReadToEndAsync()
    while($null -ne ($l=$p.StandardOutput.ReadLine())){ if($l -match '^#progress (\d+) (\d+)' -and [long]$Matches[2]){ Dire 'extraction' (L 'extracting') ([double]$Matches[1]/[double]$Matches[2]) } }
