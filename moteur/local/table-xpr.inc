@@ -5228,6 +5228,8 @@ bool RenderExecutor::TableDispatch(CommandBuffer& buffer, uint32_t groups_x, uin
 			            return item.written || item.atomic;
 		            })),
 		            program->table_plan.images.size(), program->table_plan.samplers.size());
+		// [intro-0113] the films' decoder (Bink) runs: the first film of the session shows its own images from here.
+		if (program->shader_hash == 0x65ab2b96fd1242b8ull) ReglagesVif::g_film_decode.store(true, std::memory_order_release);
 	}
 	if (pair.pipeline == nullptr) {
 		const auto* pipeline = pipelines.TryCreateComputePipeline(*pair.compute, pair.compute_program);

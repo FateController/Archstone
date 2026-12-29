@@ -109,6 +109,11 @@
     try { obj = typeof payload === 'string' ? JSON.parse(payload) : payload; } catch (e) { obj = null; }
     if (name === 'status' && obj) { DATA = obj; rerender(); }
     if (name === 'updateProgress' && obj) { paintUpdateProgress(obj); }
+    if (name === 'launchPrep') {   /* [attente-0114] premier lancement ou mise a jour : dire ce qui se passe, sinon le lanceur a l'air bloque */
+      var prep = document.getElementById('arPrep');
+      if (prep) prep.textContent = obj && obj.n ? (isFrLang() ? 'Préparation des effets, une seule fois après une mise à jour (' + obj.n + ' sur 3). Le jeu s\'ouvrira tout seul.'
+        : 'Preparing the effects, only once after an update (' + obj.n + ' of 3). The game will open by itself.') : '';
+    }
   };
 
   var UPDATE_ASKED = false, UPDATE_INFO = null, UPDATE_BUSY = false;
@@ -631,6 +636,9 @@
             if (etat) { etat.style.display = ''; etat.style.color = '#f6c08a'; etat.textContent = (fr ? 'Nouvelle mise à jour disponible : ' : 'New update available: ') + (r.tag || ''); }
             if (acts) acts.style.display = 'inline-flex';
             if (btnGo) { btnGo.textContent = fr ? 'Mettre à jour' : 'Update now'; btnGo.style.display = r.downloadUrl ? '' : 'none'; btnGo.disabled = false; }
+          } else if (!r || !r.ok) {   /* [relecture-0114] hors ligne ou GitHub muet : ne pas dire « a jour » */
+            if (etat) { etat.style.display = ''; etat.style.color = '#f6c08a'; etat.textContent = fr ? 'Vérification impossible : pas de réponse de GitHub.' : 'Could not check: no answer from GitHub.'; }
+            if (acts) acts.style.display = 'none';
           } else {
             var cur = (r && r.current) || 'v0.1-beta';
             if (etat) { etat.style.display = ''; etat.style.color = '#8fd19e'; etat.textContent = (fr ? 'À jour (' : 'Up to date (') + cur + ')'; }
@@ -1216,7 +1224,7 @@
     var ci = root.querySelector('#cacheInfo');
     var sh = (DATA && DATA.shader) || {};
     if (ci) ci.textContent = i18nT('Cache de shaders : ') + (sh.label || (sh.files ? sh.files + i18nT(' fichier(s)') : i18nT('absent'))) +
-      (sh.bytes ? ' · ' + (Math.round(sh.bytes / 104857.6) / 10) + ' Go' : '');
+      (sh.bytes ? ' · ' + (sh.bytes >= 1073741824 ? sizeGo(sh.bytes) : sizeMo(sh.bytes)) : '');
     var lg = root.querySelector('#logBody');
     if (lg && DATA && DATA.debugText) {
       lg.textContent = DATA.debugText;

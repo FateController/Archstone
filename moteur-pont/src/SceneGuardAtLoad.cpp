@@ -22,6 +22,8 @@
 
 #include <windows.h>
 
+#include "../../moteur/contrat/ReglagesVif.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -156,9 +158,12 @@ struct Counters {
     volatile int64_t jobs;
     volatile int64_t displayMenu;
     volatile int64_t gameMenuOpen;
-    volatile int64_t introDebut;    // [intro-0112] heure de la premiere image du film d'intro (0 : pas encore)
+    volatile int64_t introDebut;    // [intro-0112] heure de la premiere attente du film d'intro (0 : pas encore)
+    volatile int64_t introCouper;   // [intro-0113] 1 : le film peut etre coupe (CouperIntro). Juste apres introDebut : le stub lit les deux
 };
+static_assert(offsetof(Counters, introCouper) == offsetof(Counters, introDebut) + 8);
 Counters* g_counters = nullptr;
+bool      g_introCoupee = false;
 
 struct Emit {
     unsigned char* p;
@@ -242,6 +247,52 @@ void Reporter() {
             std::memcpy(last, now, sizeof(now));
         }
     }
+}
+
+// [intro-0112] a la place de `cmp qword [rip+d], 0` dans l'etape du jeu qui attend la fin du film d'intro : note la premiere attente, puis arrete le
+// film par le chemin du jeu quand CouperIntro le permet, ou quand le joueur appuie.
+unsigned char* IntroStub(Emit& e, unsigned char* site, Counters* c) {
+    int32_t touche = 0;
+    std::memcpy(&touche, site + 3, 4);
+    e.align16();
+    unsigned char* stub = e.p;
+    e.bytes({0x48, 0xA1}); e.imm64(0x7FFE0008);                // mov rax, [KUSER_SHARED_DATA.InterruptTime] (unites de 100 ns)
+    e.bytes({0x48, 0xB9}); e.imm64(reinterpret_cast<uint64_t>(&c->introDebut));   // mov rcx, &introDebut
+    e.bytes({0x48, 0x83, 0x39, 0x00, 0x75, 0x03, 0x48, 0x89, 0x01});   // cmp qword [rcx], 0 ; jne +3 ; mov [rcx], rax
+    e.bytes({0x48, 0x83, 0x79, 0x08, 0x00});                   // cmp qword [rcx+8], 0 : introCouper
+    unsigned char* couper = e.jccShort(0x75);                  // jne couper
+    e.bytes({0x48, 0xB9}); e.imm64(reinterpret_cast<uint64_t>(site + 8) + static_cast<int64_t>(touche));   // mov rcx, &touche appuyee
+    e.bytes({0x48, 0x83, 0x39, 0x00});                         // cmp qword [rcx], 0 : l'instruction remplacee
+    unsigned char* rien = e.jccShort(0x74);
+    e.here(couper);
+    e.jmpAbs(site + 10);                                       // le jeu arrete le film
+    e.here(rien);
+    e.jmpAbs(site + 21);
+    return stub;
+}
+
+// [intro-0113] coupe le film d'intro quand la carte a decode ses premieres images (0,8 s au moins), sinon apres 3 s. Avant, toujours a 0,8 s : PC occupe
+// (antivirus), rien n'etait encore decode et une page blanche passait avant le logo (partie47 ; decode avant la coupure 20 fois sur 20 avant elle).
+// L'ecran reste noir jusqu'au logo.
+void CouperIntro(Counters* c) {
+    for (int i = 0; c->introDebut == 0; ++i) {
+        if (i > 60000) { return; }                             // 10 min sans film : rien a couper
+        ::Sleep(10);
+    }
+    const uint64_t debut = ReglagesVif::HorlogeMs();
+    ReglagesVif::g_noir_jusqua_ms.store(debut + 4000, std::memory_order_release);
+    uint64_t t = 0;
+    bool     vu = false;
+    for (;;) {
+        t  = ReglagesVif::HorlogeMs() - debut;
+        vu = ReglagesVif::g_film_decode.load(std::memory_order_acquire);
+        if (t >= 3000 || (t >= 800 && vu)) { break; }
+        ::Sleep(10);
+    }
+    ::InterlockedExchange64(&c->introCouper, 1);
+    ReglagesVif::DeclencherFondu(320, 400);
+    ReglagesVif::g_noir_jusqua_ms.store(ReglagesVif::HorlogeMs() + 400, std::memory_order_release);
+    std::fprintf(stderr, "[intro-0113] film d'intro cache puis coupe a %llu ms, premieres images %s\n", static_cast<unsigned long long>(t), vu ? "decodees" : "PAS decodees");
 }
 
 void Install() {
@@ -469,22 +520,7 @@ void Install() {
     }
     unsigned char* introWaitStub = nullptr;
     if (introWaitSite != nullptr) {
-        int32_t touche = 0;
-        std::memcpy(&touche, introWaitSite + 3, 4);
-        e.align16();
-        introWaitStub = e.p;
-        e.bytes({0x48, 0xA1}); e.imm64(0x7FFE0008);                // mov rax, [KUSER_SHARED_DATA.InterruptTime] (unites de 100 ns)
-        e.bytes({0x48, 0xB9}); e.imm64(reinterpret_cast<uint64_t>(&g_counters->introDebut));   // mov rcx, &introDebut
-        e.bytes({0x48, 0x83, 0x39, 0x00, 0x75, 0x03, 0x48, 0x89, 0x01});   // cmp qword [rcx], 0 ; jne +3 ; mov [rcx], rax
-        e.bytes({0x48, 0x2B, 0x01, 0x48, 0x3D, 0x00, 0x12, 0x7A, 0x00});   // sub rax, [rcx] ; cmp rax, 8000000 (0,8 s)
-        unsigned char* couper = e.jccShort(0x73);                  // jae couper
-        e.bytes({0x48, 0xB9}); e.imm64(reinterpret_cast<uint64_t>(introWaitSite + 8) + static_cast<int64_t>(touche));   // mov rcx, &touche appuyee
-        e.bytes({0x48, 0x83, 0x39, 0x00});                         // cmp qword [rcx], 0 : l'instruction remplacee
-        unsigned char* rien = e.jccShort(0x74);
-        e.here(couper);
-        e.jmpAbs(introWaitSite + 10);                              // le jeu arrete le film
-        e.here(rien);
-        e.jmpAbs(introWaitSite + 21);
+        introWaitStub = IntroStub(e, introWaitSite, g_counters);
     }
     unsigned char* gameMenuStub = nullptr;
     if (gameMenuSite != nullptr) {
@@ -524,6 +560,7 @@ void Install() {
     if (jobLoad != nullptr) { pose(jobLoad, jobStub, 9); }
     if (narrowSite != nullptr) { pose(narrowSite, narrowStub, 18); }
     if (introWaitSite != nullptr) { pose(introWaitSite, introWaitStub, 8); }
+    g_introCoupee = introWaitSite != nullptr;
     if (gameMenuSite != nullptr) { pose(gameMenuSite, gameMenuStub, 7); }
     auto patchInline = [](unsigned char* at, const unsigned char* bytes, size_t n) {
         DWORD prot = 0;
@@ -549,6 +586,7 @@ void Install() {
     }
     std::fflush(stderr);
     std::thread(Reporter).detach();
+    if (introWaitSite != nullptr) { std::thread(CouperIntro, g_counters).detach(); }
 }
 
 struct SceneGuardAtLoad {
@@ -558,6 +596,8 @@ struct SceneGuardAtLoad {
 
 } // namespace
 
+// [intro-0113] 1 : le film d'intro va etre coupe (VideoOut.cpp garde alors l'ecran noir).
+extern "C" int ArchstoneIntroCoupee() { return g_introCoupee ? 1 : 0; }
 extern "C" int64_t ArchstoneDisplayMenuSeq() {
     return g_counters != nullptr ? g_counters->displayMenu : 0;
 }

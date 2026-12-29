@@ -4,7 +4,7 @@
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.IO; using System.IO.Compression; using System.Net; using System.Reflection; using System.Runtime.InteropServices; using System.Security.Cryptography; using System.Text; using System.Threading; using System.Threading.Tasks; using System.Web.Script.Serialization; using System.Windows.Forms;
 using System.Diagnostics.Eventing.Reader; using System.Text.RegularExpressions; using Microsoft.Win32; using System.Globalization; using System.Management.Automation; using System.Management.Automation.Runspaces;
 using Microsoft.Web.WebView2.Core; using Microsoft.Web.WebView2.WinForms;
-[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.12.0")] [assembly: AssemblyFileVersion("0.1.12.0")]
+[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.13.0")] [assembly: AssemblyFileVersion("0.1.13.0")]
 static class Depart {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string p);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -124,7 +124,8 @@ static class Rapports {
   public static int Essai(string racine, string zip) { int n; try { Creer(racine, null, zip, out n); File.WriteAllText(zip + ".txt", n + "\r\n" + Page()); return 0; } catch (Exception x) { File.WriteAllText(zip + ".txt", x.ToString()); return 1; } }
 }
 static class Maj {
-  public const string CurrentTag = "v0.1.12-beta";
+  static string empreinte = "", empreinteDe = "";   // [maj-0114] SHA-256 annoncee par GitHub pour le ZIP de cette version
+  public const string CurrentTag = "v0.1.13-beta";
   const string ReleasesApi = "https://api.github.com/repos/FateController/Archstone/releases?per_page=5";
   const string RepoPrefix = "https://github.com/FateController/Archstone"; public const string Depot = RepoPrefix;
   static int[] ParseVer(string tag, out bool pre) {
@@ -172,13 +173,14 @@ static class Maj {
           string aname = a.ContainsKey("name") ? (a["name"] as string ?? "") : "";
           string aurl = a.ContainsKey("browser_download_url") ? (a["browser_download_url"] as string ?? "") : "";
           if (aname.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(aurl)) {
+            string di = a.ContainsKey("digest") ? (a["digest"] as string ?? "") : ""; empreinte = di.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? di.Substring(7) : ""; empreinteDe = aurl;
             dlUrl = aurl; dlSize = a.ContainsKey("size") && a["size"] != null ? Convert.ToInt64(a["size"]) : 0;
             if (aname.StartsWith("Archstone", StringComparison.OrdinalIgnoreCase)) break;
           }
         }
         return new Dictionary<string, object> { { "ok", true }, { "available", true }, { "current", CurrentTag }, { "tag", tag }, { "title", title }, { "url", htmlUrl }, { "downloadUrl", dlUrl ?? "" }, { "size", dlSize } };
       }
-    } catch (Exception) { }
+    } catch (Exception) { return new Dictionary<string, object> { { "ok", false }, { "available", false }, { "current", CurrentTag } }; }   // [relecture-0114]
     return none;
   }
   public static bool EstUrlValide(string u) {
@@ -186,6 +188,8 @@ static class Maj {
   }
   public static string PreparerEtLancer(string downloadUrl, string racine, Action<int, string> onProgress, int parentPid, bool relaunch, bool allowLocalFile = false) {
     if (!allowLocalFile && !EstUrlValide(downloadUrl)) throw new InvalidOperationException("Invalid update URL.");
+    // [relecture-0114] un disque plein au milieu de la copie melangeait deux versions : le ZIP, son contenu et la copie de secours tiennent dans 600 Mo
+    if (new DriveInfo(Path.GetPathRoot(Path.GetFullPath(racine))).AvailableFreeSpace < 600L << 20) throw new IOException("Not enough free space on the Archstone drive: 600 MB are needed.");
     string work = Path.Combine(racine, @"donnees\maj-en-cours");
     string zipPath = Path.Combine(work, "update.zip");
     string extDir = Path.Combine(work, "ext");
@@ -209,6 +213,7 @@ static class Maj {
         }
       }
     }
+    if (empreinte != "" && empreinteDe == downloadUrl) { string vu; using (SHA256 h = SHA256.Create()) using (FileStream s = File.OpenRead(zipPath)) vu = BitConverter.ToString(h.ComputeHash(s)).Replace("-", ""); if (!vu.Equals(empreinte, StringComparison.OrdinalIgnoreCase)) { Directory.Delete(work, true); throw new IOException("The downloaded file is not the published one (SHA-256). Nothing was changed."); } }
     onProgress(75, "extract");
     ZipFile.ExtractToDirectory(zipPath, extDir);
     string srcRoot = extDir;
@@ -225,6 +230,12 @@ static class Maj {
       "$work='" + work.Replace("'", "''") + "'\r\n" +
       "if($parentPid -gt 0){ for($i=0;$i -lt 60;$i++){ if(-not (Get-Process -Id $parentPid -ErrorAction SilentlyContinue)){ break }; Start-Sleep -Milliseconds 250 } }\r\n" +
       "Start-Sleep -Milliseconds 300\r\n" +
+      "$log=Join-Path $dst 'donnees\\journaux\\maj.txt'\r\n" +
+      "$sec=Join-Path $work 'secours'; $script:poses=New-Object Collections.ArrayList; $rate=0\r\n" +   // [relecture-0114] tout ou rien : chaque fichier remplace est garde, puis remis si la suite echoue
+      "function Copier($a,$b){ $r=$b.Substring($dst.Length+1); $g=Join-Path $sec $r; $la=Test-Path -LiteralPath $b\r\n" +
+      "  if($la){ [void][IO.Directory]::CreateDirectory((Split-Path -Parent $g)); [IO.File]::Copy($b,$g,$true) }; [void]$script:poses.Add(@($b,$g,$la))\r\n" +
+      "  for($n=0;;$n++){ try{ Copy-Item -LiteralPath $a -Destination $b -Force -ErrorAction Stop; return }catch{ if($n -ge 20){ throw }; Start-Sleep -Milliseconds 500 } } }\r\n" +
+      "try{\r\n" +
       "Get-ChildItem -LiteralPath $src -Force | ForEach-Object {\r\n" +
       "  if($_.PSIsContainer){\r\n" +
       "    if($_.Name -in @('donnees','jeu','nvidia')){ return }\r\n" +
@@ -232,19 +243,22 @@ static class Maj {
       "    Get-ChildItem -LiteralPath $_.FullName -Recurse -File | ForEach-Object {\r\n" +
       "      $rel=$_.FullName.Substring($src.Length+1); $out=Join-Path $dst $rel; $pd=Split-Path -Parent $out\r\n" +
       "      if(!(Test-Path -LiteralPath $pd)){ New-Item -ItemType Directory -Force $pd | Out-Null }\r\n" +
-      "      Copy-Item -LiteralPath $_.FullName -Destination $out -Force\r\n" +
+      "      Copier $_.FullName $out\r\n" +
       "    }\r\n" +
       "  } else {\r\n" +
-      "    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dst $_.Name) -Force\r\n" +
+      "    Copier $_.FullName (Join-Path $dst $_.Name)\r\n" +
       "  }\r\n" +
       "}\r\n" +
+      "}catch{ $rate=1; $err=$_; for($i=$script:poses.Count-1;$i -ge 0;$i--){ $x=$script:poses[$i]; for($n=0;$n -lt 20;$n++){ try{ if($x[2]){ [IO.File]::Copy($x[1],$x[0],$true) }else{ [IO.File]::Delete($x[0]) }; break }catch{ Start-Sleep -Milliseconds 250 } } }; $_=$err\r\n" +
+      " New-Item -ItemType Directory -Force (Split-Path -Parent $log) | Out-Null; [IO.File]::AppendAllText($log,\"$(Get-Date -f s) \"+$_.Exception.Message+[Environment]::NewLine); Add-Type -AssemblyName System.Windows.Forms; if($parentPid -gt 0){ [void][Windows.Forms.MessageBox]::Show('The update could not be finished, the previous version was put back: '+$_.Exception.Message+[Environment]::NewLine+[Environment]::NewLine+'Your saves are safe. Extract the new ZIP over the Archstone folder.','Archstone') } }\r\n" +
       "Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue\r\n" +
-      (relaunch ? "Start-Process -FilePath (Join-Path $dst 'Archstone.exe') -WorkingDirectory $dst\r\n" : "");
+      (relaunch ? "Start-Process -FilePath (Join-Path $dst 'Archstone.exe') -WorkingDirectory $dst\r\n" : "") +
+      "exit $rate\r\n";
     File.WriteAllText(psPath, ps, new UTF8Encoding(true));
     ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + psPath + "\"");
     psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.WorkingDirectory = racine;
     Process p = Process.Start(psi);
-    if (!relaunch && p != null) p.WaitForExit(30000);
+    if (!relaunch && p != null) { if (!p.WaitForExit(120000)) throw new IOException("The update did not finish in time."); if (p.ExitCode != 0) throw new IOException("The update could not be finished, the previous version was put back."); }
     return psPath;
   }
   public static int AutoTest(string fakeApiJson, string targetDir) {
@@ -255,6 +269,23 @@ static class Maj {
       PreparerEtLancer(dl, targetDir, delegate(int pct, string st) { }, 0, false, true);
       return 0;
     } catch (Exception x) { File.WriteAllText(Path.Combine(targetDir, "maj-test-err.txt"), x.ToString()); return 2; }
+  }
+}
+// [copies-0114] Une copie des sauvegardes a chaque lancement. Avant : cinq lancements suffisaient a chasser toutes les bonnes copies. Maintenant rien n'est refait si rien
+// n'a change, et la derniere copie de chacun des sept derniers jours de jeu est gardee en plus des plus recentes.
+static class Copies {
+  static string Signature(string d) {
+    string[] L = Directory.GetFiles(d, "*", SearchOption.AllDirectories); Array.Sort(L, StringComparer.OrdinalIgnoreCase); StringBuilder s = new StringBuilder();
+    using (SHA256 h = SHA256.Create()) { foreach (string f in L) using (FileStream i = File.OpenRead(f)) s.Append(f.Substring(d.Length)).Append(':').Append(BitConverter.ToString(h.ComputeHash(i))).Append('\n'); return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(s.ToString()))).Replace("-", ""); }
+  }
+  public static string Faire(string d, string v, int garder, DateTime quand, out int retirees) {
+    Directory.CreateDirectory(v); retirees = 0; string note = Path.Combine(v, "derniere.txt"), sig = Signature(d);
+    if (File.Exists(note)) { string[] p = File.ReadAllText(note).Split('|'); if (p.Length == 2 && p[0] == sig && File.Exists(Path.Combine(v, p[1]))) return Path.Combine(v, p[1]); }
+    string z = Path.Combine(v, "sauvegardes-" + quand.ToString("yyyyMMdd-HHmmss") + ".zip"), t = z + ".en-cours"; if (File.Exists(t)) File.Delete(t); ZipFile.CreateFromDirectory(d, t); if (File.Exists(z)) File.Delete(z); File.Move(t, z);
+    File.WriteAllText(note, sig + "|" + Path.GetFileName(z));
+    string[] L = Directory.GetFiles(v, "sauvegardes-*.zip"); Array.Sort(L, StringComparer.OrdinalIgnoreCase); Array.Reverse(L); HashSet<string> jours = new HashSet<string>();
+    for (int i = 0; i < L.Length; i++) { string n = Path.GetFileName(L[i]), jour = n.Length >= 20 ? n.Substring(12, 8) : n; bool neuf = jours.Add(jour); if (i < garder || (neuf && jours.Count <= 7)) continue; File.Delete(L[i]); retirees++; }
+    return z;
   }
 }
 sealed class Fenetre : Form {
@@ -295,6 +326,36 @@ sealed class Fenetre : Form {
       if (dict != null && dict.TryGetValue(key, out tpl) && !string.IsNullOrEmpty(tpl)) return args != null && args.Length > 0 ? string.Format(tpl, args) : tpl;
     } catch (Exception) { }
     return args != null && args.Length > 0 ? string.Format(key + " ({0})", args) : key;
+  }
+  // [ram-0114] (Fate, 28/12) la fermeture d'urgence du moteur ressemblait a un plantage : le lanceur dit pourquoi le jeu s'est ferme. Seulement dans le journal
+  // que Jouer.ps1 vient d'ouvrir (dernier-journal.txt, efface avant chaque lancement) ; sans lui, on ne dit rien et on ne change rien (Astra).
+  static bool journalSur = false;   // faux si l'ancien pointeur n'a pas pu etre efface : on ne juge pas cette partie
+  static bool RamPleine() {
+    if (!journalSur) return false;
+    try {
+      string n = Don(@"journaux\dernier-journal.txt"); if (!File.Exists(n)) return false;
+      string f = Path.Combine(Don("journaux"), Path.GetFileName(File.ReadAllText(n).Trim())); if (!File.Exists(f)) return false;
+      using (FileStream s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) {
+        s.Seek(Math.Max(0L, s.Length - 8388608L), SeekOrigin.Begin);
+        using (StreamReader r = new StreamReader(s, Encoding.UTF8)) { string l; while ((l = r.ReadLine()) != null) if (Regex.IsMatch(l, @"^\[arret-secours\] \d+ Mio")) return true; }
+      }
+    } catch (Exception) { }
+    return false;
+  }
+  // [moyen-0115] (28/12) apres une fermeture par manque de memoire, UNE seule fois : textures de Haute ou Max a Moyenne. Le joueur peut les remettre, on n'y
+  // retouche plus. Le marqueur est reserve d'abord : s'il ne peut pas l'etre, le choix du joueur reste intact. Il sert aussi a Jouer.ps1.
+  static bool PasserEnMoyenne() {
+    string m = null, t = null; bool reserve = false;
+    try {
+      string a = Don("Archstone"), f = Path.Combine(a, @"leviers-astra\ARCH_TEX_QUALITY.txt"); m = Path.Combine(a, "memoire-basse.txt"); Directory.CreateDirectory(a);
+      using (FileStream s = new FileStream(m, FileMode.CreateNew, FileAccess.Write)) { reserve = true; s.WriteByte((byte)'1'); }
+      string v = File.Exists(f) ? File.ReadAllText(f).Trim() : ""; if (v != "0" && v != "1") return false;
+      t = f + ".tmp"; File.WriteAllText(t, "2"); File.Replace(t, f, null); return true;
+    } catch (Exception) {
+      try { if (t != null && File.Exists(t)) File.Delete(t); } catch (Exception) { }
+      try { if (reserve) File.Delete(m); } catch (Exception) { }
+      return false;
+    }
   }
   static string LastCrashHint() {
     try {
@@ -468,7 +529,7 @@ sealed class Fenetre : Form {
   }
   async Task<Dictionary<string, object>> Repondre(string methode, Dictionary<string, object> a) {
     switch (methode) {
-      case "status": return await Task.Run((Func<Dictionary<string, object>>)Etat);
+      case "status": if (!raccourciVu) { raccourciVu = true; try { ReparerRaccourcis(); } catch (Exception x) { Noter("raccourci.txt", x); } } return await Task.Run((Func<Dictionary<string, object>>)Etat);
       case "quick": string arg = a == null ? "" : js.Serialize(a); return await Task.Run(delegate { return Regler(arg); });
       case "gameState": { Process p = Jeu(); return D("ok", true, "running", p != null, "pid", p == null ? 0 : p.Id); }
       case "play": return await Jouer(V(a, "essai") != null);
@@ -518,8 +579,13 @@ sealed class Fenetre : Form {
       return D("ok", false, "error", x.Message);
     }
   }
+  bool liensVus;
   Dictionary<string, object> Etat() {
     Dictionary<string, object> i = Interface(), f = Lire(Path.Combine(Depart.Racine, @"jeu\fabrique.json")); string app = (string)V(f, "app0"), refus = null, code = null;
+    if (f != null && !liensVus && (app == null || !File.Exists(Path.Combine(app, @"sce_sys\param.json")))) {   // [deplace-0114] dossier d'Archstone deplace avec sa copie du jeu
+      liensVus = true; try { using (Process q = Script(Q(M("Jouer.ps1")) + " -Liens")) { q.OutputDataReceived += delegate { }; q.BeginOutputReadLine(); string er = q.StandardError.ReadToEnd(); q.WaitForExit(); if (q.ExitCode != 0) Noter("deplace.txt", new Exception(er.Trim())); } } catch (Exception x) { Noter("deplace.txt", x); }
+      f = Lire(Path.Combine(Depart.Racine, @"jeu\fabrique.json")); app = (string)V(f, "app0");
+    }
     if (f == null) { code = "build-absent"; refus = "install"; } else if (app == null || !File.Exists(Path.Combine(app, @"sce_sys\param.json"))) { code = "contenu-absent"; refus = "copy"; }
     long[] s = Poids(Don("sauvegardes")), sh = Poids(Don("shaders")); string[] j = Directory.Exists(Don("journaux")) ? Directory.GetFiles(Don("journaux"), "jeu-*.err") : new string[0]; Array.Sort(j); string date = j.Length > 0 ? File.GetLastWriteTime(j[j.Length - 1]).ToString("g") : null;
     string verStr = Maj.CurrentTag.TrimStart('v', 'V').Split('-')[0];
@@ -533,11 +599,14 @@ sealed class Fenetre : Form {
     }
   }
   Dictionary<string, object> Sauver() {
-    string d = Don("sauvegardes"), v = Don("copies-sauvegardes"); long[] n = Poids(d); if (n[0] == 0) return D("ok", false, "error", Fr ? "Aucune sauvegarde pour l'instant." : "No save yet."); Directory.CreateDirectory(v); string z = Path.Combine(v, "sauvegardes-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip"); if (!File.Exists(z)) ZipFile.CreateFromDirectory(d, z);
-    string[] L = Directory.GetFiles(v, "sauvegardes-*.zip"); Array.Sort(L); int garder = Convert.ToInt32(V(Interface(), "keepN") ?? 5), k = 0; for (; k < L.Length - garder; k++) File.Delete(L[k]); return D("ok", true, "zip", z, "files", n[0], "rotated", k);
+    string d = Don("sauvegardes"), v = Don("copies-sauvegardes"); long[] n = Poids(d); if (n[0] == 0) return D("ok", false, "error", Fr ? "Aucune sauvegarde pour l'instant." : "No save yet.");
+    int k; string z = Copies.Faire(d, v, Convert.ToInt32(V(Interface(), "keepN") ?? 5), DateTime.Now, out k); return D("ok", true, "zip", z, "files", n[0], "rotated", k);
   }
   Dictionary<string, object> Purger() {
-    if (Jeu() != null) return D("ok", false, "error", Fr ? "Le jeu est ouvert : ferme-le d'abord." : "The game is open: close it first."); string d = Don("shaders"); long[] n = Poids(d); if (n[0] == 0) return D("ok", false, "error", Fr ? "Le cache est déjà vide." : "The cache is already empty."); string b = Don("shaders.bak-" + DateTime.Now.ToString("yyyyMMdd-HHmmss")); Directory.Move(d, b); Directory.CreateDirectory(d); return D("ok", true, "before", Taille(n[1]), "after", "0", "bak", Path.GetFileName(b), "lines", new object[0]);
+    if (Jeu() != null) return D("ok", false, "error", Fr ? "Le jeu est ouvert : ferme-le d'abord." : "The game is open: close it first."); string d = Don("shaders"); long[] n = Poids(d); if (n[0] == 0) return D("ok", false, "error", Fr ? "Le cache est déjà vide." : "The cache is already empty."); string[] vieux0 = Directory.GetDirectories(Don(""), "shaders.bak-*");
+    string b = Don("shaders.bak-" + DateTime.Now.ToString("yyyyMMdd-HHmmss")); Directory.Move(d, b); Directory.CreateDirectory(d);
+    foreach (string vieux in vieux0) try { Directory.Delete(vieux, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }   // [purge-0114] une seule ancienne reserve gardee, effacee APRES (Astra)
+    return D("ok", true, "before", Taille(n[1]), "after", "0", "bak", Path.GetFileName(b), "lines", new object[0]);
   }
   // [touches-0110] touches.ini est lu par le module de l'image (InputMapping.cpp) ; icones\clavier remplace nos images de touches dans le jeu (IconesBoutons.hpp). Vide : retour a l'origine.
   Dictionary<string, object> Touches(string texte, Dictionary<string, object> images, string plan) {
@@ -572,6 +641,13 @@ sealed class Fenetre : Form {
     Directory.CreateDirectory(a); foreach (FileInfo f in d.GetFiles()) f.CopyTo(Path.Combine(a, f.Name), true);
     foreach (DirectoryInfo s in d.GetDirectories()) { if ((s.Attributes & FileAttributes.ReparsePoint) != 0 || (haut && (s.Name == "donnees" || s.Name == "jeu"))) continue; Copier(s, Path.Combine(a, s.Name), false); }
     if (haut) Directory.CreateDirectory(Path.Combine(a, "donnees"));
+  }
+  bool raccourciVu;
+  static void ReparerRaccourcis() {   // [deplace-0114] seulement un raccourci Archstone deja la et qui ne mene plus a rien
+    Type t = Type.GetTypeFromProgID("WScript.Shell"); object w = Activator.CreateInstance(t);
+    foreach (Environment.SpecialFolder o in new[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.Programs }) { string l = Path.Combine(Environment.GetFolderPath(o), "Archstone.lnk"); if (!File.Exists(l)) continue; object r = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, w, new object[] { l }); Type u = r.GetType();
+      string but = u.InvokeMember("TargetPath", BindingFlags.GetProperty, null, r, null) as string; if (string.IsNullOrEmpty(but) || File.Exists(but) || !but.EndsWith("\\Archstone.exe", StringComparison.OrdinalIgnoreCase)) continue;
+      u.InvokeMember("TargetPath", BindingFlags.SetProperty, null, r, new object[] { Path.Combine(Depart.Racine, "Archstone.exe") }); u.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, r, new object[] { Depart.Racine }); u.InvokeMember("Save", BindingFlags.InvokeMethod, null, r, null); }
   }
   static void Raccourcis() {
     Type t = Type.GetTypeFromProgID("WScript.Shell"); object w = Activator.CreateInstance(t); BindingFlags g = BindingFlags.InvokeMethod, s = BindingFlags.SetProperty;
@@ -634,8 +710,14 @@ sealed class Fenetre : Form {
     try { if (Convert.ToInt32(V(Interface(), "autobak") ?? 1) == 1) await Task.Run((Func<Dictionary<string, object>>)Sauver); } catch (Exception x) { Noter("sauvegardes.txt", x); }
     if (pret == null) { pret = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\ArchstoneJeuPret"); parti = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\ArchstoneLanceurParti"); } pret.Reset(); parti.Reset();
     try { AllowSetForegroundWindow(ASFW_ANY); } catch (Exception) { }
+    try { File.Delete(Don(@"journaux\dernier-journal.txt")); } catch (Exception) { }
+    journalSur = !File.Exists(Don(@"journaux\dernier-journal.txt"));
     Process q = Script(Q(M("Jouer.ps1")) + " -Langue " + langue + (aBlanc ? " -Preparer" : "")); StringBuilder b = new StringBuilder(); q.ErrorDataReceived += delegate(object s, DataReceivedEventArgs a) { if (a.Data != null && b.Length < 4000) lock (b) b.AppendLine(a.Data); }; q.BeginErrorReadLine(); q.OutputDataReceived += delegate { }; q.BeginOutputReadLine();
-    Process g = null; for (int i = 0; i < 1500 && !q.HasExited && (g = Jeu()) == null; i++) await Task.Delay(200);   // [liste-2612] le premier lancement fait d'abord la liste des shaders
+    // [attente-0114] la preparation peut depasser 5 minutes sur un PC lent : avant, le lanceur annoncait un echec et le jeu s'ouvrait tout seul ensuite
+    string etape = "", fe = Don(@"journaux\lancement.txt");
+    Process g = null; for (int i = 0; i < 9000 && !q.HasExited && (g = Jeu()) == null; i++) { await Task.Delay(200); if (i % 5 != 0) continue; string v = ""; try { if (File.Exists(fe)) v = File.ReadAllText(fe).Trim(); } catch (IOException) { continue; } if (v != etape && (v == "" || Regex.IsMatch(v, "^[1-3]$"))) { etape = v; Js("window.__archstoneEvent&&__archstoneEvent('launchPrep'," + js.Serialize(D("n", v)) + ")"); } }
+    Js("window.__archstoneEvent&&__archstoneEvent('launchPrep',{})");   // [liste-2612] le premier lancement fait d'abord la liste des shaders
+    if (g == null && !q.HasExited) try { Process.Start(new ProcessStartInfo("taskkill.exe", "/T /F /PID " + q.Id) { CreateNoWindow = true, UseShellExecute = false }).WaitForExit(4000); q.WaitForExit(2000); } catch (Exception) { }   // (Astra) sinon le jeu s'ouvrirait plus tard, tout seul
     if (g == null) { string x; await Task.Delay(100); lock (b) x = b.ToString().Trim(); bool bien = q.HasExited && q.ExitCode == 0; q.Dispose(); partie = false; int k = x.IndexOf('\n'); if (k > 0) x = x.Substring(0, k).Trim(); return aBlanc && bien ? D("ok", true, "dryRun", true, "launched", false) : D("ok", true, "refused", true, "launched", false, "reasons", new object[] { x == "" ? "Jouer.ps1" : x }, "codes", new object[0]); }
     Suite(q, g); return D("ok", true, "launched", true, "refused", false, "pid", g.Id, "windowOk", true, "reasons", new object[0], "codes", new object[0]);
   }
@@ -650,13 +732,14 @@ sealed class Fenetre : Form {
       cache = true; Js("window.archParti&&archParti()"); bool plein = true; try { plein = File.ReadAllText(Don(@"Archstone\leviers-astra\fullscreen.txt")).Trim() != "0"; } catch (Exception) { }
       Form r = new Rideau(); r.Bounds = plein ? Screen.FromControl(this).Bounds : Bounds; r.Opacity = 0; r.Show();
       Stopwatch f = Stopwatch.StartNew(); while (f.ElapsedMilliseconds < 280) { double x = f.ElapsedMilliseconds / 280.0; r.Opacity = x * x * (3 - 2 * x); await Task.Delay(8); }
-      r.Opacity = 1; await Task.Delay(30); Hide(); r.TopMost = false; try { AllowSetForegroundWindow(ASFW_ANY); AllowSetForegroundWindow((uint)g.Id); } catch (Exception) { } parti.Set();
+      r.Opacity = 1; await Task.Delay(30); try { AllowSetForegroundWindow(ASFW_ANY); } catch (Exception) { } Hide(); r.TopMost = false; try { AllowSetForegroundWindow(ASFW_ANY); AllowSetForegroundWindow((uint)g.Id); } catch (Exception) { } parti.Set();
       f.Restart(); while (f.ElapsedMilliseconds < 4000 && !q.HasExited && !JeuVisible(g)) await Task.Delay(8);
       try { if (JeuVisible(g)) { SetWindowPos(g.MainWindowHandle, IntPtr.Zero, 0, 0, 0, 0, 0x3); SetForegroundWindow(g.MainWindowHandle); } } catch (Exception) { }
       await Task.Delay(900); r.Close(); r.Dispose();
     } }
-    int code = q.ExitCode; q.Dispose(); g.Dispose(); partie = false; if (IsDisposed) return; if (cache) { Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; PremierPlan(); ReveillerVue(); }
+    int code = q.ExitCode; q.Dispose(); g.Dispose(); bool pleine = code == 0 && RamPleine(), moyenne = pleine && PasserEnMoyenne(); partie = false; if (IsDisposed) return; if (cache) { Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; PremierPlan(); ReveillerVue(); }
     if (code != 0) { derniere = "0x" + code.ToString("x8"); string msg = ErrLang("game_stopped", langue, derniere); string hint = LastCrashHint(); if (hint.Length > 0) msg += "\n" + hint; Js("ArchstoneBridge.errorDialog('echec',{r:" + js.Serialize(msg) + "})"); }
+    else if (pleine) Js("ArchstoneBridge.dialog({kind:'error',title:" + js.Serialize(ErrLang("ram_pleine_titre", langue)) + ",text:" + js.Serialize(ErrLang("ram_pleine_cause", langue)) + ",action:" + js.Serialize(ErrLang("ram_pleine_action", langue) + (moyenne ? " " + ErrLang("ram_pleine_moyenne", langue) : "")) + "})");
   }
   void Fermer(object s, FormClosingEventArgs e) {
     if (partie && essai == null) { e.Cancel = true; WindowState = FormWindowState.Minimized; return; }
@@ -680,7 +763,7 @@ static class Recherche {
     foreach (Copie c in candidates) if (verifier(c.Chemin)) return c.Chemin;
     return null;
   }
-  static bool Bonne(string c) { ProcessStartInfo p = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + Path.Combine(Depart.Moteur, "Installer.ps1") + "\" -Source \"" + c + "\" -Verifier"); p.UseShellExecute = false; p.CreateNoWindow = true; p.RedirectStandardOutput = p.RedirectStandardError = true; using (Process q = Process.Start(p)) { q.ErrorDataReceived += delegate { }; q.BeginErrorReadLine(); q.StandardOutput.ReadToEnd(); q.WaitForExit(); return q.ExitCode == 0; } }
+  static bool Bonne(string c) { ProcessStartInfo p = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + Path.Combine(Depart.Moteur, "Installer.ps1") + "\" -Source \"" + (c.EndsWith("\\") ? c + "\\" : c) + "\" -Verifier"); p.UseShellExecute = false; p.CreateNoWindow = true; p.RedirectStandardOutput = p.RedirectStandardError = true; using (Process q = Process.Start(p)) { q.ErrorDataReceived += delegate { }; q.BeginErrorReadLine(); q.StandardOutput.ReadToEnd(); q.WaitForExit(); return q.ExitCode == 0; } }
   static readonly string[] DossiersJeu = { "characters", "levels", "models", "sound", "textures", "parts", "particles", "materials", "misc" };
   static bool CodeSepare(string path) {
     return File.Exists(Path.Combine(path, @"decrypted\eboot.bin")) &&

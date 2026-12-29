@@ -21,7 +21,7 @@ constexpr size_t Limit = 8192;
 constexpr U Burst = 16, LockEvery = 5, Backoff = 5000;   // [attente-0110] (4 and 25 while they were made under the lock)
 constexpr bool enabled(U physical, const char* setting) {
 	if (physical && setting && *setting == '2') return true;   // [garde-0110] forced, to try it on a PC with more memory
-	return physical && physical <= (20ull << 30) && (!setting || *setting != '0');
+	return physical && (!setting || *setting != '0');   // [garde-0114] every PC, not only 20 GiB or less: 32 GiB fill up too (its cost there: not settled, one run a place on 28/12)
 }
 enum class State { Open, Blocked, Unknown };
 struct Stats {

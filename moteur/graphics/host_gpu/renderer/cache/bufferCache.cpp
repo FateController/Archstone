@@ -4,6 +4,7 @@
 #include "native-buffer-residency.h"
 #include "live-census.h"
 #include "live-counters.h"
+#include "mapping-journal.h"
 #include "live-switch.h"
 #include "hoist-watch.h"
 #include "mode-toggle.h"
@@ -1032,9 +1033,99 @@ void BufferCache::InvalidateCopyFeedback(uint64_t vaddr, uint64_t size) {
 	feedback.index.erase(it, last);
 }
 
+// [halo-0113] The game sets the strength of some lights (the character's own, braziers) from the exposure the GPU computed three
+// frames before: 80 bytes copied by the GPU into three places in turn (DSRemake.exe 0xE4FCB0 writes, 0xE4FD60 reads, 0xDE4811 takes
+// the smaller of it and a fixed value). One place left with a value from a brighter world makes one frame in three too bright.
+// Here each such copy is also kept aside; once the GPU has made it, if the game's memory still holds, byte for byte, what it held
+// before the copy, the copied bytes go in, two frames before the game reads them. On a page still the GPU's too (its first version
+// skipped those, and never found anything): a read that asks gets the same bytes, a read that does not no longer gets old ones.
+// Anything the game wrote there since is left alone. `trous`: pages the game should have had to ask for, found readable.
+// ARCHSTONE_EXPO=0 turns it off.
+static bool PageLisible(uint64_t adresse) {
+#ifdef _WIN32
+	MEMORY_BASIC_INFORMATION m {};
+	return ::VirtualQuery(reinterpret_cast<const void*>(adresse), &m, sizeof(m)) != 0 && m.State == MEM_COMMIT && (m.Protect & (PAGE_NOACCESS | PAGE_GUARD)) == 0;
+#else
+	return false;
+#endif
+}
+
+void BufferCache::ExpositionAJour(uint64_t vaddr) {
+	constexpr size_t   Cases = 64;
+	constexpr uint64_t Pas = 256, Taille = 80;
+	struct Case {
+		uint64_t adresse = 0, tick = 0, epoque = 0;
+		std::array<uint8_t, Taille> avant {};
+	};
+	static const bool    actif = [] { const char* v = std::getenv("ARCHSTONE_EXPO"); return v == nullptr || v[0] != '0'; }();
+	static Case          cases[Cases];
+	static Buffer*       copie = nullptr; // (kept for the life of the process: the device goes with it)
+	static size_t        tour = 0;
+	static uint64_t      vues = 0, corrigees = 0, processeur = 0, trous = 0;
+	if (!actif || !m_resources || !GuestGpu::IsGpuThread()) return;
+	for (size_t i = 0; copie != nullptr && i < Cases; ++i) {
+		auto& c = cases[i];
+		if (c.adresse == 0 || !m_scheduler.IsFree(c.tick)) continue;
+		const auto a = std::exchange(c.adresse, 0);
+		if (m_resources->UnmappedSince(c.epoque, a, Taille) || !m_resources->IsMapped(a, Taille)) continue;
+		const auto* jeu = LibKernel::Memory::TryGetBackingPointer(a, Taille);
+		if (jeu == nullptr || std::memcmp(jeu, c.avant.data(), Taille) != 0) continue;
+		copie->Invalidate(i * Pas, Taille);
+		const auto* carte = copie->Mapped().data() + i * Pas;
+		if (std::memcmp(jeu, carte, Taille) == 0) continue;
+		float vieux = 0, bon = 0;
+		std::memcpy(&vieux, jeu + 8, 4);
+		std::memcpy(&bon, carte + 8, 4);
+		const bool a_la_carte = m_memory_tracker.IsRegionGpuModified(a, Taille);
+		LibKernel::Memory::WriteBacking(a, carte, Taille, "exposition");
+		++corrigees;
+		if (!a_la_carte || (trous < 1000 && PageLisible(a))) {
+			if (++trous <= 40 || trous % 1000 == 0) {
+				std::fprintf(stderr, "[halo-0113] case lisible avec une vieille valeur en %llx : %g -> %g, page a la carte %d (%llu sur %llu)\n",
+				             static_cast<unsigned long long>(a), vieux, bon, a_la_carte ? 1 : 0, static_cast<unsigned long long>(trous), static_cast<unsigned long long>(vues));
+				std::fflush(stderr);
+			}
+		}
+	}
+	++vues;
+	if (!m_gpu_modified_ranges.Contains(vaddr, Taille)) {
+		if (++processeur == 1 || processeur % 5000 == 0) std::fprintf(stderr, "[halo-0113] copie faite par le processeur, %llu sur %llu\n", static_cast<unsigned long long>(processeur), static_cast<unsigned long long>(vues));
+		return;
+	}
+	if (vues % 20000 == 0) std::fprintf(stderr, "[halo-0113] %llu copies suivies, %llu posees, %llu lisibles trop tot\n", static_cast<unsigned long long>(vues), static_cast<unsigned long long>(corrigees), static_cast<unsigned long long>(trous));
+	if (!GuestRange {vaddr, Taille}.Valid() || !m_resources->IsMapped(vaddr, Taille) || !LibKernel::Memory::IsUniqueGuestBackingRange(vaddr, Taille)) return;
+	const BufferId id    = LoadOwner(m_page_table.Find(vaddr >> PageTable::kPageBits));
+	auto*          owner = id ? m_slot_buffers.try_get(id) : nullptr;
+	const auto*    jeu   = LibKernel::Memory::TryGetBackingPointer(vaddr, Taille);
+	if (owner == nullptr || owner->is_deleted || !owner->IsInBounds(vaddr, Taille) || jeu == nullptr) return;
+	const size_t i = tour % Cases;
+	auto&        c = cases[i];
+	if (c.tick != 0 && !m_scheduler.IsFree(c.tick)) return; // (never wait for a place)
+	if (copie == nullptr) {
+		if (Pas % m_graphics.physical_device_properties.limits.nonCoherentAtomSize != 0) return;
+		copie = new Buffer(m_graphics, m_scheduler, MemoryUsage::Download, 0, vk::BufferUsageFlagBits::eTransferDst, Cases * Pas);
+	}
+	for (auto& autre: cases) if (autre.adresse == vaddr) autre.adresse = 0;
+	auto& command = m_scheduler.Current();
+	if (command.InCopyRun()) {
+		copie->written_serial = m_scheduler.CommandSerial();
+		command.CopyAfterRun(owner->Handle(), owner->Offset(vaddr), copie->Handle(), i * Pas, Taille);
+	} else {
+		copie->CopyFrom(command, *owner, owner->Offset(vaddr), i * Pas, Taille, vk::AccessFlagBits::eMemoryWrite,
+		                vk::AccessFlagBits::eMemoryWrite | vk::AccessFlagBits::eHostRead,
+		                vk::AccessFlagBits::eMemoryRead | vk::AccessFlagBits::eMemoryWrite, vk::AccessFlagBits::eHostRead);
+	}
+	std::memcpy(c.avant.data(), jeu, Taille);
+	c.adresse = vaddr;
+	c.tick    = m_scheduler.CurrentTick();
+	c.epoque  = m_resources->MappingEpoch();
+	++tour;
+}
+
 void BufferCache::ScheduleCopyFeedback(uint64_t vaddr, uint64_t size) {
 	if (kyty_local_copy_feedback_mode.load(std::memory_order_relaxed) == 0) return;
 	if (auto* spec = Spec::Current()) return void(spec->feedbacks.push_back({vaddr, vaddr + size})); // (at its commit)
+	if (size == 80) ExpositionAJour(vaddr);
 	const auto mapping_epoch = m_resources ? m_resources->MappingEpoch() : 0;
 	if (!m_resources || !GuestRange {vaddr, size}.Valid() ||
 	    ((vaddr | size) & 3u) != 0 || size > CopyFeedback::SlotSize ||
@@ -3059,6 +3150,22 @@ struct BufferCache::SelfServePlan {
 // table path's ring copies shared on that epoch outlive what the game writes after learning the result).
 // Else (value 2): every check and lock, nothing written or given back; true when it would have served, the slot's bytes
 // then in `plan` for SelfServeCompare.
+// [servi-0113] Whether the pages of a slot may have been mapped or unmapped since `epoch` (ARCHSTONE_SERVI=0: whether
+// anything was, as before).
+static bool SlotRemapped(const GpuResourceManager& resources, uint64_t epoch, uint64_t begin, uint64_t end, bool count) {
+	static const bool precis = [] { const char* v = std::getenv("ARCHSTONE_SERVI"); return v == nullptr || v[0] != '0'; }();
+	const auto now = resources.MappingEpoch();
+	if (now == epoch) return false;
+	if (!precis || MappingJournal::ChangedSince(epoch, now, begin, end - begin)) return true;
+	static std::atomic<uint64_t> gardes {0};
+	if (count)
+		if (const auto n = gardes.fetch_add(1, std::memory_order_relaxed) + 1; n == 1 || n % 50000 == 0) {
+			std::fprintf(stderr, "[servi-0113] %llu lectures gardees malgre un changement de memoire ailleurs\n", static_cast<unsigned long long>(n));
+			std::fflush(stderr);
+		}
+	return false;
+}
+
 bool BufferCache::SelfServe(uint64_t vaddr, uint64_t size, bool serve, SelfServePlan& plan) {
 	const auto decline = [](LiveCounters::Id reason) {
 		LiveCounters::Add(reason);
@@ -3103,9 +3210,12 @@ bool BufferCache::SelfServe(uint64_t vaddr, uint64_t size, bool serve, SelfServe
 	if (!found)
 		return decline(partial ? LiveCounters::SelfServePartial
 		                       : torn ? LiveCounters::SelfServeTorn : LiveCounters::SelfServeNoSlot);
-	// Its copy complete (no wait); the mapping epoch unchanged since it was made (stricter than UnmappedSince).
+	// Its copy complete (no wait); its pages neither mapped nor unmapped since it was made ([servi-0113]; stricter than
+	// UnmappedSince, which the GPU thread's serve asks).
 	if (!m_scheduler.GetMasterSemaphore().IsFree(tick)) return decline(LiveCounters::SelfServeTick);
-	if (m_resources->MappingEpoch() != epoch) return decline(LiveCounters::SelfServeMapping);
+	plan.begin = plan.address & ~(TRACKER_PAGE_SIZE - 1);
+	plan.end   = (plan.address + plan.size + TRACKER_PAGE_SIZE - 1) & ~(TRACKER_PAGE_SIZE - 1);
+	if (SlotRemapped(*m_resources, epoch, plan.begin, plan.end, true)) return decline(LiveCounters::SelfServeMapping);
 	LiveCounters::Add(LiveCounters::SelfServeWould);
 	// Armed (PageManager::SelfServeEnter): the GPU thread brackets its writes (guard 3) and checks its deferred no
 	// access (guard 2) until this leaves. The weave publishes the guest readbacks read below.
@@ -3168,7 +3278,7 @@ bool BufferCache::SelfServe(uint64_t vaddr, uint64_t size, bool serve, SelfServe
 			    return LiveCounters::SelfServeWriting;
 		    if (m_write_backs_in_flight[region].load(std::memory_order_seq_cst) != 0) return LiveCounters::SelfServeWriteBacks;
 		    if (feedback->published[plan.slot].generation.load(std::memory_order_acquire) != plan.generation ||
-		        m_resources->MappingEpoch() != epoch)
+		        SlotRemapped(*m_resources, epoch, plan.begin, plan.end, false))
 			    return LiveCounters::SelfServeChanged;
 		    if (PublishedReadbackOver(plan.begin, plan.end - plan.begin)) return LiveCounters::SelfServeReadback;
 		    // The faulting page and every page with GPU-written bytes still GPU-owned (a page given back since may hold
@@ -4942,6 +5052,19 @@ void BufferCache::CopyBuffer(uint64_t dst_vaddr, uint64_t src_vaddr, uint64_t si
 static constexpr uint64_t ParallelCompareBytes = uint64_t {2} << 20u;
 static constexpr uint64_t ParallelComparePages = 64; // (a chunk: 256 KiB)
 
+// [compare-0113] A page's comparison that never serves a fault: 0 the same, 1 different, PageUnread when a byte of it
+// could not be read. ReadFaults is asked before the helpers start; a page closed since then (or closed for another
+// reason than a watcher) made a helper's fault wait for this thread's readback while this thread waited for the helper:
+// the game froze for good (partie42, 28/12: gel-1.dmp). Such a page is left to this thread, which serves its own faults.
+static constexpr uint8_t PageUnread = 2;
+static uint8_t ComparePageNoFault(uint64_t dst, uint64_t src, uint64_t bytes) {
+	alignas(64) uint8_t a[TRACKER_PAGE_SIZE], b[TRACKER_PAGE_SIZE];
+	if (Common::GuardedCopy(a, reinterpret_cast<const void*>(dst), bytes) != 0 ||
+	    Common::GuardedCopy(b, reinterpret_cast<const void*>(src), bytes) != 0)
+		return PageUnread;
+	return std::memcmp(a, b, bytes) != 0 ? 1 : 0;
+}
+
 // An in-order copy's bytes that change: the upload jobs pending over them (work recorded before the copy, whose bytes the
 // upload worker has not taken yet) are done first, so that work reads the bytes from before the copy, as it does on the
 // PS5; as a label's write waits for them (WriteGuestMemory). Only the runs written: a page the copy leaves as it was is
@@ -5059,15 +5182,15 @@ void BufferCache::CopyGuestMemory(uint64_t dst_vaddr, uint64_t src_vaddr, uint64
 			for (auto page = first; page < last; ++page) {
 				const auto begin = page == 0 ? 0 : (job.dst / TRACKER_PAGE_SIZE + page) * TRACKER_PAGE_SIZE - job.dst;
 				const auto end   = std::min((job.dst / TRACKER_PAGE_SIZE + page + 1) * TRACKER_PAGE_SIZE - job.dst, job.size);
-				job.differs[page] = std::memcmp(reinterpret_cast<const void*>(job.dst + begin),
-				                                reinterpret_cast<const void*>(job.src + begin), end - begin) != 0;
+				job.differs[page] = ComparePageNoFault(job.dst + begin, job.src + begin, end - begin);
 			}
 		};
 		ParallelPages::For(differs.size(), ParallelComparePages, pages, &compare);
 	}
 	for (uint64_t at = 0; at < size;) {
 		const auto bytes = std::min(TRACKER_PAGE_SIZE - (dst_vaddr + at) % TRACKER_PAGE_SIZE, size - at);
-		if (parallel ? differs[page_of(at)] != 0
+		const uint8_t known = parallel ? differs[page_of(at)] : PageUnread;
+		if (known != PageUnread ? known != 0
 		             : std::memcmp(reinterpret_cast<const void*>(dst_vaddr + at),
 		                           reinterpret_cast<const void*>(src_vaddr + at), bytes) != 0) {
 			if (at != run_end) {

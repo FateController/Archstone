@@ -572,8 +572,10 @@ void RunUpscale(const UpscaleRecord& record, const vk::detail::DispatchLoaderDyn
 		vk::MemoryBarrier2 pre {};
 		pre.srcStageMask  = vk::PipelineStageFlagBits2::eAllCommands;
 		pre.srcAccessMask = vk::AccessFlagBits2::eMemoryWrite;
-		pre.dstStageMask  = vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eAllGraphics;
-		pre.dstAccessMask = vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite;
+		// [dlss-attente-0113] DLSS clears its output itself (vkCmdClearColorImage) before writing it: the clear waited for
+		// nothing (SYNC-HAZARD-WRITE-AFTER-WRITE every frame, partie46).
+		pre.dstStageMask  = vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eAllGraphics | vk::PipelineStageFlagBits2::eTransfer;
+		pre.dstAccessMask = vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite | vk::AccessFlagBits2::eTransferWrite;
 		vk::DependencyInfo dep {};
 		dep.memoryBarrierCount = 1;
 		dep.pMemoryBarriers    = &pre;

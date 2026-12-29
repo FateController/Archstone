@@ -16,6 +16,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <functional>
@@ -561,7 +562,9 @@ public:
 	void Demarrer() {
 		std::call_once(une_fois, [this] {
 			pret_avx = __builtin_cpu_supports("avx2");
-			for (int i = 0; i < 3; i++) std::thread([this, i] { if (env.fil) env.fil(i + 1); Aide(); }).detach();
+			const char* v  = std::getenv("ARCHSTONE_VIS_AIDES");
+			const int   na = v != nullptr && *v >= '1' && *v <= '6' ? *v - '0' : 3;
+			for (int i = 0; i < na; i++) std::thread([this, i] { if (env.fil) env.fil(i + 1); Aide(); }).detach();
 			std::thread([this] { if (env.fil) env.fil(0); Principal(); }).detach();
 		});
 	}
@@ -589,34 +592,74 @@ public:
 		}
 		actuelle   = static_cast<size_t>(t.numero % pyramides.size());   // [decal]
 		t.pyramide = &pyramides[actuelle];
+		// [vis5-0114] (Fate, 28/12 : 42 a 55 images/s au chateau) le fil de la carte attendait ces masques 3 ms par image. Le niveau, les
+		// triangles et la profondeur tournaient sur un seul fil : les memes aides prennent maintenant les trois etapes, dans le meme ordre.
 		const u64 e0 = Us();
-		for (auto& f: p.niveaux) f();
-		const u64 e1 = Us();
-		p.obstacles();   // prepare les triangles ; les bandes se remplissent en parallele avec le champ
-		p.total = kBandes + static_cast<int>(p.tranches.size());
-		const u64 e2 = Us();
-		{
-			std::lock_guard l(m_aide);
-			prep = &p;
-			tour++;
-		}
-		cv_aide.notify_all();
-		Tirer(p);
-		while (p.faites.load(std::memory_order_acquire) < p.total) _mm_pause();
+		profondeur.resize(size_t {Calc::W} * Calc::H);
+		p.phases[0].total = static_cast<int>(p.niveaux.size() + p.lots.size());
+		p.phases[1].total = kBandes + static_cast<int>(p.tranches.size());
+		p.phases[2].total = static_cast<int>(p.profondeurs.size());
+		p.seul    = Seul();
+		p.travail = &t;
+		const auto Publier = [&] {
+			{
+				std::lock_guard l(m_aide);
+				prep = &p;
+				tour++;
+			}
+			cv_aide.notify_all();
+		};
+		p.ouverte.store(1, std::memory_order_release);
+		if (!p.seul) Publier();
+		const auto Finir = [&](int k) {
+			Tirer(p, k);
+			while (p.phases[k].faites.load(std::memory_order_acquire) < p.phases[k].total) _mm_pause();
+		};
+		Finir(0);
+		const u64 e2 = Us(), e1 = e2;
+		p.ouverte.store(2, std::memory_order_release);
+		if (p.seul) Publier();
+		Finir(1);
+		const u64 e3 = Us();
+		pyramides[actuelle].Suite();
+		p.ouverte.store(3, std::memory_order_release);
+		Finir(2);
 		{
 			std::lock_guard l(m_aide);
 			prep = nullptr;
 		}
 		while (p.dedans.load(std::memory_order_acquire) != 0) _mm_pause();
-		const u64 e3 = Us();
-		pyramides[actuelle].Suite();
-		for (auto& f: p.profondeurs) f();
 		const u64 e4 = Us();
 		t.etapes = {e0 - t.t_debut, e1 - e0, e2 - e1, e3 - e2, e4 - e3};
 		AttendreEcriture(t);
 		if (t.mode >= 2) for (const auto& s: t.sorties) env.ecrire(s.a, s.v.data(), u64 {s.mots} * 4u);
 		t.t_fini = Us();
 		t.fini.store(true, std::memory_order_release);
+	}
+
+	// [vis6-0114] Le fil de la carte, arrive ici avant la fin du calcul : il en prend une tache au lieu d'attendre. Rend faux s'il
+	// n'y a rien a prendre. Une seule tache a la fois : entre deux, il sert les demandes du jeu.
+	bool Aider(const Travail* voulu) {   // jamais le calcul d'une autre image (Astra, 28/12)
+		Preparation* p = nullptr;
+		{
+			std::unique_lock l(m_aide, std::try_to_lock);
+			if (!l.owns_lock() || prep == nullptr || prep->travail != voulu || prep->seul) return false;
+			p = prep;
+			p->dedans.fetch_add(1, std::memory_order_acq_rel);
+		}
+		bool fait = false;
+		if (const int k = p->ouverte.load(std::memory_order_acquire) - 1; k >= 0 && !(k == 0 && p->long_niveau)) {
+			auto& f = p->phases[static_cast<size_t>(k)];
+			if (f.suivante.load(std::memory_order_relaxed) < f.total) {
+				if (const int i = f.suivante.fetch_add(1, std::memory_order_relaxed); i < f.total) {
+					Tache(*p, k, i);
+					f.faites.fetch_add(1, std::memory_order_release);
+					fait = true;
+				}
+			}
+		}
+		p->dedans.fetch_sub(1, std::memory_order_acq_rel);
+		return fait;
 	}
 
 	// L'image est deja acceptee : la carte passe par les memes etiquettes avant d'arriver a nos calculs, donc elles viendront.
@@ -657,25 +700,29 @@ private:
 	struct Tranche { int groupe; u32 g0, g1; };
 	struct Groupe { const u8* ob; u32 compte; std::vector<int> vues; };
 	struct ChampPret { const u32* K; const u8 *ob, *ids; u32 pas_ids, n_ids; const Calc::Fondu* fo; u32 n_fo, compte, k; u32 *r0, *r1; };   // ids nul = candidats du test de profondeur
+	struct Obstacle { const u16* ix; u32 n; const float* vb; u32 nv; const float* m; const float *vp, *jit; };
+	struct Lot { std::vector<Obstacle> d; std::vector<Calc::Tri> triangles; };
 	struct Preparation {
 		std::vector<std::function<void()>> niveaux, profondeurs;
 		std::vector<ChampPret>             champs;
 		std::vector<Tranche>               tranches;
 		std::vector<Groupe>                groupes;
 		std::deque<std::vector<u32>>       candidats;
-		std::function<void()>              obstacles;
+		std::deque<Lot>                    lots;   // [vis5-0114] les obstacles, par paquets, chacun ses triangles
 		std::deque<std::vector<u8>>        copies;
 		std::unordered_map<u64, std::pair<u64, const u8*>> lus;   // plages deja verifiees pour cette image
-		std::atomic<int>                   suivante {0}, faites {0}, dedans {0};
-		int                                total = 0;
+		struct Phase { std::atomic<int> suivante {0}, faites {0}; int total = 0; };
+		std::array<Phase, 3>               phases;         // [vis5-0114] niveau et triangles, champ et bandes, profondeur
+		std::atomic<int>                   ouverte {0}, dedans {0};
+		const Travail*                     travail     = nullptr;   // a qui est ce calcul (Aider)
+		bool                               long_niveau = false;     // une seule grosse tache de niveau : pas pour le fil de la carte
+		bool                               seul = false;   // (essai) comme avant : les aides pour l'etape du milieu seulement
 	};
 	std::unordered_map<u64, Suivi> suivis;       // par adresse du tampon de fondu
 	std::unordered_map<u64, u64>   etat_fondu;   // tampon d'etat -> tampon de fondu
 	std::vector<float>             profondeur;
 	std::array<Calc::Pyramide, 2>  pyramides;   // [decal] une image sur deux : la precedente reste lisible
 	size_t                         actuelle = 0;
-	std::vector<Calc::V4>          sommets;
-	std::vector<Calc::Tri>         triangles;
 	bool                           pret_avx = false;
 	std::once_flag                 une_fois;
 	std::mutex                     m, m_aide;
@@ -731,6 +778,8 @@ private:
 		pret_avx = true;
 		if (t.niveaux.empty()) { t.refus = "pas de niveau de detail"; return; }
 		// niveaux de detail
+		std::vector<const Suivi*> vus;
+		bool                      partage = false;   // deux calculs sur le meme suivi : l'un apres l'autre, comme la carte
 		for (const auto& c: t.niveaux) {
 			const Tampon ob = Desc(c.ud), et = Desc(c.ud + 4), fo = Desc(c.ud + 8);
 			const u8*    T = Lire(t, p, Ptr(c.ud + 12), 0x20, "table niveau");
@@ -752,19 +801,33 @@ private:
 			}
 			etat_fondu[et.a] = fo.a;
 			auto& s = suivis[fo.a];
+			// (Astra, 28/12) deux calculs de cette image sur le meme suivi avec des tailles differentes : le second raccourcirait les
+			// tableaux du premier, deja prevu. L'image est laissee a la carte.
+			const bool vu = std::find(vus.begin(), vus.end(), &s) != vus.end();
+			if (vu && s.fo.size() != fo.n) { t.refus = "suivi de deux tailles"; return; }
 			if (s.fo.size() != fo.n) {   // premier passage : etat stable, la vraie transition rejoint le jeu en ~10 images
 				s.fo.assign(fo.n, Calc::Fondu {{0, 0, 0, 0, 0}, 0, 1.0f, 0});
 				s.et.assign(fo.n, Calc::Etat {-1.0f, -1.0f});
 			}
-			p.niveaux.push_back([&s, K, O, V, n] {
-				float k[10];
-				std::memcpy(k, K, sizeof(k));
-				Calc::Niveau(k, O, V, s.et.data(), s.fo.data(), n);
-			});
+			partage = partage || vu;
+			vus.push_back(&s);
+			constexpr u32 Part = 512;
+			for (u32 d = 0; d < n; d += Part) {
+				p.niveaux.push_back([&s, K, O, V, d, m = std::min(Part, n - d)] {
+					float k[10];
+					std::memcpy(k, K, sizeof(k));
+					Calc::Niveau(k, O + 64ull * d, V, s.et.data() + d, s.fo.data() + d, m);
+				});
+			}
+		}
+		if (partage) {
+			auto tous = std::move(p.niveaux);
+			p.niveaux.clear();
+			p.niveaux.push_back([tous = std::move(tous)] { for (const auto& f: tous) f(); });
+			p.long_niveau = true;
 		}
 		// obstacles
-		struct D { const u16* ix; u32 n; const float* vb; u32 nv; const float* m; const float *vp, *jit; };
-		std::vector<D> ds;
+		u32 plein = 0;
 		for (const auto& d: t.dessins) {
 			const u8* T = Lire(t, p, Ptr(d.ud), 24, "table obstacles");
 			if (T == nullptr) return;
@@ -784,15 +847,12 @@ private:
 			for (u32 i = 0; i < d.instances; i++) {
 				const u8* M = Lire(t, p, mb.a + u64 {d.ud[2] + i} * mb.pas, 48, "matrice");
 				if (M == nullptr) return;
-				ds.push_back({reinterpret_cast<const u16*>(I), d.compte, reinterpret_cast<const float*>(S), vb.n, reinterpret_cast<const float*>(M),
-				              reinterpret_cast<const float*>(V + 0xc0), reinterpret_cast<const float*>(V + 0x1c0)});
+				if (p.lots.empty() || plein >= 6000) { p.lots.emplace_back(); plein = 0; }
+				plein += d.compte + vb.n;
+				p.lots.back().d.push_back({reinterpret_cast<const u16*>(I), d.compte, reinterpret_cast<const float*>(S), vb.n, reinterpret_cast<const float*>(M),
+				                           reinterpret_cast<const float*>(V + 0xc0), reinterpret_cast<const float*>(V + 0x1c0)});
 			}
 		}
-		p.obstacles = [this, ds] {
-			profondeur.resize(size_t {Calc::W} * Calc::H);
-			triangles.clear();
-			for (const auto& d: ds) (void)Calc::Obstacles(triangles, d.ix, d.n, d.vb, d.nv, d.m, d.vp, d.jit, sommets);
-		};
 		// champ de la camera
 		t.sorties.reserve(2 * t.champs.size() + 4 * t.profondeurs.size());
 		const auto Sortie = [&](const Tampon& s, u32 mots, u32 genre) -> u32* {
@@ -853,7 +913,8 @@ private:
 			ChampPret    v {};
 			v.K = k; v.ob = O; v.compte = n; v.r0 = ca.data();
 			Ranger(p, v);
-			p.profondeurs.push_back([this, su, k, O, &ca, a = r[0], b = r[1], c2 = r[2], d = r[3]] { Profondeur(*su, k, O, ca, a, b, c2, d); });
+			for (u32 m = 0; m < ca.size(); m += 16)
+				p.profondeurs.push_back([this, su, k, O, &ca, a = r[0], b = r[1], c2 = r[2], d = r[3], m] { Profondeur(*su, k, O, ca, m, std::min<u32>(m + 16, static_cast<u32>(ca.size())), a, b, c2, d); });
 		}
 		for (size_t i = 0; i < p.groupes.size(); i++) {
 			const u32 g1 = (p.groupes[i].compte + 31u) / 32u;
@@ -868,8 +929,8 @@ private:
 		p.groupes.push_back({r.ob, r.compte, {k}});
 	}
 
-	void Profondeur(const Suivi& s, const u32* K, const u8* O, const std::vector<u32>& ca, u32* r0, u32* r1, u32* r2, u32* r3) {
-		for (u32 m = 0; m < ca.size(); m++) {
+	void Profondeur(const Suivi& s, const u32* K, const u8* O, const std::vector<u32>& ca, u32 debut, u32 fin, u32* r0, u32* r1, u32* r2, u32* r3) {
+		for (u32 m = debut; m < fin; m++) {
 			for (u32 v = ca[m]; v != 0; v &= v - 1) {
 				const u32    b = static_cast<u32>(__builtin_ctz(v));
 				const float* f = reinterpret_cast<const float*>(O + 64ull * (m * 32u + b));
@@ -926,20 +987,44 @@ private:
 	}
 
 	static constexpr int kBandes = 8;
-	void Bande(int i) {
+	void Bande(const Preparation& p, int i) {
 		constexpr int h = Calc::H / kBandes;
 		const int     ya = i * h, yb = ya + h;
 		std::memset(profondeur.data() + size_t(ya) * Calc::W, 0, size_t {Calc::W} * h * sizeof(float));
-		for (const auto& t: triangles) if (t.y0 < yb && t.y1 >= ya) Calc::Remplir(profondeur.data(), t, ya, yb);
+		for (const auto& l: p.lots)
+			for (const auto& t: l.triangles) if (t.y0 < yb && t.y1 >= ya) Calc::Remplir(profondeur.data(), t, ya, yb);
 		pyramides[actuelle].Bande(profondeur.data(), ya, yb);
 	}
-	void Tirer(Preparation& p) {
+	// ARCHSTONE_VIS_ESSAI=1 (mesure seulement) : l'ancienne facon et la nouvelle, dix secondes chacune, sur la meme vue.
+	static bool Seul() {
+		static const bool essai = [] { const char* v = std::getenv("ARCHSTONE_VIS_ESSAI"); return v != nullptr && v[0] == '1'; }();
+		if (!essai) return false;
+		static int avant = -1;
+		const int  a     = static_cast<int>((Us() / 10000000u) & 1u);
+		if (a != avant) { avant = a; std::fprintf(stderr, "[vis-essai] %s\n", a != 0 ? "ancien" : "nouveau"); std::fflush(stderr); }
+		return a != 0;
+	}
+	void Tache(Preparation& p, int k, int i) {
+		if (k == 0) {
+			if (i < static_cast<int>(p.niveaux.size())) { p.niveaux[static_cast<size_t>(i)](); return; }
+			thread_local std::vector<Calc::V4> sommets;
+			auto& l = p.lots[static_cast<size_t>(i) - p.niveaux.size()];
+			for (const auto& d: l.d) (void)Calc::Obstacles(l.triangles, d.ix, d.n, d.vb, d.nv, d.m, d.vp, d.jit, sommets);
+		} else if (k == 1) {
+			if (i < kBandes) { Bande(p, i); return; }
+			const auto& t = p.tranches[static_cast<size_t>(i - kBandes)];
+			Champ(p, p.groupes[static_cast<size_t>(t.groupe)], t.g0, t.g1);
+		} else {
+			p.profondeurs[static_cast<size_t>(i)]();
+		}
+	}
+	void Tirer(Preparation& p, int k) {
+		auto& f = p.phases[static_cast<size_t>(k)];
 		for (;;) {
-			const int i = p.suivante.fetch_add(1, std::memory_order_relaxed);
-			if (i >= p.total) return;
-			if (i < kBandes) Bande(i);
-			else { const auto& t = p.tranches[static_cast<size_t>(i - kBandes)]; Champ(p, p.groupes[static_cast<size_t>(t.groupe)], t.g0, t.g1); }
-			p.faites.fetch_add(1, std::memory_order_release);
+			const int i = f.suivante.fetch_add(1, std::memory_order_relaxed);
+			if (i >= f.total) return;
+			Tache(p, k, i);
+			f.faites.fetch_add(1, std::memory_order_release);
 		}
 	}
 	void Aide() {
@@ -952,7 +1037,11 @@ private:
 				vu = tour; p = prep;
 				p->dedans.fetch_add(1, std::memory_order_acq_rel);
 			}
-			Tirer(*p);
+			if (p->seul) { Tirer(*p, 1); p->dedans.fetch_sub(1, std::memory_order_acq_rel); continue; }
+			for (int k = 0; k < 3; k++) {   // le fil principal passe toujours par les trois etapes : elles s'ouvrent toutes
+				while (p->ouverte.load(std::memory_order_acquire) <= k) _mm_pause();
+				Tirer(*p, k);
+			}
 			p->dedans.fetch_sub(1, std::memory_order_acq_rel);
 		}
 	}

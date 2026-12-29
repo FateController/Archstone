@@ -2,6 +2,7 @@
 #include "live-census.h"
 #include "write-guard.h"
 #include "live-counters.h"
+#include "mapping-journal.h"
 #include "mode-toggle.h"
 #include "async-upload.h"
 #include "graphics/host_gpu/bdaDirtyRegions.h"
@@ -242,7 +243,7 @@ void GpuResourceManager::MapOnGpuThread(uint64_t vaddr, uint64_t size) {
 	{
 		std::lock_guard lock(m_mapped_ranges_mutex);
 		m_mapped_ranges.Add(vaddr, size);
-		++m_mapping_epoch;
+		MappingJournal::Note(++m_mapping_epoch, vaddr, size); // [servi-0113]
 		// (While the weave is enabled, the map by its epoch, the one just raised under this lock: MappingMovedSince.)
 		if (Weave::Enabled()) {
 			const auto epoch                                        = m_mapping_epoch.load(std::memory_order_relaxed);
@@ -349,6 +350,7 @@ void GpuResourceManager::UnmapOnGpuThread(uint64_t vaddr, uint64_t size, bool re
 	std::lock_guard lock(m_mapped_ranges_mutex);
 	m_mapped_ranges.Subtract(vaddr, size);
 	const auto epoch = ++m_mapping_epoch;
+	MappingJournal::Note(epoch, vaddr, size); // [servi-0113]
 	if (registered) NoteBdaSpan(vaddr, size);
 	if (size == 0) return;
 	m_unmap_latest = epoch;

@@ -258,6 +258,15 @@ public:
         return true;
     }
 
+    // [depart2-0114] (Archstone) Everything dropped, the file on the disk and its identity kept: what is added next is the
+    // recording, saved whole (Save, StartWriter). Before StartWriter, with no view of the words held.
+    void StartOver() {
+        StopWriter();
+        records.clear(); pipelines.clear(); record_index.clear(); pipeline_index.clear();
+        shapes.clear(); source = {}; loaded = {}; released = {};
+        total_bytes = 8; changed = true;
+    }
+
     uint32_t Add(Record& record) {
         if (!Enabled()) return NoShader;
         Writer writer;

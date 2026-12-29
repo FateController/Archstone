@@ -12,6 +12,9 @@
 #include "prx/libSceMouse/include/MouseState.hpp"
 #include "prx/libkernel/AppMetadata/include/AppMetadata.hpp"
 #include "Decoder/Png.hpp"
+#ifdef _WIN32
+#include "CarteLente.hpp"   // [carte-0114]
+#endif
 #include "SDL_vulkan.h"
 #include <utility>
 #include <vector>
@@ -3639,7 +3642,9 @@ static void menuV2AdjustImpl(int delta) {
 			}
 			if (row.info == 2) {
 				saveMenuNumber("redemarrer.txt", 1);
-				std::fprintf(stderr, "[menu-v2] redemarrage confirme -> ExitProcess(0)\n");
+				// [f1-devant-0116] Le nouveau jeu demande a passer devant (Reveal) ; Windows le refuse si l ancien, encore devant, ne l a pas permis.
+				const BOOL permis = AllowSetForegroundWindow(ASFW_ANY);
+				std::fprintf(stderr, "[menu-v2] redemarrage confirme, premier plan %s -> ExitProcess(0)\n", permis ? "permis" : "refuse");
 			} else {
 				std::fprintf(stderr, "[menu-v2] fermeture confirmee -> ExitProcess(0)\n");
 			}
@@ -4669,8 +4674,14 @@ HWND ensureFpsBox(HWND parent) {
 				}();
 				(void)loadedPc;
 				loadOverlayConfig();   // [gen-images] reglage du joueur publie des le depart, compteur affiche ou non
-				const bool now1 = (GetAsyncKeyState(VK_F1) & 0x8000) != 0;
-				const bool now2 = (GetAsyncKeyState(VK_F2) & 0x8000) != 0;
+				// [relecture-0114] GetAsyncKeyState lit le clavier de tout Windows : F2 dans l'explorateur changeait la generation
+				// d'images. Les touches n'agissent que si une fenetre du jeu (ou de son menu) est devant.
+				DWORD      proprio = 0;
+				const HWND dessus  = GetForegroundWindow();
+				if (dessus != nullptr) { GetWindowThreadProcessId(dessus, &proprio); }
+				const bool devant = proprio == GetCurrentProcessId();
+				const bool now1 = devant && (GetAsyncKeyState(VK_F1) & 0x8000) != 0;
+				const bool now2 = devant && (GetAsyncKeyState(VK_F2) & 0x8000) != 0;
 				if (now1 && !f1_down && !menuV2()) {   // [menu-v2] F1 ouvre le menu v2
 					g_level = (g_level + 1) % 5;
 					resizeFpsBox();
@@ -4691,7 +4702,7 @@ HWND ensureFpsBox(HWND parent) {
 				f2_down = now2;
 				// [menu-jeu] F3 ouvre le menu ; les fleches y circulent et reglent la ligne choisie
 				static bool f3_down = false;
-				const bool now3 = (GetAsyncKeyState(VK_F3) & 0x8000) != 0;
+				const bool now3 = devant && (GetAsyncKeyState(VK_F3) & 0x8000) != 0;
 				if (now3 && !f3_down && (g_key==1 || !menuV2())) {
 					toggleMenu();
 				}
@@ -4701,12 +4712,9 @@ HWND ensureFpsBox(HWND parent) {
 				// pompee par menuPumpGamepad). Au levier 0, ce bloc ne fait rien du tout.
 								static bool esc_down = false, ins_down = false, f1_down_v2 = false;
 				const bool esc = (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
-				const bool ins = (GetAsyncKeyState(VK_INSERT) & 0x8000) != 0;
-				const bool f1  = (GetAsyncKeyState(VK_F1) & 0x8000) != 0;
-				const HWND owner = g_menu ? GetParent(g_menu) : GetParent(g_fps_box);
-				const bool focused = owner && GetAncestor(owner, GA_ROOT) == GetForegroundWindow();
+				const bool ins = devant && (GetAsyncKeyState(VK_INSERT) & 0x8000) != 0;
+				const bool f1  = devant && (GetAsyncKeyState(VK_F1) & 0x8000) != 0;
 				// (Claude 21/12 00h36, Fate) Echap retire : il ouvre aussi le menu du jeu. F1 / Inser / Start+Select restent.
-				static_cast<void>(focused);
 				if ((ins && !ins_down && g_key==2) || (f1 && !f1_down_v2 && g_key==0)) { toggleMenu(); }
 				esc_down = esc; ins_down = ins; f1_down_v2 = f1;
 			
@@ -5739,6 +5747,7 @@ void Stop(void* sdlWindow) {
 				SetForegroundWindow(hwnd);
 				// [fps-ecran] la preparation est finie : la boite FPS prend le relais
 				ensureFpsBox(hwnd);
+				CarteLente::Demarrer(hwnd);
 			}
 		}
 	}

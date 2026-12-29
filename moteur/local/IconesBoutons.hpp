@@ -81,6 +81,12 @@ inline const AprIconTable* OpenAprTable() noexcept {
 	return tbl;
 }
 
+// [mondes-0114] The world whose map the game last read (libkernel's NoterMonde: m02_01_00_00 -> 0x02010000); 0: none yet.
+inline uint32_t World() noexcept {
+	const auto* tbl = OpenAprTable();
+	return tbl != nullptr ? __atomic_load_n(&tbl->reserved, __ATOMIC_ACQUIRE) : 0u;
+}
+
 inline int MatchAprAddress(uint64_t gpu_addr) noexcept {
 	const auto* tbl = OpenAprTable();
 	if (!tbl) return -1;

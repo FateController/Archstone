@@ -169,8 +169,11 @@ public:
 		g_courant = t;   // [decal]
 		t->passee.store(true, std::memory_order_release);
 		const u64 t0 = Us();
+		static const bool aide = [] { const char* v = std::getenv("ARCHSTONE_VIS_AIDER"); return v == nullptr || v[0] != '0'; }();
 		while (!t->fini.load(std::memory_order_acquire)) {
 			GuestGpu::ServePendingCommands();
+			if (t->fini.load(std::memory_order_acquire)) break;
+			if (aide && Get().moteur.Aider(t.get())) continue;   // [vis6-0114]
 			for (int i = 0; i < 32; i++) _mm_pause();
 			if (Us() - t0 > 2000000) { std::fprintf(stderr, "[vis-cpu] ALERTE calcul non fini apres 2 s\n"); std::fflush(stderr); return false; }
 		}

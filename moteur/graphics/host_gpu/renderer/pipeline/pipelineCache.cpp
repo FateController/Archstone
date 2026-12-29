@@ -41,6 +41,8 @@
 #include "spin-gate.h"
 #include "startup-progress.h"
 
+#include "local/plan-ram.h"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -59,6 +61,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <new>
 #include <iterator>
 #include <optional>
 #include <set>
@@ -86,6 +89,10 @@ volatile std::atomic_uint32_t kyty_local_pipeline_recordings {0};
 }
 
 namespace Libs::Graphics {
+
+uint32_t ArchstoneWorld(); // [mondes-0114] the world the game loads, as SceneTags names it (textureCache.cpp)
+// (The worlds' recipes noted and kept, nothing else done with them: nothing of a world left is dropped, whatever the PC's RAM.)
+static std::atomic<bool> g_worlds_noted_only {false};
 
 namespace {
 
@@ -506,6 +513,7 @@ bool ValidateShaderSpirv(const char* label, uint64_t shader_hash,
 struct SpilledPlan {
 	uint64_t file = 0, offset = 0;
 	uint32_t bytes = 0, raw = 0; // (bytes 0: not written)
+	std::shared_ptr<PlanRam> ram {}; // ([plans-0113] the same bytes in memory; null: in the file alone)
 };
 
 static bool PlanEvictionEnabled() {
@@ -572,8 +580,13 @@ static bool SpillPlanBytes(const ShaderRecompiler::IR::ResourcePlan& plan, Spill
 // A plan SpillPlanBytes or the shader prefetch wrote (its linear SRT plan left to the caller); false when it cannot be
 // read.
 static bool LoadPlanBytes(const SpilledPlan& in, ShaderRecompiler::IR::ResourcePlan& plan, bool& linear) {
-	std::vector<char>    packed(in.bytes);
 	std::vector<uint8_t> bytes(in.raw);
+	if (const auto* kept = in.ram ? in.ram->Bytes() : nullptr; kept != nullptr) {
+		PlanRam::from_ram.fetch_add(1, std::memory_order_relaxed);
+		return ZstdUnpack(*kept, bytes.data(), bytes.size()) && ResourcePlanSerial::Load(bytes, plan, &linear);
+	}
+	PlanRam::from_disk.fetch_add(1, std::memory_order_relaxed);
+	std::vector<char> packed(in.bytes);
 	return LocalPlatform::ReadScratchFile(in.file, in.offset, packed.data(), packed.size()) &&
 	       ZstdUnpack(packed, bytes.data(), bytes.size()) && ResourcePlanSerial::Load(bytes, plan, &linear);
 }
@@ -1229,12 +1242,16 @@ struct PipelineCache::ProgramCache {
 		idle.resize(std::min(idle.size(), in_memory - budget));
 		uint32_t writes = 0;
 		auto     freed  = std::make_shared<std::vector<ShaderRecompiler::IR::ResourcePlan>>();
+		std::vector<SpilledPlan> keep; // ([plans-0113] their compressed bytes read beside the game)
 		for (auto* entry: idle) {
 			auto& source = *entry;
 			if (source.plan_spilled.bytes == 0) {
 				if (writes >= PlanWritesPerSweep || !SpillPlanBytes(source.resource_plan, source.plan_spilled)) continue;
 				writes++;
 			}
+			if (push_job && !source.plan_spilled.ram &&
+			    (source.plan_spilled.ram = PlanRam::Make(source.plan_spilled.bytes)) != nullptr)
+				keep.push_back(source.plan_spilled);
 			source.plan_linear = std::move(source.resource_plan.linear_srt);
 			freed->push_back(std::move(source.resource_plan));
 			source.resource_plan = {};
@@ -1247,9 +1264,23 @@ struct PipelineCache::ProgramCache {
 		if (freed->empty()) return;
 		if (freed->size() >= 256)
 			PipelineCacheLog("Shader plans: {} out of memory ({} now), {} brought back so far ({} beside the render thread, "
-			                 "{} of those used)",
-			                 plans_out, freed->size(), plan_reloads + plan_preloads, plan_preloads, plan_preload_uses);
+			                 "{} of those used); read back from memory {}, from the disk {} ({} KiB kept)",
+			                 plans_out, freed->size(), plan_reloads + plan_preloads, plan_preloads, plan_preload_uses,
+			                 PlanRam::from_ram.load(std::memory_order_relaxed), PlanRam::from_disk.load(std::memory_order_relaxed),
+			                 PlanRam::total.load(std::memory_order_relaxed) / 1024u);
 		if (push_job) push_job([freed] { freed->clear(); }, true);
+		// ([plans-0113] A few a job: a compile asked for meanwhile does not wait behind them all.)
+		static constexpr size_t KeptPerJob = 16;
+		for (size_t first = 0; first < keep.size(); first += KeptPerJob) {
+			std::vector<SpilledPlan> part(keep.begin() + static_cast<std::ptrdiff_t>(first),
+			                              keep.begin() + static_cast<std::ptrdiff_t>(std::min(keep.size(), first + KeptPerJob)));
+			push_job([part = std::move(part)] {
+				for (const auto& plan: part)
+					plan.ram->Fill([&](char* data, size_t size) {
+						return LocalPlatform::ReadScratchFile(plan.file, plan.offset, data, size);
+					});
+			}, true);
+		}
 	}
 	// Runs a job on the pipeline cache's compile workers (set by PipelineCache); `background`: a plan preload or housekeeping
 	// (mode 4: the table workers' background lane).
@@ -1383,6 +1414,8 @@ struct PipelineCache::ProgramCache {
 			uint64_t                                                          plan_hash = 0; // XXH3 of the bytes there
 			std::shared_ptr<const ShaderRecompiler::IR::LinearSrtPlan>       plan_linear;
 			bool plan_linear_dropped = false; // (not PrefetchBuildsLinear: LoadSpilledPlan makes it)
+			// ([plans2-0113] where Prefetch::plan_ram holds the same bytes, KeepPlansInRam; UINT32_MAX: the file alone)
+			std::atomic<uint32_t> plan_ram_at {UINT32_MAX};
 			// The shader cache's (ApplyDiskCache): XXH3 of the group's records (its entries are for these inputs), and the
 			// translation came from it.
 			uint64_t inputs = 0;
@@ -1508,6 +1541,10 @@ struct PipelineCache::ProgramCache {
 		// Render thread: spilled plans loaded back, and the time it took (LoadSpilledPlan).
 		size_t plans_loaded = 0;
 		double plan_load_ms = 0.0, plan_load_max_ms = 0.0, plan_read_ms = 0.0, plan_values_ms = 0.0, plan_linear_ms = 0.0;
+		// [plans2-0113] The groups' compressed plans (~2.4 KB each), read once beside the game: allocated whole before the
+		// first group says it is there, never moved after.
+		std::unique_ptr<char[]> plan_ram;
+		std::atomic<size_t>     plans_from_ram {0};
 		// What the translated groups held in memory before their plans were spilled (AddGroupMemory), summed by the
 		// workers as they finish them.
 		std::array<std::atomic<uint64_t>, PrefetchMemoryParts> memory {};
@@ -1824,6 +1861,35 @@ struct PipelineCache::ProgramCache {
 			                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begin).count());
 	}
 
+	static void ReadWhole(const std::filesystem::path& path, std::vector<uint8_t>& bytes) {
+		std::error_code error;
+		const auto      size = std::filesystem::file_size(path, error);
+		std::ifstream   in(path, std::ios::binary);
+		if (error || size == 0 || size > (uint64_t {1} << 30u) || !in) return;
+		bytes.resize(static_cast<size_t>(size));
+		in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+		bytes.resize(static_cast<size_t>(std::max<std::streamsize>(in.gcount(), 0)));
+	}
+	// [plans2-0113] The data file (~870 MiB) read once in order, its bytes left there: the system keeps them in the memory nothing
+	// else uses, and the warmup's plans and modules, 6,500 small reads all over the file (1-2 s with the file in memory,
+	// 12-32 s without, beside a game that loads), then the programs' SPIR-V the render thread reads as it first meets them,
+	// come from there. Before any of them, in large reads (one at a time on this handle); only with memory to spare, and for
+	// MostSeconds: a slow disk's rest is read where it is needed.
+	static void ReadAhead(uint64_t file, uint64_t end) {
+		constexpr size_t Chunk       = size_t {8} << 20u;
+		constexpr auto   MostSeconds = std::chrono::seconds(5);
+		if (!PlanRam::Enabled() || end == 0) return;
+		const auto        begin = std::chrono::steady_clock::now();
+		std::vector<char> chunk(static_cast<size_t>(std::min<uint64_t>(Chunk, end)));
+		uint64_t          at = 0;
+		for (; at < end && std::chrono::steady_clock::now() - begin < MostSeconds; at += Chunk) {
+			const uint64_t left = LocalPlatform::AvailablePhysicalMemory();
+			if (left == 0 || left < (uint64_t {6} << 30u)) break;
+			if (!LocalPlatform::ReadScratchFile(file, at, chunk.data(), static_cast<size_t>(std::min<uint64_t>(Chunk, end - at)))) break;
+		}
+		PipelineCacheLog("Shader prefetch cache: {} of {} MiB read ahead in {} ms", std::min(at, end) >> 20u, end >> 20u,
+		                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begin).count());
+	}
 	// The cache's data file, opened once (by the warmup's thread or the prefetch's loader, whichever comes first), and its
 	// index read: its entries found by their keys (a torn end - a crash while one was added - cut off, so that the next
 	// entries are appended where they are read), or the cache made again when the index is another build's, GPU's,
@@ -1850,7 +1916,11 @@ struct PipelineCache::ProgramCache {
 			return disk;
 		}
 		auto& index = disk.index;
-		if (std::ifstream in(index_path, std::ios::binary); in) index.assign(std::istreambuf_iterator<char>(in), {});
+		// [index-0114] One read (30 MiB for 17,000 programs). It came through the stream's 4 KiB buffer: 12-39 s of 7,700 reads
+		// beside a game that loads, everything the warmup makes waiting for it (0.3-2 s with the file still in memory).
+		const auto opened_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begin).count();
+		ReadWhole(index_path, index);
+		const auto read_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begin).count() - opened_ms;
 		const uint64_t data_end = LocalPlatform::ScratchFileSize(file);
 		size_t         at       = 0;
 		uint32_t       magic = 0, version = 0, key_size = 0;
@@ -1914,10 +1984,11 @@ struct PipelineCache::ProgramCache {
 		disk.enabled.store(repaired, std::memory_order_relaxed);
 		disk.end.store(data_end, std::memory_order_relaxed);
 		disk.saved = std::chrono::steady_clock::now();
-		PipelineCacheLog("Shader prefetch cache: {} entries ({} MiB in {}), read in {} ms{}", entries, data_end >> 20u,
-		                 Common::PathToString(data_path),
-		                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begin).count(),
+		PipelineCacheLog("Shader prefetch cache: {} entries ({} MiB in {}), read in {} ms (its data opened in {}, its index read in {}){}",
+		                 entries, data_end >> 20u, Common::PathToString(data_path),
+		                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begin).count(), opened_ms, read_ms,
 		                 repaired ? "" : "; its index's torn end could not be cut off: nothing added this session");
+		ReadAhead(file, data_end);
 		return disk;
 	}
 
@@ -2357,8 +2428,42 @@ struct PipelineCache::ProgramCache {
 				                 p.spilled_plan_bytes.load(std::memory_order_relaxed) >> 20u,
 				                 p.dropped_linear.load(std::memory_order_relaxed));
 				prefetch_end.store(1, std::memory_order_release);
+				KeepPlansInRam(p);
 			}
 		}
+	}
+
+	// [plans2-0113] The plans in the scratch file read into memory beside the game, the recorded ones first: the render
+	// thread read each from the disk as the program was first met (the first look around 4-1: 256 of them, 532 ms). By one
+	// worker, once every program is translated. ARCHSTONE_PLANS_RAM=0: not done.
+	static void KeepPlansInRam(Prefetch& p) {
+		constexpr size_t Most = size_t {48} << 20u;
+		if (!PlanRam::Enabled()) return;
+		if (const uint64_t left = LocalPlatform::AvailablePhysicalMemory(); left != 0 && left < (uint64_t {2} << 30u)) return;
+		// (One claimed or not done may still be written by a helper: left to the file.)
+		const auto there = [](const Prefetch::Group& group) {
+			const auto state = group.state.load(std::memory_order_acquire);
+			return state == Prefetch::Done || state == Prefetch::Taken;
+		};
+		size_t total = 0;
+		for (const auto& group: p.groups)
+			if (there(*group)) total += group->plan_bytes;
+		total = std::min(total, Most);
+		if (total == 0) return;
+		p.plan_ram.reset(new (std::nothrow) char[total]);
+		if (!p.plan_ram) return;
+		const auto begin = std::chrono::steady_clock::now();
+		size_t used = 0, kept = 0;
+		for (const auto& group: p.groups) {
+			if (p.stop.load(std::memory_order_relaxed)) return;
+			if (!there(*group) || group->plan_bytes == 0 || group->plan_bytes > total - used) continue;
+			if (!LocalPlatform::ReadScratchFile(p.spill, group->plan_offset, p.plan_ram.get() + used, group->plan_bytes)) continue;
+			group->plan_ram_at.store(static_cast<uint32_t>(used), std::memory_order_release);
+			used += group->plan_bytes;
+			kept++;
+		}
+		PipelineCacheLog("Shader prefetch: {} plans kept in memory ({} KiB), read beside the game in {} ms", kept, used / 1024u,
+		                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begin).count());
 	}
 
 	// While the PC has less physical memory left than KYTY_PREFETCH_MIN_AVAIL_MB (default 1024 MiB), the prefetch makes
@@ -2492,7 +2597,13 @@ struct PipelineCache::ProgramCache {
 		std::vector<char>    packed(group.plan_bytes);
 		std::vector<uint8_t> bytes(group.plan_raw);
 		// (The hash: a plan from the prefetch cache that the disk damaged is translated again.)
-		if (!LocalPlatform::ReadScratchFile(prefetch->spill, group.plan_offset, packed.data(), packed.size()) ||
+		const auto ram_at = group.plan_ram_at.load(std::memory_order_acquire);
+		if (ram_at != UINT32_MAX) {
+			std::memcpy(packed.data(), prefetch->plan_ram.get() + ram_at, packed.size());
+			prefetch->plans_from_ram.fetch_add(1, std::memory_order_relaxed);
+		}
+		if ((ram_at == UINT32_MAX &&
+		     !LocalPlatform::ReadScratchFile(prefetch->spill, group.plan_offset, packed.data(), packed.size())) ||
 		    (group.plan_hash != 0 && XXH3_64bits(packed.data(), packed.size()) != group.plan_hash) ||
 		    !ZstdUnpack(packed, bytes.data(), bytes.size())) {
 			if (group.cached) DiskCacheDamaged(disk, "the plan", group.key.hash);
@@ -2522,9 +2633,10 @@ struct PipelineCache::ProgramCache {
 		prefetch->plan_load_max_ms = std::max(prefetch->plan_load_max_ms, ms);
 		if (std::has_single_bit(prefetch->plans_loaded) && prefetch->plans_loaded >= 64)
 			PipelineCacheLog("Shader prefetch: {} plans loaded back from the temporary file in {:.1f} ms (at most {:.2f} ms; "
-			                 "read {:.1f}, values {:.1f}, linear SRT {:.1f})",
+			                 "read {:.1f}, values {:.1f}, linear SRT {:.1f}; {} of them from memory)",
 			                 prefetch->plans_loaded, prefetch->plan_load_ms, prefetch->plan_load_max_ms, prefetch->plan_read_ms,
-			                 prefetch->plan_values_ms, prefetch->plan_linear_ms);
+			                 prefetch->plan_values_ms, prefetch->plan_linear_ms,
+			                 prefetch->plans_from_ram.load(std::memory_order_relaxed));
 		return true;
 	}
 
@@ -3796,7 +3908,7 @@ struct PipelineCache::ProgramCache {
 				                 warmup.pipelines.size(), Common::PathToString(adopt_from));
 			else PipelineCacheLog("Shader warmup: could not adopt {}", Common::PathToString(adopt_from));
 		}
-		if (warmup.records.empty() && depart_subgroup != 0) ArchstoneDepart::Fill(warmup, PipelineCacheGameId(), depart_subgroup, depart_all);
+		if (depart_subgroup != 0) ArchstoneDepart::Fill(warmup, PipelineCacheGameId(), depart_subgroup, depart_all, path);
 		PipelineCacheLog("Shader warmup: loaded {} shader inputs and {} pipeline recipes", warmup.records.size(), warmup.pipelines.size());
 		warm_records.assign(warmup.records.begin(), warmup.records.end());
 		warm_recipes = warmup.pipelines;
@@ -4528,6 +4640,8 @@ void PipelineCache::BuildOptimized(Pipeline& pipeline, std::function<void(Pipeli
 }
 
 void PipelineCache::PromoteFinished() {
+	// [mondes-0114] The world the game loads (its map's .arealoadlist read: libkernel), once a flip.
+	if (const auto world = ArchstoneWorld(); world != 0) SceneTags::Enter(world);
 	Common::LockGuard lock(m_mutex);
 	PromoteOptimized();
 	m_program_cache->SweepPlans();
@@ -4573,6 +4687,7 @@ const EvictSettings& PipelineEvictSettings() {
 bool SweepsWorldsLeft() {
 	static const bool sweeps = [] {
 		const auto ram = LocalPlatform::EmulatorMemory();
+		if (g_worlds_noted_only.load(std::memory_order_relaxed)) return PipelineEvictSettings().set;
 		return PipelineEvictSettings().set || (ram != 0 && ram <= (uint64_t {16} << 30u));
 	}();
 	return sweeps;
@@ -5078,7 +5193,9 @@ PipelineCache::PipelineCache(GraphicContext& graphics)
 		const char* by_scene = std::getenv("KYTY_SCENE_WARMUP");
 		m_warmup_path        = path;
 		m_scene_warmup       = (by_scene == nullptr || std::string_view(by_scene) != "0") && title.starts_with("PPSA0134");
-		if (m_scene_warmup) {
+		const bool note = !m_scene_warmup && title.starts_with("PPSA0134"); // [mondes-0114]
+		g_worlds_noted_only.store(note, std::memory_order_relaxed);
+		if (m_scene_warmup || note) {
 			auto scenes = path;
 			scenes += ".scenes";
 			if (!SceneTags::Load(scenes, title + device))
@@ -5197,6 +5314,11 @@ void PipelineCache::RunWarmup(WarmupSettings settings) {
 		programs.ReleaseRetired();
 		programs.warm_phase.store(0, std::memory_order_release);
 		programs.warmup.ReleaseLoaded(); // (the recording's words: read from its file from now on)
+		// [prets-0114] (the whole process: what the game itself takes meanwhile counts too)
+		const auto now_used = LocalPlatform::ProcessMemory();
+		const auto grown    = [](uint64_t to, uint64_t from) { return (static_cast<int64_t>(to) - static_cast<int64_t>(from)) / (1 << 20); };
+		PipelineCacheLog("[prets] committed memory meanwhile: shaders {:+} MiB, pipelines {:+} MiB",
+		                 grown(memory_shaders.private_bytes, memory_before.private_bytes), grown(now_used.private_bytes, memory_shaders.private_bytes));
 		PipelineCacheLog("Shader warmup: done beside the game in {} ms; meanwhile the game translated {} programs itself "
 		                 "({:.0f} ms) and made {} pipelines ({:.0f} ms)",
 		                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begin).count(),
@@ -5485,6 +5607,22 @@ void PipelineCache::WarmPipelines(uint64_t compute_video, bool background, const
 			if (!graphics_keys.insert(job.key).second) continue;
 		}
 		jobs.push_back(std::move(job));
+	}
+	// [prets-0114] Each one stays in RAM for the session (~0.25-0.3 MiB in the driver and its modules): the release's longer list took
+	// 10,199 instead of 4,528 of them on a 32 GB PC whose other programs held 15 GB, +1.7 GB at the title, and the RAM ran out at the
+	// first world. Below 20 GiB for the emulator only the last recorded ones are made here (the player's own come first, see
+	// archstoneDepart.inc), the rest at their first use, from the store. ARCHSTONE_PRETS=<n>: this many whatever the RAM, 0: all.
+	if (only == nullptr) {
+		const char*    set  = std::getenv("ARCHSTONE_PRETS");
+		const uint64_t ram  = LocalPlatform::EmulatorMemory();
+		const size_t   most = set != nullptr && *set != '\0'            ? static_cast<size_t>(std::strtoull(set, nullptr, 10))
+		                      : ram != 0 && ram < (uint64_t {20} << 30u) ? size_t {4500}
+		                                                                 : size_t {0};
+		if (most != 0 && jobs.size() > most) {
+			PipelineCacheLog("[prets] {} of {} pipelines made ahead ({} MiB of RAM for the emulator), the others at their first use",
+			                 most, jobs.size(), ram >> 20u);
+			jobs.erase(jobs.begin() + static_cast<std::ptrdiff_t>(most), jobs.end());
+		}
 	}
 	if (only != nullptr) {
 		// (A later scene's: what an earlier one made, or the game, stays.)
@@ -6181,7 +6319,7 @@ bool PipelineCache::SaveDriverCache(vk::PipelineCache cache, const std::filesyst
 
 bool PipelineCache::Save() {
 	Common::LockGuard lock(m_mutex);
-	if (m_scene_warmup && !SceneTags::Save()) PipelineCacheLog("Scene warmup: saving the scene tags failed");
+	if ((m_scene_warmup || g_worlds_noted_only.load(std::memory_order_relaxed)) && !SceneTags::Save()) PipelineCacheLog("Scene warmup: saving the scene tags failed");
 	const bool inputs_saved = m_program_cache->warmup.Save();
 	if (!inputs_saved) PipelineCacheLog("Shader warmup: cache save failed");
 	else if (m_program_cache->warmup.Enabled()) PipelineCacheLog("Shader warmup: saved {} inputs and {} pipelines",
@@ -7014,7 +7152,9 @@ PipelineCache::Pipeline* PipelineCache::CreateGraphicsPipelineImpl(
 	SlowLog::Scope create_slow([&](double ms) {
 		const auto* vs = vs_input_info.stage.program;
 		const auto* ps = ps_active ? ps_input_info->stage.program : nullptr;
-		std::printf("SLOW CreateGraphicsPipeline %.1f ms VS=%llu PS=%llu VS=0x%016llx PS=0x%016llx\n", ms,
+		// [mesure-0114] (where it came from, and the compiles going on beside it)
+		std::printf("SLOW CreateGraphicsPipeline %.1f ms (%s, %u table compiles beside) VS=%llu PS=%llu VS=0x%016llx PS=0x%016llx\n", ms,
+		            LastPipelineFromStore() ? "read from the store" : "compiled", static_cast<unsigned>(m_table_pipeline_jobs.load(std::memory_order_relaxed)),
 		            static_cast<unsigned long long>(vs_id), static_cast<unsigned long long>(ps_id),
 		            static_cast<unsigned long long>(vs != nullptr ? vs->shader_hash : 0),
 		            static_cast<unsigned long long>(ps != nullptr ? ps->shader_hash : 0));
@@ -7263,7 +7403,8 @@ PipelineCache::CreateComputePipeline(const ShaderComputeInputInfo& input_info,
 
 	SlowLog::Scope create_slow([&](double ms) {
 		const auto* cs = input_info.stage.program;
-		std::printf("SLOW CreateComputePipeline %.1f ms CS=%llu CS=0x%016llx\n", ms,
+		std::printf("SLOW CreateComputePipeline %.1f ms (%s, %u table compiles beside) CS=%llu CS=0x%016llx\n", ms,
+		            LastPipelineFromStore() ? "read from the store" : "compiled", static_cast<unsigned>(m_table_pipeline_jobs.load(std::memory_order_relaxed)),
 		            static_cast<unsigned long long>(compute_program.id),
 		            static_cast<unsigned long long>(cs != nullptr ? cs->shader_hash : 0));
 	}, SlowLog::HitchThreshold());

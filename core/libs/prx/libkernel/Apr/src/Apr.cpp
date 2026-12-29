@@ -8,6 +8,7 @@
 #include <optional>
 #include <cstdlib>
 #include <string>
+#include <unordered_set>
 #include <unordered_map>
 #include <utility>
 #include <deque>
@@ -103,6 +104,21 @@ inline Table* GetTable() {
         return static_cast<Table*>(v);
     }();
     return tbl;
+}
+// [mondes-0114] Le monde dont le jeu lit la carte (mXX_YY_ZZ_WW.arealoadlist -> 0xXXYYZZWW), pour le moteur (SceneTags::Enter) : `reserved`.
+inline std::uint32_t NoterMonde(const std::filesystem::path& p) {
+    constexpr std::wstring_view kFin = L".arealoadlist";
+    const std::wstring& n = p.native();
+    if (n.size() < kFin.size() + 12 || n.compare(n.size() - kFin.size(), kFin.size(), kFin) != 0) return 0;
+    const wchar_t* c = n.data() + n.size() - kFin.size() - 12;   // mXX_YY_ZZ_WW
+    if (c[0] != L'm') return 0;
+    std::uint32_t monde = 0;
+    for (const int i : {1, 2, 4, 5, 7, 8, 10, 11}) {
+        if (c[i] < L'0' || c[i] > L'9') return 0;
+        monde = monde << 4u | static_cast<std::uint32_t>(c[i] - L'0');
+    }
+    if (auto* tbl = GetTable(); tbl != nullptr && monde != 0) __atomic_store_n(&tbl->reserved, monde, __ATOMIC_RELEASE);
+    return monde;
 }
 inline void NoterLecture(int iconId, std::uint64_t offset, std::uint64_t size, std::uint64_t dest) {
     if (iconId < 0 || iconId >= 24 || size < 0x4000u) return;
@@ -364,6 +380,40 @@ struct Avance {
     std::atomic<std::uint64_t> faits {0};
     bool actif = false;
     Calme calme;
+    // [lus-monde-0114] Les fichiers lus, notes par monde (_PipelineCache/lus-<monde>.txt ; 00000000 : avant tout monde). Au demarrage, ceux
+    // de TOUS les mondes deja vus etaient ouverts d'avance (130 000 : disque et antivirus pris 60 a 70 s pendant que le jeu se charge).
+    // Maintenant : ceux d'avant tout monde, puis, des que le jeu lit la carte d'un monde, ceux de ce monde-la. Un monde sans liste :
+    // rien (ARCHSTONE_LUS_SANS_LISTE=1 : la liste de tous, comme avant). ARCHSTONE_LUS_MONDE=0 : comme avant partout.
+    const bool parMonde = [] { const char* v = std::getenv("ARCHSTONE_LUS_MONDE"); return v == nullptr || v[0] != '0'; }();
+    const bool toutSansListe = [] { const char* v = std::getenv("ARCHSTONE_LUS_SANS_LISTE"); return v != nullptr && v[0] == '1'; }();
+    std::uint32_t voulu = 0, monde = 0;          // (sous verrou) le monde signale, celui de `ici`
+    std::unordered_set<std::string> ici, ouverts;   // la liste de `monde` ; deja ouverts d'avance cette fois
+    std::ofstream suiteIci;
+    std::size_t iciNonFlushes = 0;
+    std::chrono::steady_clock::time_point debutListe = std::chrono::steady_clock::now();
+    static std::string NomListe(std::uint32_t id) { char n[64]; std::snprintf(n, sizeof n, "_PipelineCache/lus-%08x.txt", id); return n; }
+    static std::vector<std::string> LireListe(const std::string& nom) {
+        std::vector<std::string> l;
+        if (std::ifstream f(nom); f) for (std::string t; std::getline(f, t);) if (!t.empty()) l.push_back(std::move(t));
+        return l;
+    }
+    void Prendre(std::uint32_t id, std::vector<std::string>&& liste) {   // sous verrou (ou avant les fils)
+        monde = id;
+        ici.clear();
+        suiteIci = std::ofstream(NomListe(id), std::ios::app);
+        iciNonFlushes = 0;
+        std::vector<std::string> a;
+        for (auto& t : liste) if (ici.insert(t).second && !ouverts.contains(t)) a.push_back(std::move(t));
+        // [lus-monde2-0114] Un monde encore sans liste : rien n'est ouvert d'avance (le jeu ouvre ce qu'il lit, comme chez un joueur neuf). La
+        // liste de tous les mondes y prenait l'antivirus 60 a 70 s : robot du 28/12, 106 s jusqu'au jeu contre 40, pire image 1 094 ms contre 31.
+        if (ici.empty() && toutSansListe) {
+            for (const auto& [t, oui] : notes) if (!ouverts.contains(t)) a.push_back(t);
+        }
+        connus = std::move(a);
+        prochain = 0;
+        debutListe = std::chrono::steady_clock::now();
+        calme.finCharge = std::max(calme.finCharge, debutListe + std::chrono::seconds(60));   // un monde se charge
+    }
     bool enPause = false;
     std::uint64_t epargnes = 0;
     Avance() {
@@ -371,6 +421,13 @@ struct Avance {
         if (!On() || (v != nullptr && v[0] == '0')) return;
         actif = true;
         if (std::ifstream liste("_PipelineCache/fichiers-lus.txt"); liste) for (std::string l; std::getline(liste, l);) if (!l.empty() && notes.emplace(l, true).second) connus.push_back(l);
+        if (parMonde) {
+            if (auto l = LireListe(NomListe(0)); !l.empty()) Prendre(0, std::move(l));
+            else {   // premiere fois
+                suiteIci = std::ofstream(NomListe(0), std::ios::app);
+                if (!toutSansListe) connus.clear();
+            }
+        }
         for (int i = 0; i < 6; ++i) std::thread([this, i] { Travail(i == 0); }).detach();
     }
     static void Chauffer(HANDLE h, const std::string& cle) {
@@ -387,12 +444,23 @@ struct Avance {
     // (24 000 ouvertures inutiles pendant un seul changement de monde, 27/12 14h36). `nommes` : ce fil-la.
     void Travail(bool nommes) {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-        const auto debut = std::chrono::steady_clock::now();
         for (;;) {
             std::pair<std::uint32_t, std::filesystem::path> d; std::string connu; bool dernier = false;
             {
                 std::unique_lock l(verrou);
-                reveil.wait(l, [&] { return prochain < connus.size() || (nommes && !demandes.empty()); });
+                reveil.wait(l, [&] { return prochain < connus.size() || (nommes && (!demandes.empty() || voulu != monde)); });
+                if (nommes && voulu != monde) {   // [lus-monde-0114]
+                    const auto id = voulu;
+                    l.unlock();
+                    auto liste = LireListe(NomListe(id));
+                    l.lock();
+                    const auto n = liste.size();
+                    Prendre(id, std::move(liste));
+                    std::fprintf(stderr, "[lus-monde] %08x : %zu fichiers notes, %zu a ouvrir\n", id, n, connus.size());
+                    l.unlock();
+                    reveil.notify_all();
+                    continue;
+                }
                 if (!calme.Permis()) {
                     if (!enPause) { enPause = true; std::fprintf(stderr, "[calme-0110] ouvertures en avance suspendues : %zu connus et %zu nommes restent, %llu faites, %llu deja connus epargnes\n", connus.size() - prochain, demandes.size(), static_cast<unsigned long long>(faits.load()), static_cast<unsigned long long>(epargnes)); }
                     l.unlock();
@@ -400,7 +468,7 @@ struct Avance {
                     continue;
                 }
                 enPause = false;
-                if (prochain < connus.size()) { connu = connus[prochain++]; dernier = prochain == connus.size(); }
+                if (prochain < connus.size()) { connu = connus[prochain++]; dernier = prochain == connus.size(); if (parMonde) ouverts.insert(connu); }
                 else { d = std::move(demandes.back()); demandes.pop_back(); }   // LIFO : niveau courant d'abord
             }
             if (!connu.empty()) {
@@ -410,7 +478,7 @@ struct Avance {
                     Chauffer(h, connu);
                     CloseHandle(h);
                 }
-                if (dernier) std::fprintf(stderr, "[ouvre-avance] %zu fichiers connus verifies en %.1f s\n", connus.size(), std::chrono::duration<double>(std::chrono::steady_clock::now() - debut).count());
+                if (dernier) { std::lock_guard l(verrou); std::fprintf(stderr, "[ouvre-avance] %zu fichiers connus verifies en %.1f s\n", connus.size(), std::chrono::duration<double>(std::chrono::steady_clock::now() - debutListe).count()); }
                 continue;
             }
             if (const HANDLE h = CreateFileW(_hostPath(d.second).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr); h != INVALID_HANDLE_VALUE) {
@@ -433,9 +501,15 @@ struct Avance {
         reveil.notify_all();   // un seul des six fils prend les nommes
     }
     void Lu(const std::filesystem::path& p) {   // retenu pour la prochaine fois (flush groupe par 256)
+        const auto id = icones_apr::NoterMonde(p);   // [mondes-0114]
         if (!actif) return;
         std::lock_guard l(verrou);
+        if (parMonde && id != 0 && id != voulu) { voulu = id; reveil.notify_all(); }
         const auto t = p.string();
+        if (parMonde && voulu == monde && ici.insert(t).second) {
+            suiteIci << t << '\n';
+            if (++iciNonFlushes >= 256) { iciNonFlushes = 0; suiteIci.flush(); }
+        }
         if (!notes.emplace(t, true).second) return;
         static std::ofstream suite("_PipelineCache/fichiers-lus.txt", std::ios::app);
         suite << t << '\n';

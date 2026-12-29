@@ -165,4 +165,31 @@ struct PanelRenderer {
             std::fprintf(stderr,"[original] %s %dx%d on %ux%u\n",fps?"fps":"menu",p.width,p.height,extent.width,extent.height);
         }
     }
+    // [fondu-menu] (24/12) Fondu plein ecran noir premultiplie (1 ligne de extent.width pixels, width=0 -> index=px).
+    void drawFade(vk::CommandBuffer cmd,vk::Extent2D extent,uint8_t alpha) {
+        if (alpha==0 || extent.width==0 || extent.height==0) return;
+        auto& slot=slots[static_cast<VkCommandBuffer>(cmd)];
+        auto& u=slot.fps; // reutilise le tampon quand le fondu tourne (hors gameplay)
+        const size_t bytes=size_t(extent.width)*4;
+        if (!reserve(u,bytes)) return;
+        const uint32_t px=uint32_t(alpha)<<24u;
+        auto* dst=static_cast<uint32_t*>(u.mapped);
+        for (uint32_t i=0;i<extent.width;++i) dst[i]=px;
+        u.revision=0xFFFFFFFFFFFFFFFFull; // force re-copie du compteur FPS a l'image suivante
+        struct Params { int x,y,width,fps; };
+        Params params{0,0,0,0};
+        vk::Viewport vp{0,0,float(extent.width),float(extent.height),0,1};
+        vk::Rect2D clip{{0,0},extent};
+        cmd.bindPipeline(vk::PipelineBindPoint::eGraphics,pipeline);
+        vk::DescriptorBufferInfo buffer{u.buffer,0,bytes};
+        vk::WriteDescriptorSet write{};
+        write.descriptorType=vk::DescriptorType::eStorageBuffer;
+        write.descriptorCount=1;
+        write.pBufferInfo=&buffer;
+        cmd.pushDescriptorSetKHR(vk::PipelineBindPoint::eGraphics,layout,0,1,&write);
+        cmd.setViewport(0,1,&vp);
+        cmd.setScissor(0,1,&clip);
+        cmd.pushConstants(layout,vk::ShaderStageFlagBits::eFragment,0,sizeof(params),&params);
+        cmd.draw(3,1,0,0);
+    }
 };

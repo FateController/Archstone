@@ -180,8 +180,7 @@ bool RestoreGuestWritable(uint64_t vaddr, uint64_t size) { return ApplyProtectio
 bool RestoreGuestProtection(uint64_t vaddr, uint64_t size) { return ApplyProtection(vaddr, size, false); }
 
 // --- lectures qui tiennent compte de la carte graphique
-bool ReadFaults(uint64_t vaddr, uint64_t size) {
-	auto* g = Gpu();
+static bool ReadFaultsDans(Graphics::GpuResourceManager* g, uint64_t vaddr, uint64_t size) {
 	return g != nullptr && IsGpuAddressRange(vaddr, size) && g->HasReadWatchers(vaddr, size);
 }
 bool TryReadGpuCleanBackingToHost(uint64_t vaddr, void* data, uint64_t size) {
@@ -270,7 +269,9 @@ bool OublierBlocLibre(uint64_t vaddr, uint64_t size) {
 	if (!g->IsMapped(vaddr, size) || g->GetBufferCache().GuestReadbackOver(vaddr, size)) return false;
 	return g->InvalidateMemoryForWrite(vaddr, size);
 }
-void NoteGameFree(uint64_t vaddr, uint64_t size) { if (GuestRangeWatched(vaddr, size)) Gpu()->FreedByGame(vaddr, size); }
+// [relecture-0114] le moteur ne part pas tant qu'un appel est dedans (InstallGpuResources, FinMoteur::Vider)
+bool ReadFaults(uint64_t vaddr, uint64_t size) { const Passage passage; return ReadFaultsDans(passage.g, vaddr, size); }
+void NoteGameFree(uint64_t vaddr, uint64_t size) { const Passage passage; if (passage.g != nullptr && GuestRangeWatched(vaddr, size)) passage.g->FreedByGame(vaddr, size); }
 
 // [read-guard] Protection synchronous with the GPU trap in MemoryBacking.cpp.
 // Keep the independent emergency shutdown even when read guards are off.
@@ -334,7 +335,8 @@ bool ReglerGarde(uint64_t adresse, bool servie) noexcept {
 #ifdef _WIN32
 	const uint64_t           page = adresse & ~uint64_t {0xfff};
 	MEMORY_BASIC_INFORMATION info {};
-	auto*                    g     = Gpu();
+	const Passage            passage;
+	auto*                    g     = passage.g;
 	const auto garde = [&] { return VirtualQuery(reinterpret_cast<const void*>(page), &info, sizeof(info)) == sizeof(info) && (info.Protect & PAGE_GUARD) != 0; };
 	if (!garde()) return true;
 	if (g == nullptr) return false;

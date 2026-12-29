@@ -1134,6 +1134,7 @@ bool quotaChanged=false;
 bool ReadGuardsOn() {
 	static const bool active=[] {
 		MEMORYSTATUSEX m{sizeof m};
+		// [garde-0114] every PC since 0.1.13; KYTY_READ_GUARD=0 turns the guards off, and the 650 MiB close (ArretMemoire.hpp) comes back with it
 		return GlobalMemoryStatusEx(&m) && ArchReadGuard::enabled(m.ullTotalPhys,std::getenv("KYTY_READ_GUARD"));
 	}();
 	return active;

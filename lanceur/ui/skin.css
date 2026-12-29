@@ -27,6 +27,7 @@
 #ar-lance b { font: 600 27px Cinzel, serif; letter-spacing: .06em; color: #f1ece1; }
 #ar-lance span { display: block; width: min(700px, 60vw); height: 4px; margin: 22px auto 0; background-color: #24211d; overflow: hidden; }
 #ar-lance i { display: block; width: 34%; height: 100%; background: linear-gradient(90deg, rgba(138,74,28,0), #d9823b, #f0a05a); animation: ar-barre 1.7s cubic-bezier(.5,0,.5,1) infinite; }
+#ar-lance small { display: block; min-height: 20px; margin-top: 18px; font: 400 15px Inter, sans-serif; color: #c9bfa9; }
 @keyframes ar-barre { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 /* [ouverture 22/12] tant que la fenetre n'est pas arrivee : l'epee seule, immobile (l'hote en prend une image), puis archEntrer() */
 #archstone-stage.attente #ar-fond .ar-art, #archstone-stage.entree #ar-fond .ar-art { animation: none; }

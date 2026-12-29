@@ -60,6 +60,7 @@
 #include <thread>
 #include <utility>
 #include <vector>
+extern "C" int ArchstoneIntroCoupee();   // [intro-0113] SceneGuardAtLoad.cpp
 
 namespace KytyShim::Entry {
 
@@ -708,6 +709,7 @@ Presenter& WindowInit(uint32_t width, uint32_t height) {
         const int holdTicks = skipIntro ? 22 : 14;   // [skip-intro] garde le rideau noir le temps de passer les ecrans sautes sans flash
         for (int i = 0; i < holdTicks && !fin.stop_requested(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));   // la barre se remplit
         const auto n = static_cast<std::uint32_t>(std::max(total, 100.0));
+        if (skipIntro && ArchstoneIntroCoupee() != 0) ReglagesVif::g_noir_jusqua_ms.store(ReglagesVif::HorlogeMs() + 10000, std::memory_order_release);   // [intro-0113] noir jusqu'au logo
         ReglagesVif::DeclencherFondu(320, 40); // [fondu-menu] fondu noir doux apres la fermeture du rideau shaders
         const bool reste = base >= 0 && !fini;
         KytyShim::ShaderScreen::Manifest(false, n + 1, n + 1, 0, 0, n, n, 1, 1);   // totaux gardes : le jeu repart tout de suite, sans ses 4 s d'attente
@@ -816,7 +818,15 @@ void SystemOverlay::Record(vk::CommandBuffer commande, vk::ImageView cible) {
         m_impl->panneaux->draw(commande, m_impl->taille, false);
         if (fondu == 0) m_impl->panneaux->draw(commande, m_impl->taille, true);
     }
-    if (fondu > 0) m_impl->panneaux->drawFade(commande, m_impl->taille, fondu);
+    // [intro-0113] noir plein, pose sans le shader des panneaux : drawFade lui donne une largeur de 0, et il jette alors tous ses pixels (aucun de nos
+    // fondus n'a jamais rien dessine, partie48). Les autres fondus restent tels quels, invisibles : les montrer changerait les transitions du jeu.
+    if (const uint64_t noir = ReglagesVif::g_noir_jusqua_ms.load(std::memory_order_acquire); noir != 0 && ReglagesVif::HorlogeMs() < noir) {
+        vk::ClearAttachment e {};
+        e.aspectMask       = vk::ImageAspectFlagBits::eColor;
+        e.clearValue.color = vk::ClearColorValue(std::array<float, 4> {0.0f, 0.0f, 0.0f, 1.0f});
+        const vk::ClearRect tout {vk::Rect2D {{0, 0}, m_impl->taille}, 0, 1};
+        commande.clearAttachments(1, &e, 1, &tout);
+    } else if (fondu > 0) m_impl->panneaux->drawFade(commande, m_impl->taille, fondu);
     commande.endRendering();
 }
 void SystemOverlay::ReleaseVulkan() { m_impl->panneaux.reset(); }

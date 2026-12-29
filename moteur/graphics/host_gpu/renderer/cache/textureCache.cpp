@@ -33,6 +33,7 @@
 #include "scene-tags.h"
 #include "weave.h"
 
+#include <atomic>
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -4436,6 +4437,19 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_format, bool may_fai
 		}
 		if (!result) {
 			// (No image: the caller binds a null one. Memory it could not have is not asked for at every draw.)
+			// [impossible-0114] (Astra, 28/12) a 4x1 texture of 10 levels: a description the game is still writing. No image, as before,
+			// but not counted as memory the GPU lacks: that refused the real texture at the same address for 30 collector runs and
+			// made the collector drop others sooner.
+			if (may_fail && desc.info.resources.levels > static_cast<uint32_t>(std::bit_width(
+			                    std::max({desc.info.extent.width, desc.info.extent.height, desc.info.extent.depth, 1u})))) {
+				static std::atomic<uint32_t> reports {0};
+				if (reports.fetch_add(1, std::memory_order_relaxed) < 16) {
+					std::printf("Image: impossible %ux%ux%u levels=%u at 0x%llx, not created\n", desc.info.extent.width, desc.info.extent.height,
+					            desc.info.extent.depth, desc.info.resources.levels, static_cast<unsigned long long>(desc.info.data.address));
+					std::fflush(stdout);
+				}
+				return {};
+			}
 			if (may_fail && RecentlyFailed(desc.info)) return {};
 			result = InsertImage(desc.info, may_fail);
 			if (!result) return {};
@@ -6827,5 +6841,8 @@ void TextureCache::ProcessDownloadImages() {
 
 thread_local TextureCache::VirtualRanges          TextureCache::t_virtual_ranges;
 thread_local std::vector<TextureCache::AdoptPick> TextureCache::t_adopt_picks;
+
+// [mondes-0114] (pipelineCache.cpp)
+uint32_t ArchstoneWorld() { return IconesBoutons::World(); }
 
 } // namespace Libs::Graphics

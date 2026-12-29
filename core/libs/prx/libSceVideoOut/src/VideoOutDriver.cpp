@@ -5,6 +5,7 @@
 #include <bit>
 #include "../../../../ResolutionTrace.hpp"
 #include <charconv>
+#include "TempsFenetre.hpp"
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -774,7 +775,9 @@ void VideoOutDriver::processFlip(FlipRequest& req) {
         require(req.cfg->lastFlipVblank <= std::numeric_limits<uint64_t>::max() - interval, "flip interval overflow");
         const auto target = req.cfg->lastFlipVblank + interval;
         timing.Mark("validate");
+        const auto avantV = TempsFenetre::maintenant();
         if (!VideoOutVblank::ConfiguredUnpacedFlips()) req.cfg->vblankCond.wait(lock, req.cfg->shutdownToken, [&] { return req.cfg->vblankStatus.count >= target || req.cfg->failure || req.cfg->closing; });
+        TempsFenetre::vblank.ajouter(TempsFenetre::maintenant() - avantV);
         timing.Mark("vblank_wait");
         req.cfg->CheckAlive();
         if (req.cfg->Closed()) {
@@ -792,6 +795,7 @@ void VideoOutDriver::processFlip(FlipRequest& req) {
             req.gpuComplete = true;
         }
     } else {
+        const auto avantLimite = TempsFenetre::maintenant();
         if (!paceFlip(req)) {
             std::lock_guard lock(req.cfg->mutex);
             req.cfg->CheckAlive();
@@ -800,10 +804,12 @@ void VideoOutDriver::processFlip(FlipRequest& req) {
                 return;
             }
         }
+        TempsFenetre::limite.ajouter(TempsFenetre::maintenant() - avantLimite);
         timing.Mark("frame_limit");
         OnMainThread([&] { window.Ensure(req.width, req.height); });
         const auto extensions = windowExtensions(window.Handle());
         const AgcDriver::PresentationWindow target{window.Handle(), extensions, &createWindowSurface, &windowDrawableSize, req.width, req.height, req.timing};
+        const auto avantPont = TempsFenetre::maintenant();
         timing.Mark("window_prepare");
         const auto gpuReady = [](void* context) {
             auto& request = *static_cast<FlipRequest*>(context);
@@ -821,6 +827,7 @@ void VideoOutDriver::processFlip(FlipRequest& req) {
         } else {
             AgcDriverPresentClear_nid_postfix(target, req.unregistered || req.index == VIDEO_OUT_BUFFER_INDEX_BLACK, plane ? &*plane : nullptr, gpuReady, &req);
         }
+        TempsFenetre::pont.ajouter(TempsFenetre::maintenant() - avantPont);
         timing.Mark("present");
         // Premiere image REELLE : seulement maintenant la fenetre du jeu apparait
         // (ARCHPC_WINDOW_WHEN_READY=1, voir DisplayWindow::Reveal). Un simple
@@ -1014,18 +1021,26 @@ void VideoOutDriver::presentLoop(std::stop_token token, std::promise<void>& star
         while (!token.stop_requested()) {
             {
                 std::unique_lock lock(flipQueue->mutex);
+                const auto avantFile = TempsFenetre::maintenant();
                 flipQueue->changed.WaitUntil(lock, TimedWait::DeadlineNanos(PRESENT_POLL_MICROS), [&] { return token.stop_requested() || flipQueue->failure || !flipQueue->requests.empty(); });
                 if (flipQueue->failure) std::rethrow_exception(flipQueue->failure);
                 if (token.stop_requested()) break;
+                TempsFenetre::vide.ajouter(TempsFenetre::maintenant() - avantFile);
                 if (!flipQueue->requests.empty()) {
                     current = std::move(flipQueue->requests.front());
                     flipQueue->requests.pop_front();
                 }
             }
 
+            const auto dequeued = AgcDriver::FrameTiming::Clock::now();
             const bool quit = OnMainThread([&] {
                 SDL_Event event;
+                // count actual focus events, no action on the window
                 while (SDL_PollEvent(&event)) {
+                    if (TempsFenetre::actif && event.type == SDL_WINDOWEVENT) {
+                        if (event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) ++TempsFenetre::entrees;
+                        if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) ++TempsFenetre::sorties;
+                    }
                     if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_CLOSE) windowCloseSeen = true;
                     if (event.type == SDL_QUIT) return true;
                     const bool padOwnedMouse = padInput->MouseModeEnabled();
@@ -1047,6 +1062,11 @@ void VideoOutDriver::presentLoop(std::stop_token token, std::promise<void>& star
                 updateDisplayRefreshRate();
                 return false;
             });
+            if (TempsFenetre::actif) {
+                TempsFenetre::boucle.ajouter(TempsFenetre::Clock::now() - dequeued);
+                ++TempsFenetre::tours;
+                if (current) TempsFenetre::file.ajouter(dequeued - current->queuedAt);
+            }
             if (quit) {
                 LibcRunReportQuitRequested_nid_no_patch(windowCloseSeen);
                 LibcRequestExit_nid_postfix(0);
@@ -1116,7 +1136,6 @@ void VideoOutDriver::presentLoop(std::stop_token token, std::promise<void>& star
             });
             if (current) {
                 require(current->timing != nullptr, "missing presentation timing");
-                const auto dequeued = AgcDriver::FrameTiming::Clock::now();
                 current->timing->Add(current->timing->Get("VideoOut", "queue"), dequeued - current->queuedAt);
                 ImeKeyboardView keyboardView;
                 const bool keyboardShown = ImeReadKeyboardView_nid_postfix(keyboardView);
@@ -1124,6 +1143,7 @@ void VideoOutDriver::presentLoop(std::stop_token token, std::promise<void>& star
                 ModalDialogView dialogView;
                 const bool dialogShown = !keyboardShown && ModalDialogReadView_nid_postfix(dialogView);
                 AgcDriverSetSystemDialog_nid_postfix(dialogShown ? &dialogView : nullptr);
+                if (TempsFenetre::actif) ++TempsFenetre::images;
                 processFlip(*current);
                 int windowWidth = 0;
                 int windowHeight = 0;

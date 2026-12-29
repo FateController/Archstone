@@ -29,6 +29,9 @@
 namespace paquet {
 constexpr std::uint64_t FichierMax = 256u * 1024u;            // the largest file taken
 constexpr std::uint64_t PaquetMax  = 3ull << 30u;             // the archive stops growing there
+// [paquet2-0114] or there, on a disk with room: 74,309 files filled the 3 GiB, two or three worlds; the others' small files (56,000 more)
+// went through the antivirus at every return (robot, 28/12: 17-25 s beside the load, reads of 5 ms against 0.4).
+constexpr std::uint64_t PaquetGrand = 6ull << 30u, DisqueGrand = 40ull << 30u;
 constexpr std::uint64_t DisqueMin  = 10ull << 30u;            // nor below this much free space on its disk
 constexpr std::size_t   AttenteMax = 64u * 1024u * 1024u;     // copies waiting to be written: past it, taken another day
 
@@ -190,8 +193,11 @@ private:
 			}
 			const auto n = static_cast<std::uint32_t>(c.donnees.size());
 			ULARGE_INTEGER libre {};
-			if (m_ajoutes % 256 == 0 && GetDiskFreeSpaceExW(m_donnees.substr(0, m_donnees.find_last_of(L'\\')).c_str(), &libre, nullptr, nullptr) != 0 && libre.QuadPart < DisqueMin) m_plein = true;
-			if (m_plein || m_fin + n > PaquetMax) { m_plein = true; continue; }
+			if (m_ajoutes % 256 == 0 && GetDiskFreeSpaceExW(m_donnees.substr(0, m_donnees.find_last_of(L'\\')).c_str(), &libre, nullptr, nullptr) != 0) {
+				if (libre.QuadPart < DisqueMin) m_plein = true;
+				m_plafond = libre.QuadPart > DisqueGrand ? PaquetGrand : PaquetMax;
+			}
+			if (m_plein || m_fin + n > m_plafond) { m_plein = true; continue; }
 			const Fiche f {Marque, static_cast<std::uint32_t>(c.nom.size()), m_fin, c.date, n, Crc(c.donnees.data(), n)};
 			fiche.resize(sizeof(f) + c.nom.size() + 4);
 			std::memcpy(fiche.data(), &f, sizeof(f));
@@ -221,7 +227,7 @@ private:
 	std::deque<Copie>                       m_file;
 	std::size_t                             m_attente = 0;
 	std::atomic<std::uint64_t>              m_fin {0}, m_servis {0};
-	std::uint64_t                           m_ajoutes = 0;
+	std::uint64_t                           m_ajoutes = 0, m_plafond = PaquetMax;   // (the writing thread's)
 	std::atomic<bool>                       m_plein {false};
 	bool                                    m_actif = false, m_stop = false;
 	std::thread                             m_fil;

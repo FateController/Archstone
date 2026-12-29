@@ -170,7 +170,15 @@ inline void DeclencherFondu(uint32_t duree_ms, uint32_t maintien_ms = 0) {
 	g_fondu_maintien_ms.store(maintien_ms, std::memory_order_relaxed);
 	g_fondu_debut_ms.store(HorlogeMs(), std::memory_order_release);
 }
+// [intro-0113] (Fate, 28/12 03h33 : page blanche avant le logo) l'ecran reste noir jusqu'a cette heure (0 : non), quoi que fassent les autres fondus :
+// le film d'intro qu'on coupe est cache. Toujours une heure de fin : le noir ne peut pas rester.
+inline std::atomic<uint64_t> g_noir_jusqua_ms {0};
+inline std::atomic<bool>     g_film_decode {false};   // la carte a decode les premieres images d'un film (table-xpr.inc)
 inline uint8_t AlphaFondu() {
+	if (uint64_t noir = g_noir_jusqua_ms.load(std::memory_order_acquire); noir != 0) {
+		if (HorlogeMs() < noir) return 255;
+		g_noir_jusqua_ms.compare_exchange_strong(noir, 0, std::memory_order_relaxed);
+	}
 	const uint64_t debut = g_fondu_debut_ms.load(std::memory_order_acquire);
 	if (debut == 0) return 0;
 	const uint64_t ecoule = HorlogeMs() - debut;

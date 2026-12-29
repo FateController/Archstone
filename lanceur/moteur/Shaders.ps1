@@ -44,6 +44,7 @@ try{
    Remove-Item -LiteralPath $Trav -Recurse -Force
   }
  }
+ if(!$reprise){ $dr=New-Object IO.DriveInfo ([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($Racine))); if($dr.AvailableFreeSpace -lt 6GB){ throw (L 'no_space' @($dr.Name,("{0:N1}" -f ($dr.AvailableFreeSpace/1GB)),'6')) } }   # [place-0114]
  [void](New-Item -ItemType Directory -Force "$Trav\libs","$Trav\j","$Trav\nv","$Trav\data","$Trav\app0\sce_sys","$Trav\_PipelineCache\claims","$Trav\_PipelineCache\static")
  [IO.File]::WriteAllText("$Trav\reprise.txt",$repriseCle,(New-Object Text.UTF8Encoding $false))
  Get-ChildItem -LiteralPath "$Moteur\libs" -Filter *.prx -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination "$Trav\libs" -Force }
@@ -113,7 +114,7 @@ try{
  }
  $fu=Fabrique 'merge' 'reunion'; $fu.WaitForExit(); $mag="$Trav\_PipelineCache\static\$id.binaries"; if($fu.ExitCode -or !(Test-Path -LiteralPath $mag -PathType Leaf) -or !(Test-Path -LiteralPath "$Trav\_PipelineCache\static\$id.features" -PathType Leaf) -or (Get-Item -LiteralPath $mag).Length -eq 0 -or (Get-Item -LiteralPath "$Trav\_PipelineCache\static\$id.features").Length -eq 0){ throw (L 'sh_merge_fail' @($fu.ExitCode)) }
  $cible="$Racine\donnees\shaders\static"; [void](New-Item -ItemType Directory -Force $cible); foreach($e in 'binaries','features'){ Move-Item -LiteralPath "$Trav\_PipelineCache\static\$id.$e" "$cible\$id.$e" -Force }
- [IO.File]::WriteAllText("$cible\fabrique.txt","$(if($Tout){'tout'}else{'essentiel'}) $(Get-Date -f s) $([int]$w.Elapsed.TotalSeconds) s, $faits lots, $mauvais echecs, $((Get-Item "$cible\$id.binaries").Length) octets")
+ [IO.File]::WriteAllText("$cible\fabrique.txt","$(if($Tout){'tout'}else{'essentiel'}) $(Get-Date -f s) $([int]$w.Elapsed.TotalSeconds) s, $faits lots, $mauvais echecs, $((Get-Item -LiteralPath "$cible\$id.binaries").Length) octets")
  $preuve=[ordered]@{installationId=$fab.installationId;id=$id;tout=[bool]$Tout;lots=$termines;echecs=$mauvais;octets=(Get-Item -LiteralPath "$cible\$id.binaries").Length}
  [IO.File]::WriteAllText("$cible\installation-shaders.json",($preuve|ConvertTo-Json -Compress),(New-Object Text.UTF8Encoding $false))
  Copy-Item "$Trav\j\liste.out","$Trav\j\choix.out" "$Racine\donnees\journaux" -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $Trav -Recurse -Force -ErrorAction SilentlyContinue

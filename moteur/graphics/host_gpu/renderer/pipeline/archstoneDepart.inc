@@ -56,10 +56,32 @@ struct ArchstoneDepart {
 		}
 	}
 
-	// Adds them to `cache` (an empty recording). `all`: our play's programs too; else (a PC short of RAM) the executable's only.
-	static void Fill(LocalShaderWarmup::Cache& cache, const std::string& game_id, uint32_t subgroup, bool all) {
+	// [depart2-0114] The list a recording has taken, beside it (<recording>.depart): the list's key and the programs the recording
+	// held once it was in (fewer now: the process ended before that recording was saved, the list is taken again).
+	static uint64_t ListKey(const char* hints, bool all) {
+		std::ifstream     in(std::filesystem::path(hints), std::ios::binary);
+		std::vector<char> file(std::istreambuf_iterator<char>(in), {});
+		return file.empty() ? 0 : XXH3_64bits_withSeed(file.data(), file.size(), all ? 2 : 1);
+	}
+	static bool Taken(const std::filesystem::path& mark, uint64_t key, size_t programs) {
+		std::ifstream in(mark);
+		uint64_t      was = 0, held = 0;
+		return static_cast<bool>(in >> was >> held) && was == key && programs >= held;
+	}
+
+	// Adds them to `cache`. `all`: our play's programs too; else (a PC short of RAM) the executable's only.
+	// [depart2-0114] Once a list: a player who already has a recording gets a new list's programs and pipelines too (before, only
+	// a new player did: the places the list gained stayed unprepared for all the others). His own come after the list's: the
+	// warmup starts with the last ones (WarmPipelines), and a video memory cap leaves out the first.
+	static void Fill(LocalShaderWarmup::Cache& cache, const std::string& game_id, uint32_t subgroup, bool all,
+	                 const std::filesystem::path& recording) {
 		const char* hints = std::getenv("ARCHSTONE_DEPART");
-		if (hints == nullptr || *hints == '\0' || !cache.records.empty()) return;
+		if (hints == nullptr || *hints == '\0') return;
+		auto mark = recording;
+		mark += ".depart";
+		const auto key = ListKey(hints, all);
+		const bool had = !cache.records.empty();
+		if (had && (key == 0 || Taken(mark, key, cache.records.size()))) return;
 		const auto begin = std::chrono::steady_clock::now();
 		Lists      records, recipes;
 		const auto seeds = std::filesystem::path("depart-" + game_id + ".seeds");
@@ -67,6 +89,13 @@ struct ArchstoneDepart {
 		if (!std::filesystem::exists(seeds, error) || !LocalShaderWarmup::Cache::ReadInputs(seeds, records, recipes)) {
 			PipelineCacheLog("[depart] no {}", Common::PathToString(seeds));
 			return;
+		}
+		const Lists own_records = had ? cache.records : Lists {}, own_recipes = had ? cache.pipelines : Lists {};
+		if (had) {
+			cache.StartOver();
+			auto scenes = recording; // (its worlds name the recipes by numbers this changes: noted again as they are played)
+			scenes += ".scenes";
+			std::filesystem::remove(scenes, error);
 		}
 		std::unordered_set<uint64_t> known;
 		std::vector<uint32_t>        numbers(records.size(), LocalShaderWarmup::NoShader);
@@ -80,7 +109,9 @@ struct ArchstoneDepart {
 			numbers[i] = cache.Add(r);
 		}
 		size_t pipelines = 0;
-		for (const auto& words: recipes) {
+		// (The list's last first: it was recorded from the game's start on, and the warmup begins with the last ones added.)
+		for (auto at = recipes.rbegin(); at != recipes.rend(); ++at) {
+			const auto&                       words = *at;
 			LocalShaderWarmup::PipelineRecord p;
 			LocalShaderWarmup::Reader         reader {words};
 			if (!all || !LocalShaderWarmup::VisitPipeline(reader, p)) continue;
@@ -131,8 +162,33 @@ struct ArchstoneDepart {
 			p.compute = id;
 			cache.AddPipeline(p);
 		}
-		PipelineCacheLog("[depart] new recording: {} programs and {} pipelines, {} of the executable's ({} not found), in {} ms", cache.records.size(),
-		                 cache.pipelines.size(), found, missing,
+		size_t kept = 0;
+		if (had) {
+			std::vector<uint32_t> at(own_records.size(), LocalShaderWarmup::NoShader);
+			for (size_t i = 0; i < own_records.size(); ++i) {
+				LocalShaderWarmup::Record r;
+				LocalShaderWarmup::Reader reader {own_records[i]};
+				if (LocalShaderWarmup::Visit(reader, r)) at[i] = cache.Add(r);
+			}
+			for (const auto& words: own_recipes) {
+				LocalShaderWarmup::PipelineRecord p;
+				LocalShaderWarmup::Reader         reader {words};
+				if (!LocalShaderWarmup::VisitPipeline(reader, p)) continue;
+				bool good = true;
+				for (auto* n: {&p.vertex, &p.pixel, &p.compute}) {
+					if (*n == LocalShaderWarmup::NoShader) continue;
+					*n = *n < at.size() ? at[*n] : LocalShaderWarmup::NoShader;
+					good &= *n != LocalShaderWarmup::NoShader;
+				}
+				if (!good) continue;
+				cache.AddPipeline(p);
+				kept++;
+			}
+		}
+		if (key != 0) std::ofstream(mark, std::ios::trunc) << key << ' ' << cache.records.size() << '\n';
+		PipelineCacheLog("[depart] {}: {} programs and {} pipelines ({} of {} pipelines of this PC's own play kept), {} of the "
+		                 "executable's ({} not found), in {} ms",
+		                 had ? "list added" : "new recording", cache.records.size(), cache.pipelines.size(), kept, own_recipes.size(), found, missing,
 		                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begin).count());
 	}
 };

@@ -202,7 +202,7 @@ function ControlerMiscRetail([string]$app){
 }
 function Complet([string]$app){   # dossier par dossier : nombre de fichiers et poids attendus (jeu-dossiers.txt), sans lire le contenu
  $liste="$Moteur\jeu-dossiers.txt"; if(!(Test-Path -LiteralPath $liste)){ throw (L 'incomplete_file' @('moteur\jeu-dossiers.txt')) }
- . "$Moteur\Dossiers.ps1"; $vu=[ArchstoneDossiers]::Mesurer($app); $ko=New-Object Collections.Generic.List[string]; $change=New-Object Collections.Generic.List[string]; $nb=0
+ . "$Moteur\Dossiers.ps1"; $vu=[ArchstoneDossiers]::Mesurer($app); $ko=New-Object Collections.Generic.List[string]; $change=New-Object Collections.Generic.List[string]; $nb=0; $detail=''
  foreach($l in [IO.File]::ReadAllLines($liste)){ $x=$l.Split([char[]]' ',3); if($x.Count -lt 3){continue}; $d=$x[2]
   if($d -eq '.' -or $d -eq 'sce_module' -or $d -like 'sce_module\*'){ continue }
   $q=$null; if(!$vu.TryGetValue($d,[ref]$q)){$q=[long[]](0,0)}
@@ -212,10 +212,17 @@ function Complet([string]$app){   # dossier par dossier : nombre de fichiers et 
   }
   if($q[0] -lt [long]$x[0] -or $q[1] -lt [long]$x[1]){
    $ko.Add($d); $nb+=[math]::Max(0,[long]$x[0]-$q[0])
-   if($ko.Count -eq 1){$detail=" [$app\$d] ($($q[0])/$($x[0]), $($q[1])/$($x[1]) B)"; if($nb -gt 0 -and $nb -le 20){ $detail+=$(if($Lang -like 'fr*'){' Extrais de nouveau le jeu dans un dossier court, par exemple C:\DS.'}else{' Extract the game again into a short folder, for example C:\DS.'}) }}
+   # [copie-0114] chaque dossier touche est nomme (8 au plus) ; le conseil du dossier court seulement si le chemin peut depasser la limite de Windows (169 : le plus long nom du jeu)
+   if($ko.Count -le 8){ $detail+=" - $d : $($q[0])/$($x[0])" }
   } elseif($q[0] -eq [long]$x[0] -and $q[1] -ne [long]$x[1]){ $change.Add($d) }
  }
- if($ko.Count){ throw ((L 'copy_incomplete' @("$(if($nb){"$nb"}else{'?'})", $ko[0]))+$detail) }
+ if($ko.Count){
+  if($ko.Count -gt 8){ $detail+=" - ... +$($ko.Count-8)" }
+  $long=($app.Length+1+169) -ge 259
+  if($Lang -like 'fr*'){ $detail+=$(if($long){". Le chemin est trop long pour Windows : extrais de nouveau le jeu dans un dossier court, par exemple C:\DS."}else{". Ces fichiers manquent dans ta copie du jeu [$app] : extrais-la de nouveau, ou refais-la."}) }
+  else{ $detail+=$(if($long){". The path is too long for Windows: extract the game again into a short folder, for example C:\DS."}else{". These files are missing from your copy of the game [$app]: extract it again, or make it again."}) }
+  throw ((L 'copy_incomplete' @("$(if($nb){"$nb"}else{'?'})", $ko[0]))+$detail)
+ }
  if($change.Count){ throw ((L 'copy_modified' @($change[0]))+" [$app\$($change[0])]") }
 }
 function VerifierModules([string]$dir){
@@ -335,16 +342,30 @@ function RefaireProgramme {
  [IO.File]::Replace("$T\DSRemake.exe","$Jeu\DSRemake.exe","$Jeu\DSRemake.exe.precedent")
  Move-Item -LiteralPath $neuf $fj -Force; Remove-Item -LiteralPath $T -Recurse -Force -ErrorAction SilentlyContinue
 }
+# [place-0114] un lien de Windows ne peut pas mener a un disque reseau : le dire tout de suite, au lieu d'accuser le dossier d'Archstone a la fin
+function Reseau([string]$chemin){ $r=[IO.Path]::GetPathRoot($chemin); $r.StartsWith('\\') -or (New-Object IO.DriveInfo $r).DriveType -eq 'Network' }
+# Seuls les fichiers que cette image va reecrire comptent comme deja la (relecture d'Astra : une autre copie, sur d'autres chemins, ne libere rien). Tout en 64 bits.
+function Besoin($lignes,[string]$copie,[bool]$dejaExtrait,[long]$total){
+ [long]$reste=0; if($dejaExtrait){ return [long]6GB }; $reste=$total
+ if([IO.Directory]::Exists($copie)){ foreach($l in $lignes){ if($l -notmatch '^F (\d+) (.+)$'){continue}; [long]$n=$Matches[1]; $f=New-Object IO.FileInfo ("$copie\"+$Matches[2].Replace('/','\')); if($f.Exists){ $reste-=[math]::Min([long]$f.Length,$n) } } }
+ return [long]($reste+6GB)
+}
+function Assez($dr,[long]$besoin){ if($dr.AvailableFreeSpace -lt $besoin){ throw (L 'no_space' @($dr.Name,("{0:N1}" -f ($dr.AvailableFreeSpace/1GB)),("{0:N1}" -f ($besoin/1GB)))) } }
 function Place([string]$chemin){ (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($chemin)))) }
 try {
  if($Reconvertir){ RefaireProgramme; Dire 'pret' (L 'ready') 1 $true; exit 0 }
  $Source=[IO.Path]::GetFullPath($Source.Trim('"'))
  foreach($n in 'libs','outils\relinker.exe','outils\extraire.exe','correctif-exe.json'){ if(!(Test-Path -LiteralPath "$Moteur\$n")){ throw (L 'incomplete_file' @("moteur\$n")) } }
+ if(Reseau ([IO.Path]::GetFullPath($Racine))){ throw (L 'junction_fail' @($Racine)) }
  $dr=Place $Racine; if($dr.DriveFormat -ne 'NTFS'){ throw (L 'need_ntfs' @($dr.Name,$dr.DriveFormat)) }
  $fichier=Test-Path -LiteralPath $Source -PathType Leaf
  if(!(Test-Path -LiteralPath $Source)){ throw (L 'not_found' @($Source)) }
+ if(!$fichier -and (Reseau $Source)){
+  if($Lang -like 'fr*'){ throw "Ta copie du jeu est sur un disque réseau [$Source]. Copie-la sur un disque de ce PC, puis choisis ce dossier." }
+  throw "Your copy of the game is on a network drive [$Source]. Copy it to a drive in this PC, then choose that folder."
+ }
  Dire 'verification' (L 'checking') 0
- $aExtraire=0
+ $aExtraire=0; $dejaExtrait=$false
  if($fichier){
   if($Images -notcontains [IO.Path]::GetExtension($Source).ToLowerInvariant()){ throw (L 'bad_format' @($Images -join ' ')) }
   $L=@(& "$Moteur\outils\extraire.exe" l $Source 2>&1 | ForEach-Object {"$_"}); if($LASTEXITCODE){ throw (L 'cannot_open' @(($L | Where-Object {$_ -like 'erreur*'}) -replace '^erreur : ','')) }
@@ -352,8 +373,8 @@ try {
   # This is a listing check only. Actual contents are validated after extraction.
   $roots=New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
   $boots=New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-  foreach($l in $L){
-   if($l -notmatch '^F (\d+) (.+)$'){continue}
+  foreach($ligneImage in $L){   # (pas $l : c'est la meme variable que $L pour PowerShell, la liste etait perdue. Astra, 28/12)
+   if($ligneImage -notmatch '^F (\d+) (.+)$'){continue}
    $bytes=[long]$Matches[1]; $aExtraire+=$bytes; $path=$Matches[2].Replace('\','/')
    if($path -match '^(.*?)(?:^|/)sce_sys/param\.json$'){ [void]$roots.Add($Matches[1]); continue }
    if($bytes -lt 10MB){continue}
@@ -376,10 +397,14 @@ try {
    if($boots.Contains("$root|app") -or ($root -and $boots.Contains("$parent|parent"))){$paired=$true;break}
   }
   if(!$paired){ throw (L 'bad_archive') }
-  $libre=$dr.AvailableFreeSpace; if($libre -lt $aExtraire+2GB){ throw (L 'no_space' @($dr.Name,("{0:N0}" -f ($libre/1GB)),("{0:N0}" -f (($aExtraire+2GB)/1GB)))) }
+  # [place-0114] une copie deja extraite n'est pas redemandee en entier ; une extraction coupee compte pour ce qu'elle a deja ecrit
+  $copie=Join-Path $Racine 'copie-du-jeu'; $marque="$copie\.complet"; $cle="$((Get-Item -LiteralPath $Source).Length) $((Get-Item -LiteralPath $Source).LastWriteTimeUtc.Ticks)"
+  $dejaExtrait=(Test-Path -LiteralPath $marque) -and [IO.File]::ReadAllText($marque) -eq $cle
+  Assez $dr (Besoin $L $copie $dejaExtrait $aExtraire)
   if($Verifier){ Dire 'verification' (L 'file_ok' @(("{0:N0}" -f ($aExtraire/1GB)))) 1 $true; exit 0 }
  } else {
   $c=Controler $Source
+  if(!(Test-Path -LiteralPath "$Jeu\fabrique.json")){ Assez $dr 6GB }
   if($Verifier){ Dire 'verification' (L 'copy_ok' @($c.app0)) 1 $true; exit 0 }
  }
  if(@(Get-Process DSRemake -ErrorAction SilentlyContinue | Where-Object { $_.HasExited -ne $true }).Count){ throw (L 'game_running') }
@@ -389,15 +414,15 @@ try {
  [void](New-Item -ItemType Directory -Force "$T\app0\sce_module")
  if($fichier){
   Dire 'extraction' (L 'extracting') 0
-  $copie=Join-Path $Racine 'copie-du-jeu'; $marque="$copie\.complet"; $cle="$((Get-Item -LiteralPath $Source).Length) $((Get-Item -LiteralPath $Source).LastWriteTimeUtc.Ticks)"
-  if(!((Test-Path -LiteralPath $marque) -and [IO.File]::ReadAllText($marque) -eq $cle)){
+  if(!$dejaExtrait){
    $er=[IO.Path]::GetTempFileName(); $psi=New-Object Diagnostics.ProcessStartInfo "$Moteur\outils\extraire.exe","x `"$Source`" `"$copie`""; $psi.UseShellExecute=$false; $psi.CreateNoWindow=$true; $psi.RedirectStandardOutput=$true; $psi.RedirectStandardError=$true
    $p=[Diagnostics.Process]::Start($psi); $te=$p.StandardError.ReadToEndAsync()
    while($null -ne ($l=$p.StandardOutput.ReadLine())){ if($l -match '^#progress (\d+) (\d+)' -and [long]$Matches[2]){ Dire 'extraction' (L 'extracting') ([double]$Matches[1]/[double]$Matches[2]) } }
    $p.WaitForExit(); if($p.ExitCode){ throw (L 'extract_fail' @(($te.Result -replace '^erreur : ',''))) }
    [IO.File]::WriteAllText($marque,$cle)
   }
-  $c=Controler $copie
+  # [copie-0114] une extraction incomplete n est plus gardee comme bonne : sans cela, un nouvel essai ne refaisait rien et redonnait la meme erreur
+  try{ $c=Controler $copie }catch{ [IO.File]::Delete($marque); throw }
  }
  Dire 'preparation' (L 'preparing') 0
  $A=$c.app0; CopierCodeJeu $c $T
@@ -409,7 +434,7 @@ try {
  foreach($n in 'libgcc_s_seh-1.dll','libstdc++-6.dll','libwinpthread-1.dll','mimalloc.dll','mimalloc-redirect.dll'){ Copy-Item -LiteralPath "$Moteur\dll\$n" $T }
  foreach($k in @('libs',"$Moteur\libs"),@('_sd',"$Racine\donnees\sauvegardes"),@('_sd_mem',"$Racine\donnees\sauvegardes-memoire"),@('_trophy',"$Racine\donnees\trophees"),@('_PipelineCache',"$Racine\donnees\shaders"),@('streamline',"$Racine\nvidia"),@('dlss',"$Racine\nvidia")){ [void](New-Item -ItemType Directory -Force $k[1]); LierDossier "$T\$($k[0])" $k[1] }
  [void](New-Item -ItemType Directory -Force "$T\data","$T\hostapp")
- [IO.File]::WriteAllText("$T\fabrique.json",([ordered]@{archstone='0.1';cadre=1;installationId=[guid]::NewGuid().ToString('N');date=(Get-Date).ToString('s');source=$Source;app0=$A;exe=$exeSha}|ConvertTo-Json),(New-Object Text.UTF8Encoding $false))
+ [IO.File]::WriteAllText("$T\fabrique.json",([ordered]@{archstone='0.1';cadre=1;installationId=[guid]::NewGuid().ToString('N');date=(Get-Date).ToString('s');source=$Source;racine=$Racine;app0=$A;exe=$exeSha}|ConvertTo-Json),(New-Object Text.UTF8Encoding $false))
  # mise en place en une fois
  if(Test-Path -LiteralPath $Jeu){ $v="$Racine\jeu.precedent"; Effacer $v; Move-Item -LiteralPath $Jeu $v }
  Move-Item -LiteralPath $T $Jeu
