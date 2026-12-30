@@ -196,7 +196,30 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then version=${GITHUB_REF_NAME#v}; fi
           zip=Archstone-$version.zip
           powershell -NoProfile -ExecutionPolicy Bypass -File lanceur/moteur/Assembler-Version.ps1 -Vers build/release/Archstone
-          powershell -NoProfile -Command "Compress-Archive build/release/Archstone build/release/$zip"
+          # Keep the full build intact. Archstone has shipped without these four PRXs since 0.1.9.
+          python - "build/release/$zip" <<'PY'
+          import sys
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+
+          target = Path(sys.argv[1])
+          root = target.parent / "Archstone"
+          excluded = {name.casefold() for name in (
+              "libSceVideodec2.prx", "libSceVideodec.prx",
+              "libSceVdecsw.prx", "libSceNKWebKitRequirements.prx",
+          )}
+          with ZipFile(target, "x", compression=ZIP_DEFLATED) as archive:
+              for path in sorted(root.rglob("*")):
+                  if path.parent == root / "moteur/libs" and path.name.casefold() in excluded:
+                      print("Excluded from release:", path.name)
+                      continue
+                  archive.write(path, path.relative_to(target.parent).as_posix())
+
+          with ZipFile(target) as archive:
+              unexpected = [n for n in archive.namelist() if Path(n).name.casefold() in excluded]
+              if unexpected:
+                  raise SystemExit(f"Unexpected modules in release: {unexpected}")
+          PY
           python outils/verify_release_zip.py "build/release/$zip"
           echo "name=$zip" >> "$GITHUB_OUTPUT"
       - name: Summary
