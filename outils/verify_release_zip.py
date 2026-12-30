@@ -56,6 +56,7 @@ def check_zip(zip_path: str) -> int:
         # 1. Fichiers obligatoires
         required = [
             "Archstone/Archstone.exe",
+            "Archstone/recomplauncher.json",
             "Archstone/moteur/ui/installation.html",
             "Archstone/moteur/Shaders.ps1",
             "Archstone/moteur/Installer.ps1",

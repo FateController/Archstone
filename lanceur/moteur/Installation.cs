@@ -16,22 +16,44 @@ static class Depart {
   public static readonly uint WmReveil = RegisterWindowMessageW("ArchstoneReveil");
   const uint ASFW_ANY = uint.MaxValue;
   public static string Racine = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), Moteur = Path.Combine(Racine, "moteur");
+  // [recomplauncher] sous RecompLauncher, c'est lui qui fait les mises a jour, et tout ce qu'Archstone ecrit va dans le dossier qu'il donne (sinon : a cote d'Archstone.exe, comme avant)
+  public static readonly bool Gere = Environment.GetEnvironmentVariable("RECOMPLAUNCHER") == "1";
+  public static readonly string Ecriture = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RECOMPLAUNCHER_DATA")) ? Racine : Path.GetFullPath(Environment.GetEnvironmentVariable("RECOMPLAUNCHER_DATA")).TrimEnd('\\');
+  internal static FileStream LockData(string folder) {
+    Directory.CreateDirectory(folder);
+    return new FileStream(Path.Combine(folder, ".archstone-session.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+  }
   [STAThread] static int Main(string[] a) {
     string w = Path.Combine(Moteur, "webview2");
     if (a.Length == 3 && a[0] == "--test-maj") { return Maj.AutoTest(a[1], a[2]); } if (a.Length == 3 && a[0] == "--test-rapport") { return Rapports.Essai(a[1], a[2]); }
     AppDomain.CurrentDomain.AssemblyResolve += delegate(object s, ResolveEventArgs e) { string f = Path.Combine(w, new AssemblyName(e.Name).Name + ".dll"); return File.Exists(f) ? Assembly.LoadFrom(f) : null; };
+    bool prepare = a.Length > 0 && a[0] == "--prepare", joue = a.Length > 0 && a[0] == "--play";   // sans fenetre : SansFenetre.cs
     SetProcessDPIAware(); Application.EnableVisualStyles(); bool fr = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fr";
-    if (!File.Exists(Path.Combine(w, "Microsoft.Web.WebView2.Core.dll")) || !File.Exists(Path.Combine(Moteur, @"ui\installation.html"))) { MessageBox.Show(fr ? "Archstone est incomplet. Extrais tout le dossier du fichier téléchargé, puis réessaie." : "Archstone is incomplete. Extract the whole downloaded folder, then try again.", "Archstone"); return 2; }
+    if (!File.Exists(Path.Combine(w, "Microsoft.Web.WebView2.Core.dll")) || !File.Exists(Path.Combine(Moteur, @"ui\installation.html"))) { if (prepare || joue) { Console.Error.WriteLine("Archstone is incomplete: files are missing from its moteur folder."); return 2; } MessageBox.Show(fr ? "Archstone est incomplet. Extrais tout le dossier du fichier téléchargé, puis réessaie." : "Archstone is incomplete. Extract the whole downloaded folder, then try again.", "Archstone"); return 2; }
     bool neuf; string cle; using (SHA1 h = SHA1.Create()) cle = BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(Racine.ToLowerInvariant()))).Replace("-", "");
     using (Mutex m = new Mutex(true, @"Local\ArchstoneInstallation" + cle, out neuf)) {
       if (!neuf) {
+        if (prepare) return Fenetre.DejaOuvert();
         AllowSetForegroundWindow(ASFW_ANY);
         Process[] jeux = Process.GetProcessesByName("DSRemake");
         if (jeux.Length > 0 && jeux[0].MainWindowHandle != IntPtr.Zero) { ShowWindow(jeux[0].MainWindowHandle, 9); SetForegroundWindow(jeux[0].MainWindowHandle); return 0; }
         foreach (Process p in Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName)) if (p.Id != Process.GetCurrentProcess().Id && p.MainWindowHandle != IntPtr.Zero) { ShowWindow(p.MainWindowHandle, 9); SetForegroundWindow(p.MainWindowHandle); PostMessageW(p.MainWindowHandle, WmReveil, IntPtr.Zero, IntPtr.Zero); }
         return 0;
       }
+      // Separate installations can point to the same data folder, including through junctions.
+      FileStream session;
+      try { session = LockData(Ecriture); }
+      catch (Exception x) {
+        string reason = (fr ? "Dossier des données occupé ou inaccessible. " : "Data folder busy or inaccessible. ") + x.Message;
+        if (joue) return Fenetre.DonneesOccupees(reason);
+        if (prepare) return Fenetre.DonneesOccupeesPreparer(reason);
+        MessageBox.Show(reason, "Archstone");
+        return 2;
+      }
+      using (session) {
+      if (prepare) return Fenetre.Preparer(a); if (joue) return Fenetre.Lancer(a);
       LoadLibraryW(Path.Combine(w, "WebView2Loader.dll")); return Ouvrir(a);
+      }
     }
   }
   static int Ouvrir(string[] a) { bool su = a.Length == 4 && a[0] == "--suite"; using (Fenetre f = new Fenetre(!su && a.Length > 1 && a[0] == "--essai" ? a[1] : null, !su && a.Length > 2 ? a[2] : null)) { if (su) f.Reprise = a; Application.Run(f); return f.Code; } }
@@ -147,6 +169,7 @@ static class Maj {
   }
   public static Dictionary<string, object> Verifier(string apiOverride = null) {
     Dictionary<string, object> none = new Dictionary<string, object> { { "ok", true }, { "available", false }, { "current", CurrentTag } };
+    if (Depart.Gere) { none["gere"] = true; return none; }
     try {
       string raw;
       if (!string.IsNullOrEmpty(apiOverride) && File.Exists(apiOverride)) {
@@ -187,6 +210,7 @@ static class Maj {
     return !string.IsNullOrEmpty(u) && (u.StartsWith(RepoPrefix, StringComparison.OrdinalIgnoreCase) || u.StartsWith("https://objects.githubusercontent.com/", StringComparison.OrdinalIgnoreCase));
   }
   public static string PreparerEtLancer(string downloadUrl, string racine, Action<int, string> onProgress, int parentPid, bool relaunch, bool allowLocalFile = false) {
+    if (Depart.Gere) throw new InvalidOperationException("Updates come from RecompLauncher.");
     if (!allowLocalFile && !EstUrlValide(downloadUrl)) throw new InvalidOperationException("Invalid update URL.");
     // [relecture-0114] un disque plein au milieu de la copie melangeait deux versions : le ZIP, son contenu et la copie de secours tiennent dans 600 Mo
     if (new DriveInfo(Path.GetPathRoot(Path.GetFullPath(racine))).AvailableFreeSpace < 600L << 20) throw new IOException("Not enough free space on the Archstone drive: 600 MB are needed.");
@@ -288,7 +312,7 @@ static class Copies {
     return z;
   }
 }
-sealed class Fenetre : Form {
+sealed partial class Fenetre : Form {
   [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int n);
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(uint pid);
@@ -297,11 +321,11 @@ sealed class Fenetre : Form {
   [StructLayout(LayoutKind.Sequential)] struct R { public int g, h, d, b; }
   readonly WebView2 vue = new WebView2(); readonly string essai, essaiSource; readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = 1 << 26 }; readonly StringBuilder notes = new StringBuilder(); readonly object verrou = new object();
   bool repriseShaders, dlssRate;
-  bool occupe, partie, cherche; Process enfant; public int Code; string langue; Runspace moteur; float z = 1; EventWaitHandle pret, parti; Dictionary<string, object> trouve, majCache; string derniere = ""; string dest; bool raccourci = true, tousMondes = true; public string[] Reprise;   // [endroit] ou installer, et la suite apres le deplacement
+  bool occupe, partie, cherche; Process enfant; public int Code; string langue; Runspace moteur; float z = 1; EventWaitHandle pret, parti; Dictionary<string, object> trouve, majCache; string derniere = ""; string dest; bool raccourci = !Depart.Gere, tousMondes = true; public string[] Reprise;   // [endroit] ou installer, et la suite apres le deplacement
   static readonly string[] Langues = { "ar-AE", "da-DK", "de-DE", "en-GB", "en-US", "es-419", "es-ES", "fi-FI", "fr-CA", "fr-FR", "it-IT", "ja-JP", "ko-KR", "nl-NL", "no-NO", "pl-PL", "pt-BR", "pt-PT", "ru-RU", "sv-SE", "th-TH", "tr-TR", "zh-Hans", "zh-Hant" };
   static string M(string n) { return Path.Combine(Depart.Moteur, n); }
-  static string Don(string n) { return Path.Combine(Depart.Racine, "donnees", n); }
-  static bool Installe { get { return File.Exists(Path.Combine(Depart.Racine, @"jeu\fabrique.json")); } }
+  static string Don(string n) { return Path.Combine(Depart.Ecriture, "donnees", n); }
+  static bool Installe { get { return File.Exists(Path.Combine(Depart.Ecriture, @"jeu\fabrique.json")); } }
   static Dictionary<string, Dictionary<string, string>> langCache;
   static string ErrLang(string key, string lg, params object[] args) {
     try {
@@ -395,7 +419,7 @@ sealed class Fenetre : Form {
     foreach (string l in Langues) if (l.StartsWith(d + "-")) return l; return "en-US";
   }
   public Fenetre(string e, string source) {
-    essai = e; essaiSource = source; Dictionary<string, object> i = Interface(); langue = i.ContainsKey("lang") ? (string)i["lang"] : LangueWindows();
+    essai = e; essaiSource = source; Dictionary<string, object> i = Interface(); langue = LangueChoisie(i);
     Text = "Archstone"; BackColor = Color.FromArgb(7, 9, 11); StartPosition = FormStartPosition.Manual; FormBorderStyle = FormBorderStyle.Sizable; using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) z = g.DpiX / 96f;
     try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { } vue.Dock = DockStyle.Fill; vue.DefaultBackgroundColor = BackColor; Controls.Add(vue); Padding = new Padding(Bord); MinimumSize = new Size((int)(1000 * z), (int)(660 * z));
     // au centre de l'ecran ou se trouve la souris, avec la taille deja posee
@@ -491,17 +515,17 @@ sealed class Fenetre : Form {
     }
     return null;
   }
-  Process Script(string args) { ProcessStartInfo p = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + args); p.UseShellExecute = false; p.CreateNoWindow = true; p.WorkingDirectory = Depart.Moteur; p.RedirectStandardOutput = p.RedirectStandardError = true; return Process.Start(p); }
+  static Process Script(string args) { ProcessStartInfo p = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + args + (Depart.Ecriture == Depart.Racine ? "" : " -Racine " + Q(Depart.Ecriture))); p.UseShellExecute = false; p.CreateNoWindow = true; p.WorkingDirectory = Depart.Moteur; p.RedirectStandardOutput = p.RedirectStandardError = true; return Process.Start(p); }
   static string Q(string s) { return "\"" + s.TrimEnd('\\') + (s.EndsWith(":\\") ? "\\\\" : "") + "\""; }
   // ---------------------------------------------------------------- messages
   async void Recu(object s, CoreWebView2WebMessageReceivedEventArgs a) {
     string brut = a.WebMessageAsJson; if (brut.StartsWith("{")) { await Lanceur(js.Deserialize<Dictionary<string, object>>(brut)); return; }
     string m = a.TryGetWebMessageAsString(); if (m == null) return; string[] p = m.Split(new[] { '|' }, 3);
     try { switch (p[0]) {
-      case "pret": Dire(D("type", "depart", "langue", langue, "installe", Installe, "dlss", File.Exists(Path.Combine(Depart.Racine, @"nvidia\nvngx_dlss.dll")), "racine", Depart.Racine)); if (Reprise != null) { string[] su = Reprise; Reprise = null; raccourci = su[3].StartsWith("1"); tousMondes = su[3].EndsWith("T"); Dire(D("type", "suite", "chemin", su[1], "dlss", su[2] == "1", "fichier", File.Exists(su[1]), "raccourci", raccourci, "tous", tousMondes)); break; } Chercher(); await Pc(); Task.Run(delegate { Dictionary<string, object> u = Maj.Verifier(); if (true.Equals(V(u, "available")) && V(u, "downloadUrl") != null) BeginInvoke(new Action(delegate { Dire(D("type", "maj", "tag", V(u, "tag"), "url", V(u, "downloadUrl"))); })); }); if (essai != null) await Essayer(); break;
+      case "pret": Dire(D("type", "depart", "langue", langue, "installe", Installe, "dlss", File.Exists(Path.Combine(Depart.Ecriture, @"nvidia\nvngx_dlss.dll")), "racine", Depart.Racine, "gere", Depart.Gere)); if (Reprise != null) { string[] su = Reprise; Reprise = null; raccourci = su[3].StartsWith("1"); tousMondes = su[3].EndsWith("T"); Dire(D("type", "suite", "chemin", su[1], "dlss", su[2] == "1", "fichier", File.Exists(su[1]), "raccourci", raccourci, "tous", tousMondes)); break; } Chercher(); await Pc(); Task.Run(delegate { Dictionary<string, object> u = Maj.Verifier(); if (true.Equals(V(u, "available")) && V(u, "downloadUrl") != null) BeginInvoke(new Action(delegate { Dire(D("type", "maj", "tag", V(u, "tag"), "url", V(u, "downloadUrl"))); })); }); if (essai != null) await Essayer(); break;
       case "dossier": if (occupe) return; string c = Montrer(); if (c != null) await Verifier(c, false); break;
       case "fichier": if (occupe) return; using (OpenFileDialog d = new OpenFileDialog()) { d.Filter = "Demon's Souls|" + string.Join(";", Array.ConvertAll(Recherche.Images, delegate(string x) { return "*" + x; })); if (d.ShowDialog(this) == DialogResult.OK) await Verifier(d.FileName, true); } break;
-      case "endroit": if (occupe || Installe) return; string en = Montrer(Fr ? "Choisis où installer Archstone" : "Choose where to install Archstone"); if (en == null) return; if (!string.Equals(Path.GetFileName(en.TrimEnd('\\')), "Archstone", StringComparison.OrdinalIgnoreCase)) en = Path.Combine(en, "Archstone"); string no = Refuser(en); if (no == null) dest = en; Dire(D("type", "endroit", "chemin", dest ?? Depart.Racine, "texte", no)); break;
+      case "endroit": if (occupe || Installe || Depart.Gere) return; string en = Montrer(Fr ? "Choisis où installer Archstone" : "Choose where to install Archstone"); if (en == null) return; if (!string.Equals(Path.GetFileName(en.TrimEnd('\\')), "Archstone", StringComparison.OrdinalIgnoreCase)) en = Path.Combine(en, "Archstone"); string no = Refuser(en); if (no == null) dest = en; Dire(D("type", "endroit", "chemin", dest ?? Depart.Racine, "texte", no)); break;
       case "tous": tousMondes = p[1] == "1"; break;
       case "raccourci": raccourci = p[1] == "1"; break;
       case "installer": if (!occupe && p.Length == 3) { if (dest != null && !Installe && !string.Equals(dest, Depart.Racine, StringComparison.OrdinalIgnoreCase)) await Demenager(p[2], p[1] == "1"); else await Installer(p[2], p[1] == "1"); } break;
@@ -530,18 +554,18 @@ sealed class Fenetre : Form {
   }
   async Task<Dictionary<string, object>> Repondre(string methode, Dictionary<string, object> a) {
     switch (methode) {
-      case "status": if (!raccourciVu) { raccourciVu = true; try { ReparerRaccourcis(); } catch (Exception x) { Noter("raccourci.txt", x); } } return await Task.Run((Func<Dictionary<string, object>>)Etat);
+      case "status": if (!raccourciVu && !Depart.Gere) { raccourciVu = true; try { ReparerRaccourcis(); } catch (Exception x) { Noter("raccourci.txt", x); } } return await Task.Run((Func<Dictionary<string, object>>)Etat);
       case "quick": string arg = a == null ? "" : js.Serialize(a); return await Task.Run(delegate { return Regler(arg); });
       case "gameState": { Process p = Jeu(); return D("ok", true, "running", p != null, "pid", p == null ? 0 : p.Id); }
       case "play": return await Jouer(V(a, "essai") != null);
       case "installation": if (!occupe && !partie) Aller("installation.html"); return D("ok", true);
       case "win": { string c = (string)V(a, "cmd"); if (c == "min") WindowState = FormWindowState.Minimized; else if (c == "max") WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; else if (c == "close") Close(); return D("ok", true, "state", WindowState.ToString()); }
       case "saveSettings": { Dictionary<string, object> se = V(a, "selects") as Dictionary<string, object>, t = V(a, "toggles") as Dictionary<string, object>, n = V(a, "numbers") as Dictionary<string, object>; string l = V(se, "uilang") as string; if (l != null && Array.IndexOf(Langues, l) >= 0) { langue = l; Memoriser("lang", l); } if (V(t, "autobak") != null) Memoriser("autobak", Convert.ToInt32(V(t, "autobak"))); if (V(n, "keepN") != null) Memoriser("keepN", Math.Max(1, Math.Min(50, Convert.ToInt32(V(n, "keepN"))))); return D("ok", true, "wrote", new object[0]); }
-      case "dlssEtat": return D("ok", true, "pret", File.Exists(Path.Combine(Depart.Racine, @"nvidia\nvngx_dlss.dll")));
+      case "dlssEtat": return D("ok", true, "pret", File.Exists(Path.Combine(Depart.Ecriture, @"nvidia\nvngx_dlss.dll")));
       case "dlssPrendre": return await PrendreDlss();
       case "backupNow": return await Task.Run(delegate { return Sauver(); });
       case "purgeCache": return Purger();
-      case "verifyFiles": { Dictionary<string, object> f = Lire(Path.Combine(Depart.Racine, @"jeu\fabrique.json")); if (occupe) return D("ok", false, "error", "..."); occupe = true; string x = await Suivre("-Source " + Q((string)V(f, "app0") ?? "") + " -Verifier", false); occupe = false; return D("ok", x == null, "error", x, "lines", new[] { x ?? (Fr ? "Ta copie du jeu est complète : " : "Your game copy is complete: ") + V(f, "app0") }); }
+      case "verifyFiles": { Dictionary<string, object> f = Lire(Path.Combine(Depart.Ecriture, @"jeu\fabrique.json")); if (occupe) return D("ok", false, "error", "..."); occupe = true; string x = await Suivre("-Source " + Q((string)V(f, "app0") ?? "") + " -Verifier", false); occupe = false; return D("ok", x == null, "error", x, "lines", new[] { x ?? (Fr ? "Ta copie du jeu est complète : " : "Your game copy is complete: ") + V(f, "app0") }); }
       case "dump": return await Task.Run((Func<Dictionary<string, object>>)Rapport);
       case "touchesLire": { string d = Don("touches"), f = Path.Combine(d, "touches.ini"), g = Path.Combine(d, "clavier.txt"); return D("ok", true, "texte", File.Exists(f) ? File.ReadAllText(f) : "", "plan", File.Exists(g) ? File.ReadAllText(g) : ""); }
       case "touchesEcrire": return Touches(V(a, "texte") as string, V(a, "icones") as Dictionary<string, object>, V(a, "plan") as string);
@@ -582,20 +606,20 @@ sealed class Fenetre : Form {
   }
   bool liensVus;
   Dictionary<string, object> Etat() {
-    Dictionary<string, object> i = Interface(), f = Lire(Path.Combine(Depart.Racine, @"jeu\fabrique.json")); string app = (string)V(f, "app0"), refus = null, code = null;
+    Dictionary<string, object> i = Interface(), f = Lire(Path.Combine(Depart.Ecriture, @"jeu\fabrique.json")); string app = (string)V(f, "app0"), refus = null, code = null;
     if (f != null && !liensVus && (app == null || !File.Exists(Path.Combine(app, @"sce_sys\param.json")))) {   // [deplace-0114] dossier d'Archstone deplace avec sa copie du jeu
       liensVus = true; try { using (Process q = Script(Q(M("Jouer.ps1")) + " -Liens")) { q.OutputDataReceived += delegate { }; q.BeginOutputReadLine(); string er = q.StandardError.ReadToEnd(); q.WaitForExit(); if (q.ExitCode != 0) Noter("deplace.txt", new Exception(er.Trim())); } } catch (Exception x) { Noter("deplace.txt", x); }
-      f = Lire(Path.Combine(Depart.Racine, @"jeu\fabrique.json")); app = (string)V(f, "app0");
+      f = Lire(Path.Combine(Depart.Ecriture, @"jeu\fabrique.json")); app = (string)V(f, "app0");
     }
     if (f == null) { code = "build-absent"; refus = "install"; } else if (app == null || !File.Exists(Path.Combine(app, @"sce_sys\param.json"))) { code = "contenu-absent"; refus = "copy"; }
     long[] s = Poids(Don("sauvegardes")), sh = Poids(Don("shaders")); string[] j = Directory.Exists(Don("journaux")) ? Directory.GetFiles(Don("journaux"), "jeu-*.err") : new string[0]; Array.Sort(j); string date = j.Length > 0 ? File.GetLastWriteTime(j[j.Length - 1]).ToString("g") : null;
     string verStr = Maj.CurrentTag.TrimStart('v', 'V').Split('-')[0];
-    return D("ok", true, "app", D("name", "ARCHSTONE", "version", verStr, "root", Depart.Racine, "distribue", true), "pre", D("ok", refus == null, "reasons", refus == null ? new object[0] : new object[] { refus }, "codes", refus == null ? new object[0] : new object[] { D("code", code, "text", refus) }), "dump", D("folder", app, "status", code == "contenu-absent" ? "Incomplet" : "Compatible", "version", "01.007.000"), "last", D("date", date), "settings", D("ui", D("lang", langue, "autobak", V(i, "autobak") ?? 1, "keepN", V(i, "keepN") ?? 5), "selects", D()), "levers", D(), "shader", D("files", sh[0], "bytes", sh[1]), "saves", D("status", s[0] > 0 ? "ok" : "vide", "files", s[0]), "ref", D("items", new object[0]), "port", D("present", f != null), "gameFiles", D("present", app != null), "drives", new object[0], "screen", D("list", new object[0]), "paths", D("backups", Don("copies-sauvegardes")), "wizard", D("step", 4, "done", true, "built", f != null), "debugText", "");
+    return D("ok", true, "app", D("name", "ARCHSTONE", "version", verStr, "root", Depart.Racine, "distribue", true, "gere", Depart.Gere), "pre", D("ok", refus == null, "reasons", refus == null ? new object[0] : new object[] { refus }, "codes", refus == null ? new object[0] : new object[] { D("code", code, "text", refus) }), "dump", D("folder", app, "status", code == "contenu-absent" ? "Incomplet" : "Compatible", "version", "01.007.000"), "last", D("date", date), "settings", D("ui", D("lang", langue, "autobak", V(i, "autobak") ?? 1, "keepN", V(i, "keepN") ?? 5), "selects", D()), "levers", D(), "shader", D("files", sh[0], "bytes", sh[1]), "saves", D("status", s[0] > 0 ? "ok" : "vide", "files", s[0]), "ref", D("items", new object[0]), "port", D("present", f != null), "gameFiles", D("present", app != null), "drives", new object[0], "screen", D("list", new object[0]), "paths", D("backups", Don("copies-sauvegardes")), "wizard", D("step", 4, "done", true, "built", f != null), "debugText", "");
   }
   // les reglages d'image passent par le meme script que le lanceur de developpement, dans un PowerShell garde ouvert
   Dictionary<string, object> Regler(string json) {
     lock (verrou) {
-      if (moteur == null) { InitialSessionState e = InitialSessionState.CreateDefault(); e.ExecutionPolicy = Microsoft.PowerShell.ExecutionPolicy.Bypass; Runspace n = RunspaceFactory.CreateRunspace(e); n.Open(); using (PowerShell p = PowerShell.Create()) { p.Runspace = n; p.AddScript(". '" + M("Reglages.ps1").Replace("'", "''") + "' -Racine '" + Depart.Racine.Replace("'", "''") + "'", false); p.Invoke(); if (p.HadErrors && p.Streams.Error.Count > 0) throw new InvalidOperationException(p.Streams.Error[0].ToString()); } moteur = n; }
+      if (moteur == null) { InitialSessionState e = InitialSessionState.CreateDefault(); e.ExecutionPolicy = Microsoft.PowerShell.ExecutionPolicy.Bypass; Runspace n = RunspaceFactory.CreateRunspace(e); n.Open(); using (PowerShell p = PowerShell.Create()) { p.Runspace = n; p.AddScript(". '" + M("Reglages.ps1").Replace("'", "''") + "' -Racine '" + Depart.Ecriture.Replace("'", "''") + "'", false); p.Invoke(); if (p.HadErrors && p.Streams.Error.Count > 0) throw new InvalidOperationException(p.Streams.Error[0].ToString()); } moteur = n; }
       using (PowerShell p = PowerShell.Create()) { p.Runspace = moteur; p.AddCommand("Regler").AddParameter("Json", json == "{}" ? "" : json); foreach (PSObject o in p.Invoke()) if (o != null) return js.Deserialize<Dictionary<string, object>>(o.ToString()); throw new InvalidOperationException(p.Streams.Error.Count > 0 ? p.Streams.Error[0].ToString() : "Reglages.ps1"); }
     }
   }
@@ -620,8 +644,8 @@ sealed class Fenetre : Form {
     File.WriteAllText(Path.Combine(d, "clavier.txt"), plan ?? ""); return D("ok", true);
   }
   Dictionary<string, object> Rapport() {
-    Dictionary<string, object> f = Lire(Path.Combine(Depart.Racine, @"jeu\fabrique.json")); int n; string z = Path.Combine(Don("rapports"), "rapport-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip");
-    Rapports.Creer(Depart.Racine, V(f, "app0") as string, z, out n); return D("ok", true, "zip", z, "files", n, "page", Rapports.Page());
+    Dictionary<string, object> f = Lire(Path.Combine(Depart.Ecriture, @"jeu\fabrique.json")); int n; string z = Path.Combine(Don("rapports"), "rapport-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip");
+    Rapports.Creer(Depart.Ecriture, V(f, "app0") as string, z, out n); return D("ok", true, "zip", z, "files", n, "page", Rapports.Page());
   }
   // ---------------------------------------------------------------- installation
   void Chercher() { if (cherche) return; if (trouve != null) { Dire(trouve); return; } cherche = true; Task.Run(delegate { string c = null; try { c = Recherche.Jeu(Depart.Racine); } catch (Exception x) { Noter("recherche.txt", x); } trouve = D("type", "trouve", "chemin", c, "fichier", c != null && File.Exists(c)); cherche = false; Dire(trouve); }); }
@@ -657,7 +681,7 @@ sealed class Fenetre : Form {
   }
   // [dlss-plus-tard] (Fate, 23/12 18h05) DLSS pas coche a l'installation : le lanceur le propose
   async Task<Dictionary<string, object>> PrendreDlss() {
-    string nv = Path.Combine(Depart.Racine, "nvidia"); if (occupe || partie) return D("ok", false, "error", "..."); if (await Task.Run(delegate { return Dlss.Pret(nv); })) return D("ok", true);
+    string nv = Path.Combine(Depart.Ecriture, "nvidia"); if (occupe || partie) return D("ok", false, "error", "..."); if (await Task.Run(delegate { return Dlss.Pret(nv); })) return D("ok", true);
     DialogResult x = MessageBox.Show(this, Fr ? "Archstone va télécharger 36 Mo chez NVIDIA. En continuant, tu acceptes la licence de NVIDIA DLSS.\n\nOui : continuer.   Non : lire la licence d'abord." : "Archstone will download 36 MB from NVIDIA. By continuing, you accept the NVIDIA DLSS licence.\n\nYes: continue.   No: read the licence first.", "NVIDIA DLSS", MessageBoxButtons.YesNoCancel);
     if (x == DialogResult.No) Process.Start(Dlss.Licence); if (x != DialogResult.Yes) return D("ok", false, "annule", true);
     occupe = true; try { await Task.Run(delegate { Dlss.Prendre(nv, delegate(double v) { }); }); Regler("{\"set\":{\"up\":\"2\"}}"); return D("ok", true); } catch (Exception e) { Noter("dlss.txt", e); return D("ok", false, "error", e.Message); } finally { occupe = false; }
@@ -675,12 +699,14 @@ sealed class Fenetre : Form {
   }
   async Task Verifier(string c, bool f) { occupe = true; Dire(D("type", "choisi", "chemin", c, "fichier", f)); string x = await Suivre("-Source " + Q(c) + " -Verifier", false); occupe = false; Dire(D("type", "verifie", "ok", x == null, "chemin", c, "texte", x)); }
   async Task Installer(string c, bool dlss) {
-    repriseShaders = false; occupe = true; bool rate = false; string nv = Path.Combine(Depart.Racine, "nvidia");
+    repriseShaders = false; occupe = true; bool rate = false; string nv = Path.Combine(Depart.Ecriture, "nvidia");
     if (dlss) try { DateTime der = DateTime.MinValue; await Task.Run(delegate { if (!Dlss.Pret(nv)) Dlss.Prendre(nv, delegate(double v) { if ((DateTime.Now - der).TotalMilliseconds > 120) { der = DateTime.Now; Dire(D("type", "etape", "etape", "dlss", "part", v)); } }); }); } catch (Exception x) { rate = true; Noter("dlss.txt", x); }
+    bool wasExtracted = UsingExtractedCopy();
     string r = await Suivre("-Source " + Q(c), true);
+    try { NoteActiveCopy(Fabrique("app0")); } catch (Exception x) { if (r == null) r = x.Message; }
     if (r == null) { using (Process q = Script(Q(M("Jouer.ps1")) + " -Preparer -Langue " + langue)) { q.OutputDataReceived += delegate { }; q.BeginOutputReadLine(); string er = await Task.Run(delegate { string t = q.StandardError.ReadToEnd(); q.WaitForExit(); return t; }); if (q.ExitCode != 0) r = er.Trim(); }   // reglages de depart ecrits tout de suite : le lanceur les montre
       if (r == null && dlss && !rate) try { Regler("{\"set\":{\"up\":\"2\"}}"); } catch (Exception x) { Noter("dlss.txt", x); } }
-    await FinirInstallation(r, rate, true);
+    await FinirInstallation(r, rate, true, wasExtracted);
   }
   internal static bool LotEnEchec(Dictionary<string, object> etat) {
     object lot, fini, ok, etape;
@@ -689,7 +715,7 @@ sealed class Fenetre : Form {
       && etat.TryGetValue("ok", out ok) && false.Equals(ok)
       && etat.TryGetValue("lotEnEchec", out lot) && true.Equals(lot);
   }
-  async Task FinirInstallation(string r, bool rate, bool automatique) {
+  async Task FinirInstallation(string r, bool rate, bool automatique, bool wasExtracted = false) {
     repriseShaders = false; dlssRate = rate;
     if (r == null) {
       for (;;) {
@@ -703,7 +729,7 @@ sealed class Fenetre : Form {
       }
     }
     if (r == null && raccourci) try { Raccourcis(); } catch (Exception x) { Noter("raccourci.txt", x); }
-    occupe = false; Dire(D("type", "fini", "ok", r == null, "texte", r, "sansdlss", rate, "secours", repriseShaders));
+    occupe = false; Dire(D("type", "fini", "ok", r == null, "texte", r, "ancienne", r == null ? PreviousCopyNotice(wasExtracted, langue.StartsWith("fr")) : null, "sansdlss", rate, "secours", repriseShaders));
   }
   // ---------------------------------------------------------------- partie
   async Task<Dictionary<string, object>> Jouer(bool aBlanc) {

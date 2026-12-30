@@ -89,7 +89,7 @@ Copy-Item "$PSScriptRoot\icones\clavier\*.rgba" "$M\icones\clavier" -Force
 Copy-Item "$PSScriptRoot\icones\xbox\*.rgba"    "$M\icones\xbox"    -Force
 Copy-Item (Join-Path $Lanceur 'archstone-epee.png') "$M\icone.png" -Force
 Copy-Item (Join-Path $Lanceur 'Archstone.exe.config') "$Vers\Archstone.exe.config" -Force
-foreach ($doc in 'LICENSE','CREDITS.md') { Copy-Item (Join-Path $RepoRoot $doc) $Vers -Force }
+foreach ($doc in 'LICENSE','CREDITS.md','recomplauncher.json') { Copy-Item (Join-Path $RepoRoot $doc) $Vers -Force }
 $licDir = Join-Path $RepoRoot 'LICENSES'
 if (!(Test-Path -LiteralPath $licDir -PathType Container)) { throw "Missing LICENSES folder: $licDir" }
 Copy-Item $licDir "$Vers\LICENSES" -Recurse -Force
@@ -116,7 +116,7 @@ $wv  = "$M\webview2"
     "/r:$wv\Microsoft.Web.WebView2.Core.dll" `
     "/r:$wv\Microsoft.Web.WebView2.WinForms.dll" `
     "/out:$Vers\Archstone.exe" `
-    "$PSScriptRoot\Installation.cs" "$Lanceur\fenetre\Ouverture.cs"
+    "$PSScriptRoot\Installation.cs" "$PSScriptRoot\SansFenetre.cs" "$Lanceur\fenetre\Ouverture.cs"
 if ($LASTEXITCODE -ne 0) { throw "Archstone.exe compilation failed (code $LASTEXITCODE)" }
 
 # 7. Strip debug symbols from large PRX modules (verifying exports & DLL imports stay identical)

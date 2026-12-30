@@ -1,10 +1,11 @@
 # Jouer.ps1 - lance la version PC fabriquee par Installer.ps1. Les reglages, sauvegardes et journaux sont dans <Racine>\donnees.
 #   -Liens  repare seulement les liens d'un dossier Archstone deplace, puis s'arrete
+#   -Completer  premier reglage : ajoute a options-jeu.txt deja present (ecrit par un lanceur de jeux) les lignes qui manquent, sans toucher aux autres
 #   -Preparer  prepare tout et ecrit l'environnement dans donnees\journaux\preparation.txt, sans lancer le jeu
-param([string]$Racine='',[string]$Langue='en-US',[switch]$Preparer,[switch]$Liens)
+param([string]$Racine='',[string]$Langue='en-US',[switch]$Preparer,[switch]$Liens,[switch]$Completer)
 $ErrorActionPreference='Stop'
 if(!$Racine){$Racine=Split-Path -Parent $PSScriptRoot}
-$Moteur=Join-Path $Racine 'moteur'; $Jeu=Join-Path $Racine 'jeu'; $Don=Join-Path $Racine 'donnees'; $Loc="$Don\Archstone"; $R="$Loc\leviers-astra"
+$Moteur=$PSScriptRoot; $Jeu=Join-Path $Racine 'jeu'; $Don=Join-Path $Racine 'donnees'; $Loc="$Don\Archstone"; $R="$Loc\leviers-astra"
 $script:Tr=$null
 if(Test-Path -LiteralPath "$Moteur\lang-erreurs.json"){
  $all=[IO.File]::ReadAllText("$Moteur\lang-erreurs.json",[Text.Encoding]::UTF8) | ConvertFrom-Json
@@ -29,6 +30,8 @@ function ReparerLiens {
   $k=$app.LastIndexOf('\copie-du-jeu',[StringComparison]::OrdinalIgnoreCase); if($k -ge 0){ $essais+=$Racine+$app.Substring($k) }
   $n=$essais | Where-Object { [IO.File]::Exists("$_\sce_sys\param.json") } | Select-Object -First 1; if($n){ $app=$n; $change=$true }
  }
+ $baseCopie=Join-Path $Racine 'copie-du-jeu'
+ if((Test-Path -LiteralPath "$baseCopie\.extraction-en-cours") -and ($app.TrimEnd('\')+'\').StartsWith(($baseCopie+'\'),[StringComparison]::OrdinalIgnoreCase)){ throw (LJ 'not_installed') }
  $L=New-Object Collections.Generic.List[object]
  if([IO.File]::Exists("$app\sce_sys\param.json")){ foreach($d in [IO.Directory]::GetDirectories($app)){ $n=[IO.Path]::GetFileName($d); if($n -notin 'sce_module','source','decrypted'){ $L.Add(@("$Jeu\app0\$n",$d)) } } }
  foreach($k in @('libs',"$Moteur\libs"),@('_sd',"$Don\sauvegardes"),@('_sd_mem',"$Don\sauvegardes-memoire"),@('_trophy',"$Don\trophees"),@('_PipelineCache',"$Don\shaders"),@('streamline',"$Racine\nvidia"),@('dlss',"$Racine\nvidia")){ $L.Add(@("$Jeu\$($k[0])",$k[1])) }
@@ -61,6 +64,8 @@ $pc=try{ Get-ArchstonePc }catch{ [pscustomobject]@{processeur='';coeurs=0;memoir
 if(!(Test-Path -LiteralPath "$R\reconstruction.txt")){   # tout premier lancement : reglages choisis selon le PC
  $d=Get-ArchstoneDepart $pc $dlssLa
  foreach($k in $d.fichiers.Keys){ if(!(Test-Path -LiteralPath "$R\$k.txt")){ [IO.File]::WriteAllText("$R\$k.txt",$d.fichiers[$k],[Text.Encoding]::ASCII) } }
+ if($Completer){ $f="$R\options-jeu.txt"; $la=[IO.File]::ReadAllText($f); $noms=@([regex]::Matches($la,'(?m)^[ \t+]*(\w+)[ \t]*=') | ForEach-Object { $_.Groups[1].Value })
+  $manque=@($d.fichiers['options-jeu'] -split "`r`n" | Where-Object { $noms -notcontains ($_ -split '=')[0] }); if($manque.Count){ [IO.File]::AppendAllText($f,$(if($la -and !$la.EndsWith("`n")){"`r`n"})+($manque -join "`r`n")+"`r`n",[Text.Encoding]::ASCII) } }
  [IO.File]::WriteAllText("$Loc\pc.json",(@{pc=$pc;niveau=$d.niveau;technique=$d.technique}|ConvertTo-Json),(New-Object Text.UTF8Encoding $false))
 }
 $l={param($n,$motif,$def) $f="$R\$n.txt"; if((Test-Path -LiteralPath $f)){ $v=[IO.File]::ReadAllText($f).Trim(); if($v -match "^(?:$motif)$"){return $v.ToLowerInvariant()} }; $def}
@@ -121,7 +126,7 @@ if(Test-Path -LiteralPath $mn){ $x=[IO.File]::ReadAllText($mn) | ConvertFrom-Jso
  if((Get-FileHash -LiteralPath "$Moteur\libs\libSceAgcDriver.prx").Hash.StartsWith($x._pour)){
   $x.PSObject.Properties | Where-Object Name -ne '_pour' | ForEach-Object { $E[$_.Name]=[string]$_.Value }
   # le pilote NVIDIA ne laisse garder les programmes faits en jeu que si son propre dossier est vide : un dossier neuf a chaque lancement (rien d'autre n'y va)
-  $nv="$Moteur\..\jeu\_PipelineCache\nv"; Remove-Item -LiteralPath $nv -Recurse -Force -ErrorAction SilentlyContinue; [void](New-Item -ItemType Directory -Force $nv); $E['__GL_SHADER_DISK_CACHE_PATH']=(Get-Item -LiteralPath $nv).FullName
+  $nv="$Jeu\_PipelineCache\nv"; Remove-Item -LiteralPath $nv -Recurse -Force -ErrorAction SilentlyContinue; [void](New-Item -ItemType Directory -Force $nv); $E['__GL_SHADER_DISK_CACHE_PATH']=(Get-Item -LiteralPath $nv).FullName
   $E.KYTY_UPSCALER=if($dlssLa){'dlss'}else{'fsr'} } }   # si DLSS est installe, on le charge pour permettre le switch DLSS/FSR/TAA en direct via F1
 # [liste-2612] liste des programmes graphiques, faite depuis la copie du joueur (10 s sur SSD, une seule fois). Le moteur les traduit derriere la barre
 # de demarrage au lieu de les decouvrir en pleine partie. Un echec n'empeche jamais de jouer.
@@ -162,5 +167,5 @@ $redem="$R\redemarrer.txt"
 if(Test-Path -LiteralPath $redem){ Remove-Item -LiteralPath $redem -Force -ErrorAction SilentlyContinue
  # [moyen-0115] (Astra) le second jeu heritait des variables du premier : 11 Gio et textures reduites restaient apres un retour en Max
  foreach($k in $envAvant.Keys){ [Environment]::SetEnvironmentVariable($k,$envAvant[$k],'Process') }
- & $PSCommandPath -Langue $Langue; exit $LASTEXITCODE }
+ & $PSCommandPath -Racine $Racine -Langue $Langue; exit $LASTEXITCODE }
 exit $p.ExitCode

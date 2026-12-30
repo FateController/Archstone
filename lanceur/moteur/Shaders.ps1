@@ -2,7 +2,7 @@
 #   -Tout  tous les mondes ; sinon l'essentiel. Reprend automatiquement les lots deja finis en cas d'interruption.
 param([string]$Racine='',[string]$Etat='',[switch]$Tout,[string]$Lang='en-US')
 $ErrorActionPreference='Stop'; if(!$Racine){$Racine=Split-Path -Parent $PSScriptRoot}
-$Moteur=Join-Path $Racine 'moteur'; $Jeu=Join-Path $Racine 'jeu'; $Outil="$Moteur\shaders"; $Trav="$Racine\donnees\shaders-travail"
+$Moteur=$PSScriptRoot; $Jeu=Join-Path $Racine 'jeu'; $Outil="$Moteur\shaders"; $Trav="$Racine\donnees\shaders-travail"
 $script:Tr=$null
 if(Test-Path -LiteralPath "$Moteur\lang-erreurs.json"){
  $all=[IO.File]::ReadAllText("$Moteur\lang-erreurs.json",[Text.Encoding]::UTF8) | ConvertFrom-Json

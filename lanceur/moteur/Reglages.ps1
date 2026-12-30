@@ -2,7 +2,7 @@
 # Charge une fois par Archstone.exe dans un PowerShell interne : Regler <json> rend du json.
 param([string]$Racine)
 $script:Racine=$Racine; $DryRun=$false; $script:GpuNom=''
-. (Join-Path $Racine 'moteur\Sortie.ps1')
+. (Join-Path $PSScriptRoot 'Sortie.ps1')
 function Lire-Reglages {
  param($Params)
             $arch = Join-Path $script:Racine 'donnees\Archstone'
@@ -47,7 +47,7 @@ function Lire-Reglages {
                     if (-not (Test-Path -LiteralPath $lev)) { [void](New-Item -ItemType Directory -Force -Path $lev) }
                     # memes valeurs que menuV2PresetApply dans F1 : relief, ombres des lumieres (toujours Complet=2, evite flashs noirs/fuites), contact, ambiant, textures VRAM
                     if ($v.ContainsKey('preset') -and $v['preset'] -ne '4') { $q = @(@('0', '2', '0', '0', '2'), @('1', '2', '0', '0', '1'), @('1', '2', '1', '1', '0'), @('2', '2', '1', '1', '0'))[[int]$v['preset']]; $v['relief'] = $q[0]; $v['spot'] = $q[1]; $v['contact'] = $q[2]; $v['ambient'] = $q[3]; if (-not $v.ContainsKey('texq')) {
-                        if ($null -eq $script:limiteTextures) { $script:limiteTextures = & { . (Join-Path $script:Racine 'moteur\Detecter.ps1'); Get-ArchstoneLimiteDetectee } }
+                        if ($null -eq $script:limiteTextures) { $script:limiteTextures = & { . (Join-Path $PSScriptRoot 'Detecter.ps1'); Get-ArchstoneLimiteDetectee } }
                         $v['texq'] = [string][Math]::Max([int]$q[4], [int]$script:limiteTextures) } }
                     elseif ($v.ContainsKey('relief') -or $v.ContainsKey('spot') -or $v.ContainsKey('contact') -or $v.ContainsKey('ambient')) { $v['preset'] = '4' }
                     foreach ($n in @($v.Keys)) { if ($fichiers.Contains($n)) { [System.IO.File]::WriteAllText((Join-Path $lev $fichiers[$n][0]), $v[$n], [System.Text.Encoding]::ASCII) } }
