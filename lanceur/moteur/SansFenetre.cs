@@ -131,7 +131,8 @@ sealed partial class Fenetre {
     StringBuilder b = new StringBuilder(); int code;
     using (Process q = Script(Q(M("Jouer.ps1")) + " -Langue " + lg)) { q.ErrorDataReceived += delegate(object o, DataReceivedEventArgs e) { if (e.Data != null && b.Length < 4000) b.AppendLine(e.Data); }; q.BeginErrorReadLine(); q.OutputDataReceived += delegate { }; q.BeginOutputReadLine(); q.WaitForExit(); code = q.ExitCode; }
     if (journalSur && !File.Exists(dernier)) return Raconter(File.Exists(Path.Combine(Fabrique("app0") ?? app, @"sce_sys\param.json")) ? PasLance : CopieAbsente, b.ToString().Trim());   // Jouer.ps1 s'est arrete avant le jeu
-    if (code == 0 && RamPleine()) return Raconter(MemoirePleine, ErrLang("ram_pleine_cause", lg) + (PasserEnMoyenne() ? " " + ErrLang("ram_pleine_moyenne", lg) : ""));
+    int memoire = code == 0 ? CauseArretMemoire() : 0;   // 2 : limite de Windows, comme la fenetre
+    if (memoire != 0) return Raconter(MemoirePleine, ErrLang(memoire == 2 ? "memoire_windows_cause" : "ram_pleine_cause", lg) + (PasserEnMoyenne() ? " " + ErrLang("ram_pleine_moyenne", lg) : ""));
     return code == 0 ? 0 : Raconter(code, ErrLang("game_stopped", lg, "0x" + code.ToString("x8")) + "\r\n" + LastCrashHint());
   }
   // le lanceur joint le .log le plus recent au rapport du joueur : la raison, puis la fin du journal du jeu
