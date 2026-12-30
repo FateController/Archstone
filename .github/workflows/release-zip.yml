@@ -260,6 +260,7 @@ jobs:
         with:
           pattern: Archstone-*.zip
           merge-multiple: true
+          skip-decompress: true # the zip is the release file itself
       - name: Create the draft
         env:
           GH_TOKEN: ${{ github.token }}
