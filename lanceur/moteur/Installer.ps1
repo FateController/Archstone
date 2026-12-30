@@ -416,8 +416,8 @@ try {
  [void](New-Item -ItemType Directory -Force "$T\app0\sce_module")
  if($fichier){
   Dire 'extraction' (L 'extracting') 0
+  $enCours="$copie\.extraction-en-cours"
   if(!$dejaExtrait){
-   $enCours="$copie\.extraction-en-cours"
    if((Test-Path -LiteralPath $copie -PathType Container) -and !(Test-Path -LiteralPath $marque) -and !(Test-Path -LiteralPath $enCours) -and @(Get-ChildItem -LiteralPath $copie -Force -ErrorAction SilentlyContinue).Count -gt 0){
     throw $(if($Lang -like 'fr*'){"Le dossier copie-du-jeu existe déjà et contient des fichiers inconnus : déplace-le ou vide-le avant d'extraire une archive."}else{"The copie-du-jeu folder already exists with unrelated files: move or empty it before extracting an archive."})
    }
@@ -431,7 +431,7 @@ try {
    [IO.File]::WriteAllText($marque,$cle); Remove-Item -LiteralPath $enCours -Force -ErrorAction SilentlyContinue
   }
   # [copie-0114] une extraction incomplete n est plus gardee comme bonne : sans cela, un nouvel essai ne refaisait rien et redonnait la meme erreur
-  try{ $c=Controler $copie }catch{ [IO.File]::Delete($marque); throw }
+  try{ $c=Controler $copie }catch{ [IO.File]::WriteAllText($enCours,'Archstone-v1'); [IO.File]::Delete($marque); throw }   # une copie refusee reste a Archstone : la prochaine image peut la remplacer
  }
  Dire 'preparation' (L 'preparing') 0
  $A=$c.app0; CopierCodeJeu $c $T
