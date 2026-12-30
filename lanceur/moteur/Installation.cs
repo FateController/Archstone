@@ -46,7 +46,8 @@ static class Depart {
       catch (Exception x) {
         string reason = (fr ? "Dossier des données occupé ou inaccessible. " : "Data folder busy or inaccessible. ") + x.Message;
         if (joue) return Fenetre.DonneesOccupees(reason);
-        if (prepare) Console.Error.WriteLine(reason); else MessageBox.Show(reason, "Archstone");
+        if (prepare) return Fenetre.DonneesOccupeesPreparer(reason);
+        MessageBox.Show(reason, "Archstone");
         return 2;
       }
       using (session) {

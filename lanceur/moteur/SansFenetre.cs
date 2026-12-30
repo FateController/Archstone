@@ -23,6 +23,7 @@ sealed partial class Fenetre {
   }
   static int Echec(string x) { Ecrire(UneLigne(x)); return 1; }
   public static int DejaOuvert() { return Echec(LangueWindows().StartsWith("fr") ? "Archstone est déjà ouvert. Ferme-le, puis réessaie." : "Archstone is already open. Close it, then try again."); }
+  public static int DonneesOccupeesPreparer(string x) { Ecrire(UneLigne(x)); return 2; }   // stdout en UTF-8, comme les autres messages
 
   // Lance un script de moteur\ et suit son avancement (-Etat), ramene entre de et a. Rend le dernier etat, ou null si le script a reussi.
   static Dictionary<string, object> SuivreScript(string script, string args, string lg, double de, double a) {
