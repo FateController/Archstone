@@ -1,10 +1,10 @@
-﻿// Archstone.exe (version a distribuer) : premiere installation, puis le lanceur (memes pages que le lanceur de developpement). Compile avec le csc de .NET Framework 4 (C# 5).
+// Archstone.exe (version a distribuer) : premiere installation, puis le lanceur (memes pages que le lanceur de developpement). Compile avec le csc de .NET Framework 4 (C# 5).
 // La page est moteur\ui\installation.html ; le travail est fait par les scripts de moteur\. Rien n'est ecrit hors du dossier d'Archstone.
 // --essai <fichier> [installer] : ouvre la fenetre, note ce que la page a recu, et ferme. Avec installer, fait toute l'installation puis essaie le lanceur. Ne lance jamais le jeu.
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.IO; using System.IO.Compression; using System.Net; using System.Reflection; using System.Runtime.InteropServices; using System.Security.Cryptography; using System.Text; using System.Threading; using System.Threading.Tasks; using System.Web.Script.Serialization; using System.Windows.Forms;
 using System.Diagnostics.Eventing.Reader; using System.Text.RegularExpressions; using Microsoft.Win32; using System.Globalization; using System.Management.Automation; using System.Management.Automation.Runspaces;
 using Microsoft.Web.WebView2.Core; using Microsoft.Web.WebView2.WinForms;
-[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.13.0")] [assembly: AssemblyFileVersion("0.1.13.0")]
+[assembly: AssemblyTitle("Archstone")] [assembly: AssemblyProduct("Archstone")] [assembly: AssemblyVersion("0.1.14.0")] [assembly: AssemblyFileVersion("0.1.14.0")]
 static class Depart {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string p);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -125,7 +125,7 @@ static class Rapports {
 }
 static class Maj {
   static string empreinte = "", empreinteDe = "";   // [maj-0114] SHA-256 annoncee par GitHub pour le ZIP de cette version
-  public const string CurrentTag = "v0.1.13-beta";
+  public const string CurrentTag = "v0.1.14-beta";
   const string ReleasesApi = "https://api.github.com/repos/FateController/Archstone/releases?per_page=5";
   const string RepoPrefix = "https://github.com/FateController/Archstone"; public const string Depot = RepoPrefix;
   static int[] ParseVer(string tag, out bool pre) {
@@ -330,17 +330,18 @@ sealed class Fenetre : Form {
   // [ram-0114] (Fate, 28/12) la fermeture d'urgence du moteur ressemblait a un plantage : le lanceur dit pourquoi le jeu s'est ferme. Seulement dans le journal
   // que Jouer.ps1 vient d'ouvrir (dernier-journal.txt, efface avant chaque lancement) ; sans lui, on ne dit rien et on ne change rien (Astra).
   static bool journalSur = false;   // faux si l'ancien pointeur n'a pas pu etre efface : on ne juge pas cette partie
-  static bool RamPleine() {
-    if (!journalSur) return false;
+  // 0: aucun, 1: RAM physique presque pleine, 2: limite d'engagement Windows presque atteinte
+  static int CauseArretMemoire() {
+    if (!journalSur) return 0;
     try {
-      string n = Don(@"journaux\dernier-journal.txt"); if (!File.Exists(n)) return false;
-      string f = Path.Combine(Don("journaux"), Path.GetFileName(File.ReadAllText(n).Trim())); if (!File.Exists(f)) return false;
+      string n = Don(@"journaux\dernier-journal.txt"); if (!File.Exists(n)) return 0;
+      string f = Path.Combine(Don("journaux"), Path.GetFileName(File.ReadAllText(n).Trim())); if (!File.Exists(f)) return 0;
       using (FileStream s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) {
         s.Seek(Math.Max(0L, s.Length - 8388608L), SeekOrigin.Begin);
-        using (StreamReader r = new StreamReader(s, Encoding.UTF8)) { string l; while ((l = r.ReadLine()) != null) if (Regex.IsMatch(l, @"^\[arret-secours\] \d+ Mio")) return true; }
+        using (StreamReader r = new StreamReader(s, Encoding.UTF8)) { string l; while ((l = r.ReadLine()) != null) if (Regex.IsMatch(l, @"^\[arret-secours\] \d+ Mio")) return l.IndexOf("plus de memoire a donner", StringComparison.OrdinalIgnoreCase) >= 0 ? 2 : 1; }
       }
     } catch (Exception) { }
-    return false;
+    return 0;
   }
   // [moyen-0115] (28/12) apres une fermeture par manque de memoire, UNE seule fois : textures de Haute ou Max a Moyenne. Le joueur peut les remettre, on n'y
   // retouche plus. Le marqueur est reserve d'abord : s'il ne peut pas l'etre, le choix du joueur reste intact. Il sert aussi a Jouer.ps1.
@@ -737,9 +738,9 @@ sealed class Fenetre : Form {
       try { if (JeuVisible(g)) { SetWindowPos(g.MainWindowHandle, IntPtr.Zero, 0, 0, 0, 0, 0x3); SetForegroundWindow(g.MainWindowHandle); } } catch (Exception) { }
       await Task.Delay(900); r.Close(); r.Dispose();
     } }
-    int code = q.ExitCode; q.Dispose(); g.Dispose(); bool pleine = code == 0 && RamPleine(), moyenne = pleine && PasserEnMoyenne(); partie = false; if (IsDisposed) return; if (cache) { Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; PremierPlan(); ReveillerVue(); }
+    int code = q.ExitCode; q.Dispose(); g.Dispose(); int causeMem = code == 0 ? CauseArretMemoire() : 0; bool pleine = causeMem != 0, moyenne = pleine && PasserEnMoyenne(); partie = false; if (IsDisposed) return; if (cache) { Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; PremierPlan(); ReveillerVue(); }
     if (code != 0) { derniere = "0x" + code.ToString("x8"); string msg = ErrLang("game_stopped", langue, derniere); string hint = LastCrashHint(); if (hint.Length > 0) msg += "\n" + hint; Js("ArchstoneBridge.errorDialog('echec',{r:" + js.Serialize(msg) + "})"); }
-    else if (pleine) Js("ArchstoneBridge.dialog({kind:'error',title:" + js.Serialize(ErrLang("ram_pleine_titre", langue)) + ",text:" + js.Serialize(ErrLang("ram_pleine_cause", langue)) + ",action:" + js.Serialize(ErrLang("ram_pleine_action", langue) + (moyenne ? " " + ErrLang("ram_pleine_moyenne", langue) : "")) + "})");
+    else if (pleine) { string pfx = causeMem == 2 ? "memoire_windows" : "ram_pleine"; Js("ArchstoneBridge.dialog({kind:'error',title:" + js.Serialize(ErrLang(pfx + "_titre", langue)) + ",text:" + js.Serialize(ErrLang(pfx + "_cause", langue)) + ",action:" + js.Serialize(ErrLang(pfx + "_action", langue) + (moyenne ? " " + ErrLang("ram_pleine_moyenne", langue) : "")) + "})"); }
   }
   void Fermer(object s, FormClosingEventArgs e) {
     if (partie && essai == null) { e.Cancel = true; WindowState = FormWindowState.Minimized; return; }

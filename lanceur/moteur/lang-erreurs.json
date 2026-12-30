@@ -51,7 +51,10 @@
     "update_failed": "Update failed",
     "not_installed": "The game is not installed yet.",
     "copy_missing_drive": "Your game copy was not found: {0}. Reconnect the drive or run setup again.",
-    "exe_changed": "The game executable has changed. Please run setup again."
+    "exe_changed": "The game executable has changed. Please run setup again.",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "fr": {
     "incomplete_file": "Archstone est incomplet : {0} manque. Téléchargez-le à nouveau.",
@@ -105,7 +108,10 @@
     "update_failed": "La mise à jour a échoué",
     "not_installed": "Le jeu n’est pas encore installé.",
     "copy_missing_drive": "Votre copie du jeu est introuvable : {0}. Rebranchez le disque ou refaites l’installation.",
-    "exe_changed": "Le programme du jeu a changé. Refaites l’installation."
+    "exe_changed": "Le programme du jeu a changé. Refaites l’installation.",
+    "memoire_windows_titre": "Mémoire disponible Windows presque atteinte",
+    "memoire_windows_cause": "Ce n’est pas un plantage. La limite de mémoire engagée de Windows (RAM + fichier d’échange) était presque atteinte, même s’il restait de la RAM libre, donc Archstone a fermé le jeu pour protéger le PC.",
+    "memoire_windows_action": "Fermez d’autres programmes (navigateur, Discord…), puis relancez le jeu. Les textures en Moyen ou Bas réduisent aussi la mémoire demandée."
   },
   "es": {
     "incomplete_file": "Archstone está incompleto: falta {0}. Vuelve a descargarlo.",
@@ -159,7 +165,10 @@
     "update_failed": "Error al actualizar",
     "not_installed": "El juego aún no está instalado.",
     "copy_missing_drive": "No se encontró tu copia del juego: {0}. Vuelve a conectar la unidad o reinstala.",
-    "exe_changed": "El ejecutable del juego cambió. Vuelve a instalar."
+    "exe_changed": "El ejecutable del juego cambió. Vuelve a instalar.",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "de": {
     "incomplete_file": "Archstone ist unvollständig: {0} fehlt. Bitte erneut herunterladen.",
@@ -213,7 +222,10 @@
     "update_failed": "Update fehlgeschlagen",
     "not_installed": "Das Spiel ist noch nicht installiert.",
     "copy_missing_drive": "Spielkopie nicht gefunden: {0}. Laufwerk erneut verbinden oder neu installieren.",
-    "exe_changed": "Die Spieldatei wurde geändert. Bitte neu installieren."
+    "exe_changed": "Die Spieldatei wurde geändert. Bitte neu installieren.",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "it": {
     "incomplete_file": "Archstone è incompleto: manca {0}. Scaricalo di nuovo.",
@@ -267,7 +279,10 @@
     "update_failed": "Aggiornamento non riuscito",
     "not_installed": "Il gioco non è ancora installato.",
     "copy_missing_drive": "Copia del gioco non trovata: {0}. Ricollega il disco o reinstalla.",
-    "exe_changed": "L’eseguibile del gioco è cambiato. Reinstalla."
+    "exe_changed": "L’eseguibile del gioco è cambiato. Reinstalla.",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "pt": {
     "incomplete_file": "Archstone está incompleto: falta {0}. Baixe novamente.",
@@ -321,7 +336,10 @@
     "update_failed": "Falha na atualização",
     "not_installed": "O jogo ainda não está instalado.",
     "copy_missing_drive": "Cópia do jogo não encontrada: {0}. Reconecte a unidade ou reinstale.",
-    "exe_changed": "O executável do jogo mudou. Reinstale."
+    "exe_changed": "O executável do jogo mudou. Reinstale.",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "ru": {
     "incomplete_file": "Archstone неполный: отсутствует {0}. Скачайте заново.",
@@ -375,7 +393,10 @@
     "update_failed": "Ошибка обновления",
     "not_installed": "Игра ещё не установлена.",
     "copy_missing_drive": "Копия игры не найдена: {0}. Подключите диск или повторите установку.",
-    "exe_changed": "Исполняемый файл игры изменился. Повторите установку."
+    "exe_changed": "Исполняемый файл игры изменился. Повторите установку.",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "ja": {
     "incomplete_file": "Archstoneが不完全です: {0} が見つかりません。再ダウンロードしてください。",
@@ -429,7 +450,10 @@
     "update_failed": "更新に失敗しました",
     "not_installed": "ゲームはまだインストールされていません。",
     "copy_missing_drive": "ゲームのコピーが見つかりません: {0}。ドライブを接続するか再インストールしてください。",
-    "exe_changed": "ゲーム実行ファイルが変更されました。再インストールしてください。"
+    "exe_changed": "ゲーム実行ファイルが変更されました。再インストールしてください。",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "ko": {
     "incomplete_file": "Archstone이 불완전합니다: {0}이(가) 없습니다. 다시 다운로드하세요.",
@@ -483,7 +507,10 @@
     "update_failed": "업데이트 실패",
     "not_installed": "게임이 아직 설치되지 않았습니다.",
     "copy_missing_drive": "게임 사본을 찾을 수 없습니다: {0}. 드라이브를 연결하거나 다시 설치하세요.",
-    "exe_changed": "게임 실행 파일이 변경되었습니다. 다시 설치하세요."
+    "exe_changed": "게임 실행 파일이 변경되었습니다. 다시 설치하세요.",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "zh-Hans": {
     "incomplete_file": "Archstone 不完整：缺少 {0}。请重新下载。",
@@ -537,7 +564,10 @@
     "update_failed": "更新失败",
     "not_installed": "游戏尚未安装。",
     "copy_missing_drive": "未找到游戏副本：{0}。请重新连接驱动器或重新安装。",
-    "exe_changed": "游戏可执行文件已更改。请重新安装。"
+    "exe_changed": "游戏可执行文件已更改。请重新安装。",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "zh-Hant": {
     "incomplete_file": "Archstone 不完整：缺少 {0}。請重新下載。",
@@ -591,7 +621,10 @@
     "update_failed": "更新失敗",
     "not_installed": "遊戲尚未安裝。",
     "copy_missing_drive": "找不到遊戲副本：{0}。請重新連接磁碟機或重新安裝。",
-    "exe_changed": "遊戲執行檔已變更。請重新安裝。"
+    "exe_changed": "遊戲執行檔已變更。請重新安裝。",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "ar": {
     "incomplete_file": "تثبيت Archstone غير مكتمل: الملف {0} مفقود. يرجى إعادة التنزيل.",
@@ -645,7 +678,10 @@
     "update_failed": "فشل التحديث",
     "not_installed": "اللعبة غير مثبتة بعد.",
     "copy_missing_drive": "لم يتم العثور على نسخة اللعبة: {0}. أعد توصيل القرص أو أعد التثبيت.",
-    "exe_changed": "تغير ملف اللعبة التنفيذي. يرجى إعادة التثبيت."
+    "exe_changed": "تغير ملف اللعبة التنفيذي. يرجى إعادة التثبيت.",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "pl": {
     "incomplete_file": "Archstone jest niekompletny: brakuje {0}. Pobierz ponownie.",
@@ -699,7 +735,10 @@
     "update_failed": "Aktualizacja nie powiodła się",
     "not_installed": "Gra nie jest jeszcze zainstalowana.",
     "copy_missing_drive": "Nie znaleziono kopii gry: {0}. Podłącz dysk lub zainstaluj ponownie.",
-    "exe_changed": "Plik wykonywalny gry się zmienił. Zainstaluj ponownie."
+    "exe_changed": "Plik wykonywalny gry się zmienił. Zainstaluj ponownie.",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "tr": {
     "incomplete_file": "Archstone eksik: {0} bulunamadı. Lütfen yeniden indirin.",
@@ -753,7 +792,10 @@
     "update_failed": "Güncelleme başarısız",
     "not_installed": "Oyun henüz kurulmadı.",
     "copy_missing_drive": "Oyun kopyası bulunamadı: {0}. Sürücüyü bağlayın veya yeniden kurun.",
-    "exe_changed": "Oyun dosyası değişti. Lütfen yeniden kurun."
+    "exe_changed": "Oyun dosyası değişti. Lütfen yeniden kurun.",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "nl": {
     "incomplete_file": "Archstone is onvolledig: {0} ontbreekt. Download opnieuw.",
@@ -807,7 +849,10 @@
     "update_failed": "Bijwerken mislukt",
     "not_installed": "Het spel is nog niet geïnstalleerd.",
     "copy_missing_drive": "Spelkopie niet gevonden: {0}. Sluit de schijf opnieuw aan of installeer opnieuw.",
-    "exe_changed": "Het spelbestand is gewijzigd. Installeer opnieuw."
+    "exe_changed": "Het spelbestand is gewijzigd. Installeer opnieuw.",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "da": {
     "incomplete_file": "Archstone er ufuldstændig: {0} mangler. Download igen.",
@@ -861,7 +906,10 @@
     "update_failed": "Opdatering mislykkedes",
     "not_installed": "Spillet er ikke installeret endnu.",
     "copy_missing_drive": "Spilkopi ikke fundet: {0}. Tilslut drevet igen eller installer igen.",
-    "exe_changed": "Spilfilen er ændret. Installer igen."
+    "exe_changed": "Spilfilen er ændret. Installer igen.",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "fi": {
     "incomplete_file": "Archstone on puutteellinen: {0} puuttuu. Lataa uudelleen.",
@@ -915,7 +963,10 @@
     "update_failed": "Päivitys epäonnistui",
     "not_installed": "Peliä ei ole vielä asennettu.",
     "copy_missing_drive": "Pelikopiota ei löytynyt: {0}. Yhdistä asema uudelleen tai asenna uudelleen.",
-    "exe_changed": "Pelitiedosto on muuttunut. Asenna uudelleen."
+    "exe_changed": "Pelitiedosto on muuttunut. Asenna uudelleen.",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "no": {
     "incomplete_file": "Archstone er ufullstendig: {0} mangler. Last ned på nytt.",
@@ -969,7 +1020,10 @@
     "update_failed": "Oppdatering mislyktes",
     "not_installed": "Spillet er ikke installert ennå.",
     "copy_missing_drive": "Spillkopi ikke funnet: {0}. Koble til stasjonen eller installer på nytt.",
-    "exe_changed": "Spillfilen er endret. Installer på nytt."
+    "exe_changed": "Spillfilen er endret. Installer på nytt.",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "sv": {
     "incomplete_file": "Archstone är ofullständig: {0} saknas. Ladda ner igen.",
@@ -1023,7 +1077,10 @@
     "update_failed": "Uppdatering misslyckades",
     "not_installed": "Spelet är inte installerat än.",
     "copy_missing_drive": "Spelkopia hittades inte: {0}. Anslut enheten igen eller installera om.",
-    "exe_changed": "Spelfilen har ändrats. Installera om."
+    "exe_changed": "Spelfilen har ändrats. Installera om.",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   },
   "th": {
     "incomplete_file": "Archstone ไม่สมบูรณ์: ไม่พบ {0} กรุณาดาวน์โหลดใหม่",
@@ -1077,6 +1134,9 @@
     "update_failed": "อัปเดตล้มเหลว",
     "not_installed": "ยังไม่ได้ติดตั้งเกม",
     "copy_missing_drive": "ไม่พบสำเนาเกม: {0} กรุณาเชื่อมต่อไดรฟ์หรือติดตั้งใหม่",
-    "exe_changed": "ไฟล์เกมเปลี่ยนแปลง กรุณาติดตั้งใหม่"
+    "exe_changed": "ไฟล์เกมเปลี่ยนแปลง กรุณาติดตั้งใหม่",
+    "memoire_windows_titre": "Windows memory limit nearly reached",
+    "memoire_windows_cause": "This is not a crash. Windows was nearly out of available commit memory (RAM + page file), even if some physical RAM was still free, so Archstone closed the game to protect your PC.",
+    "memoire_windows_action": "Close other programs (web browser, Discord…) and play again. Medium or Low textures also reduce memory usage."
   }
 }

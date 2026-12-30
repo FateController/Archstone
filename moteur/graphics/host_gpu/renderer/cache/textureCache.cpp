@@ -6585,13 +6585,34 @@ void TextureCache::EraseRetired() {
 // pool's watchers take a fault per MiB the game writes at most (partial dirty state). One last used before the game
 // entered its world (SceneTags) goes as before: the memory of the worlds left comes back.
 void TextureCache::RetireStaleImages(uint64_t tick) {
+	// Only discard idle, reconstructible images. Keep the normal GPU retirement checks.
+	static thread_local bool     low_commit     = false;
+	static thread_local bool     trim_pending   = false;
+	static thread_local uint64_t last_trim_tick = 0;
+	if (tick % 30 == 0) {
+		const auto room    = LocalPlatform::SystemCommit();
+		const bool was_low = low_commit;
+		low_commit         = room.limit != 0 && room.available < (uint64_t {low_commit ? 4u : 3u} << 30u);
+		if (was_low != low_commit)
+			std::fprintf(stderr, "[commit-cache] %s available=%llu MiB\n", low_commit ? "trim" : "normal",
+			             static_cast<unsigned long long>(room.available >> 20u));
+		if (!was_low && low_commit) {
+			m_graphics.TrimImagePool();
+			last_trim_tick = tick;
+			trim_pending   = false;
+		} else if (low_commit && trim_pending && tick >= last_trim_tick + 120) {
+			m_graphics.TrimImagePool();
+			last_trim_tick = tick;
+			trim_pending   = false;
+		}
+	}
 	constexpr size_t MaxRetirements = 16;
 	if (const auto generation = SceneTags::Generation(); generation != m_scene_generation) {
 		m_scene_generation = generation;
 		m_scene_tick       = tick;
 	}
 	if (tick <= MinIdleTicks) return;
-	const uint64_t below = std::min(m_tick_clock.Before(tick, RetireTime), tick - MinIdleTicks);
+	const uint64_t below = std::min(m_tick_clock.Before(tick, low_commit ? StaleTime : RetireTime), tick - MinIdleTicks);
 	if (below == 0) return;
 	thread_local std::vector<ImageId> stale, kept;
 	stale.clear();
@@ -6612,6 +6633,7 @@ void TextureCache::RetireStaleImages(uint64_t tick) {
 		return stale.size() == MaxRetirements;
 	});
 	for (const auto id: kept) TouchImage(m_slot_images[id]);
+	if (!stale.empty()) trim_pending = true;
 	for (const auto id: stale) {
 		DeleteImage(id);
 		LiveCounters::Add(LiveCounters::GcImageDeletes);

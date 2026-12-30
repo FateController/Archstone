@@ -1,4 +1,4 @@
-﻿# Jouer.ps1 - lance la version PC fabriquee par Installer.ps1. Les reglages, sauvegardes et journaux sont dans <Racine>\donnees.
+# Jouer.ps1 - lance la version PC fabriquee par Installer.ps1. Les reglages, sauvegardes et journaux sont dans <Racine>\donnees.
 #   -Liens  repare seulement les liens d'un dossier Archstone deplace, puis s'arrete
 #   -Preparer  prepare tout et ecrit l'environnement dans donnees\journaux\preparation.txt, sans lancer le jeu
 param([string]$Racine='',[string]$Langue='en-US',[switch]$Preparer,[switch]$Liens)
@@ -146,6 +146,11 @@ try{
 try{ [IO.File]::Delete("$Don\journaux\lancement.txt") }catch{}   # [attente-0114]
 # journaux des dix dernieres parties
 Get-ChildItem -LiteralPath "$Don\journaux" -Filter 'jeu-*' -File | Sort-Object LastWriteTime -Descending | Select-Object -Skip 18 | Remove-Item -Force -ErrorAction SilentlyContinue
+# Limit only optional startup work after a previous memory shutdown.
+if((Test-Path -LiteralPath "$Loc\memoire-basse.txt" -PathType Leaf) -and
+   !$E.Contains('ARCHSTONE_PRETS') -and [string]::IsNullOrEmpty($env:ARCHSTONE_PRETS)){
+ $E.ARCHSTONE_PRETS='4500'
+}
 if($Preparer){ ($E.GetEnumerator() | ForEach-Object {"$($_.Key)=$($_.Value)"}) | Set-Content -LiteralPath "$Don\journaux\preparation.txt" -Encoding utf8; 'Pret, jeu non lance.'; exit 0 }
 $envAvant=@{}; foreach($x in $E.GetEnumerator()){ $envAvant[$x.Key]=[Environment]::GetEnvironmentVariable($x.Key,'Process'); [Environment]::SetEnvironmentVariable($x.Key,$x.Value,'Process') }
 $j="$Don\journaux\jeu-$(Get-Date -f yyyyMMdd-HHmmss)"

@@ -128,7 +128,7 @@ sortie.append(
     + var(b, 'LINK_FLAGS').replace('-Wl,--undefined=SDL_ShowMessageBox', '-Wl,--undefined=SDL_ShowMessageBox -Wl,--gc-sections')
     + '\n  libs = -Wl,--start-group '
     + ' '.join(moteur + libs)
-    + ' -lsynchronization -ldxgi -ld3d11 -ld3d12 -ldwmapi -lntdll -liphlpapi -lpdh -lbcrypt -lshlwapi -lcfgmgr32 -lsetupapi -lhid -lwintrust -lcrypt32 -lavrt -lpowrprof -Wl,--end-group'
+    + ' -lsynchronization -ldxgi -ld3d11 -ld3d12 -ldwmapi -lntdll -liphlpapi -lpdh -lbcrypt -lshlwapi -lcfgmgr32 -lsetupapi -lhid -lwintrust -lcrypt32 -lavrt -lpowrprof -lpsapi -Wl,--end-group'
 )
 
 # --- Preparation variant of libSceAgcDriver.prx (KYTY_STATIC_PRECOMPILE)
