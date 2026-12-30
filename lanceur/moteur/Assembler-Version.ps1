@@ -37,7 +37,7 @@ foreach ($n in 'libSceAgcDriver','libSceAgc','libScePsml','libScePsml_debug') { 
 foreach ($n in 'extraire','archcharge') { Require-Product "$ToolsDir\$n.exe" }
 Require-Product "$Lanceur\Archstone.exe.config"
 Require-Product "$EngineBuildDir\archshaders.exe"
-Require-Product "$BridgeWorkDir\pont\sortie\prep\libSceAgcDriver.prx"
+Require-Product "$pretDir\prep\libSceAgcDriver.prx"
 foreach ($n in 'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','LICENSE.txt','VERSION.txt') { Require-Product "$WebView2Dir\$n" }
 foreach ($n in 'libgcc_s_seh-1.dll','libstdc++-6.dll','libwinpthread-1.dll') { Require-Product "$binDir\$n" }
 foreach ($n in 'complet','depart','essentiel') {
@@ -71,7 +71,7 @@ foreach ($pair in @(
     @((Join-Path $ToolsDir 'extraire.exe'),        "$M\outils\extraire.exe"),
     @((Join-Path $ToolsDir 'archcharge.exe'),      "$M\shaders\archcharge.exe"),
     @((Join-Path $EngineBuildDir 'archshaders.exe'), "$M\shaders\archshaders.exe"),
-    @((Join-Path $BridgeWorkDir 'pont\sortie\prep\libSceAgcDriver.prx'), "$M\shaders\libSceAgcDriver.prx")
+    @("$pretDir\prep\libSceAgcDriver.prx", "$M\shaders\libSceAgcDriver.prx")
 )) {
     Copy-Item -LiteralPath $pair[0] -Destination $pair[1] -Force
 }
