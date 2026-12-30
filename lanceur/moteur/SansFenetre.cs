@@ -87,7 +87,7 @@ sealed partial class Fenetre {
   public static int Preparer(string[] a) {
     string lg = LangueChoisie(LireJson(Don("interface.json"))), copie = Option(a, "--game"), nv = Path.Combine(Depart.Ecriture, "nvidia"); bool fr = lg.StartsWith("fr"), tout = Array.IndexOf(a, "--all-worlds") >= 0;
     try {
-      ClearActiveFlag();
+      NoteActiveCopy(Fabrique("app0"));   // le jeu actuel reste compte, meme si la suite echoue ou est arretee
       string r = null; if (string.IsNullOrEmpty(copie) || !File.Exists(copie) || !File.Exists(DeCote)) { r = Remettre(fr); if (r != null) return Echec(r); }   // une image choisie encore : son extraction continue
       bool connue = string.IsNullOrEmpty(copie) || (MemeCopie(copie) && !File.Exists(copie) && !Directory.Exists(copie));
       if (connue) {
@@ -104,13 +104,15 @@ sealed partial class Fenetre {
       bool la = (connue || MemeCopie(copie)) && File.Exists(Path.Combine(Depart.Ecriture, @"jeu\DSRemake.exe")); string pret = fr ? "Contrôle de l'installation" : "Checking what is already built";
       if (la) { Avance(.05, pret); r = PreparerJeu(lg); if (r != null) { Noter("preparation-erreur.txt", new Exception(r)); la = false; } }
       if (!la) {
-        ClearActiveFlag(); // Remettre may have restored the flag before a source switch.
+        // Remettre may have restored the flag before a source switch. A rebuild from copie-du-jeu itself keeps it.
+        if (!Directory.Exists(copie) || !Directory.Exists(CopieExtraite) || !Dans(copie, CopieExtraite)) ClearActiveFlag();
         double fin = tout ? .15 : .4; if (File.Exists(copie) && File.Exists(FabriqueJson)) { File.Delete(DeCote); File.Move(FabriqueJson, DeCote); }
         Dictionary<string, object> e = SuivreScript("Installer.ps1", "-SansFenetre -Source " + Q(copie), lg, .05, fin);
-        if (e != null) { string g = Remettre(fr); if (g != null) return Echec(g);
+        if (e != null) { string g = Remettre(fr); if (g != null) return Echec(g); NoteActiveCopy(Fabrique("app0"));   // l'ancien jeu est toujours la
           r = UneLigne(V(e, "erreur") as string); if (File.Exists(copie) && r.StartsWith("erreur : ")) { r = ErrLang("cannot_open", lg, r.Substring(9)); e["cle"] = "cannot_open"; } /* extraire.exe : fichier illisible */ if (CopieRefusee.Contains(V(e, "cle") as string ?? "")) { Ecrire("wrong-input game " + r); return 1; } return Echec(r); }
         Avance(fin, fr ? "Réglages de départ" : "Choosing the starting settings"); r = PreparerJeu(lg); if (r != null) return Echec(r);
       }
+      NoteActiveCopy(Fabrique("app0"));   // avant les shaders : ils sont longs, et souvent arretes
       // les shaders : l'essentiel, ou tous les mondes si le joueur l'a coche. Un echec n'empeche pas de jouer : le jeu fabrique ce qui manque.
       Dictionary<string, object> s = LireJson(Don(@"shaders\static\installation-shaders.json"));
       if (s != null && V(s, "installationId") as string == Fabrique("installationId") && (!tout || true.Equals(V(s, "tout")))) { NoteActiveCopy(Fabrique("app0")); Avance(1, la ? "Already built" : ErrLang("ready", lg)); return 0; }
