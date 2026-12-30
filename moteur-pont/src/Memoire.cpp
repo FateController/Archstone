@@ -4,6 +4,10 @@
 
 #include "MemoryShim.hpp"
 #include "ArretMemoire.hpp"
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#endif
 #include "RamEssai.hpp"
 #include "Rendre.hpp"
 #ifdef _WIN32
@@ -302,7 +306,16 @@ void ArretSecours() {
 	unsigned fenetres = 0;
 	EnumWindows(&FermerFenetre, reinterpret_cast<LPARAM>(&fenetres));
 	fait = fenetres != 0;
-	if (fait) { std::fprintf(stderr, "[arret-secours] %llu Mio de RAM libre, %llu Mio avant la limite de Windows : fermeture du jeu, %s\n", static_cast<unsigned long long>(ram), static_cast<unsigned long long>(engagee), pourquoi == 2 ? "Windows n'a plus de memoire a donner" : "RAM presque pleine"); std::fflush(stderr); }
+	if (fait) {
+		PROCESS_MEMORY_COUNTERS_EX pmc {}; pmc.cb = sizeof(pmc);
+		const uint64_t prive  = GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc)) ? (pmc.PrivateUsage >> 20u) : 0;
+		const uint64_t limite = etat.ullTotalPageFile >> 20u;
+		std::fprintf(stderr, "[arret-secours] %llu Mio de RAM libre, %llu Mio avant la limite de Windows (limite=%llu Mio, prive=%llu Mio) : fermeture du jeu, %s\n",
+		             static_cast<unsigned long long>(ram), static_cast<unsigned long long>(engagee),
+		             static_cast<unsigned long long>(limite), static_cast<unsigned long long>(prive),
+		             pourquoi == 2 ? "Windows n'a plus de memoire a donner" : "RAM presque pleine");
+		std::fflush(stderr);
+	}
 }
 DWORD WINAPI Surveiller(void* secours) {
 	while (WaitForSingleObject(g_fin,100)==WAIT_TIMEOUT) {

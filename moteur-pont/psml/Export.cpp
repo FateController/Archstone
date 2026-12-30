@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <algorithm>
-#include "../../../Archstone-Sources/core/ModesUpscaling.hpp"
+#include "../../core/ModesUpscaling.hpp"
 #include <atomic>
 #include <cmath>
 #include <cstring>

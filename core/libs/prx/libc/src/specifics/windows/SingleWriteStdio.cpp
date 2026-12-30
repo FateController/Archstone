@@ -10,12 +10,16 @@ extern "C" {
 
 int __real___mingw_vfprintf(std::FILE* stream, const char* format, std::va_list arguments);
 
+// Set by a module that takes some of its lines (the engine: moteur-pont/src/JournalSortie.cpp); true: taken.
+__attribute__((visibility("hidden"))) bool (*ArchstoneJournalHook)(std::FILE*, const char*, std::size_t) = nullptr;
+
 }
 
 namespace {
 
 int WriteWhole(std::FILE* stream, const char* text, std::size_t size) noexcept {
     if (size == 0) return 0;
+    if (ArchstoneJournalHook != nullptr && ArchstoneJournalHook(stream, text, size)) return static_cast<int>(size);
     return std::fwrite(text, 1, size, stream) == size ? static_cast<int>(size) : -1;
 }
 

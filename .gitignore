@@ -107,6 +107,8 @@ downloads/
 !/docs/run-report-fixtures/*.json
 !tools/titles.json
 !tools/input-mapper/package.json
+!lanceur/moteur/moteur-neuf.json
+!lanceur/moteur/shaders/pass-states.json
 
 !/assets/*.jpg
 !/assets/*.png

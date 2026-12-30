@@ -4,6 +4,7 @@
 #include <windows.h>
 #include "graphics/host_gpu/vulkanCommon.h"
 #include "kyty-dlss-bridge.h"
+#include "dlss-expo-logic.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -164,10 +165,13 @@ int32_t Creer(VkCommandBuffer commande, const KytyDlssFeature* d) {
 	for (size_t i = 0; i < e.pretes.size(); ++i)
 		if (std::memcmp(&e.pretes[i].desc, d, sizeof(*d)) == 0) { e.active = i; return 2; }   // deja faite
 	// [dlss-panne] meme sortie, autre taille ou autre modele : l'ancien reglage ne resservira pas, sa memoire video est rendue
+	// [dlss-expo-0115 / avis Astra] conserver la paire hdr=1/hdr=2 de meme taille pour eviter toute recreation en menu/cinematique
 	std::erase_if(e.pretes, [&](const Prete& a) {
-		if (a.desc.output_width != d->output_width || a.desc.output_height != d->output_height) return false;
+		const Archstone::DlssExpo::CachedFeatureDesc ex {a.desc.input_width, a.desc.input_height, a.desc.output_width, a.desc.output_height, a.desc.quality, a.desc.preset, a.desc.hdr};
+		const Archstone::DlssExpo::CachedFeatureDesc in {d->input_width, d->input_height, d->output_width, d->output_height, d->quality, d->preset, d->hdr};
+		if (!Archstone::DlssExpo::ShouldEvictSameOutputFeature(ex, in)) return false;
 		e.vieilles.push_back({a.f, e.images}); return true; });
-	if (e.pretes.size() >= 3) {   // la moins recemment servie laisse sa place
+	if (e.pretes.size() >= 4) {   // la moins recemment servie laisse sa place (4 = grande vue + mini-vue x hdr=1/2)
 		const auto v = std::min_element(e.pretes.begin(), e.pretes.end(), [](const Prete& a, const Prete& b) { return a.servie < b.servie; });
 		e.vieilles.push_back({v->f, e.images}); e.pretes.erase(v);
 	}
@@ -178,7 +182,7 @@ int32_t Creer(VkCommandBuffer commande, const KytyDlssFeature* d) {
 	p.Set("Width", d->input_width); p.Set("Height", d->input_height);
 	p.Set("OutWidth", d->output_width); p.Set("OutHeight", d->output_height);
 	p.Set("PerfQualityValue", qualites[std::clamp(d->quality, 0, 4)]);
-	p.Set("DLSS.Feature.Create.Flags", kMouvementPetit | (d->depth_inverted ? kProfondeurInversee : 0) | (d->hdr ? kHdr | kExpositionAuto : 0));
+	p.Set("DLSS.Feature.Create.Flags", Archstone::DlssExpo::BuildNgxCreateFlags(d->hdr, d->depth_inverted));
 	for (const char* c: {"DLSS.Hint.Render.Preset.DLAA", "DLSS.Hint.Render.Preset.Quality", "DLSS.Hint.Render.Preset.Balanced", "DLSS.Hint.Render.Preset.Performance", "DLSS.Hint.Render.Preset.UltraPerformance", "DLSS.Hint.Render.Preset.UltraQuality"}) p.Set(c, d->preset);
 	if (!Verifie("creation DLSS", ngx.cree(e.device, commande, kSuperResolution, e.parametres, &f)) || f == nullptr) { e.active = e.pretes.size(); e.images += 8; Ramasse(false); return 0; }   // rien n'avance sinon : les anciennes ne seraient jamais liberees
 	e.pretes.push_back({f, *d, e.images, {}}); e.active = e.pretes.size() - 1;
@@ -198,7 +202,11 @@ int32_t Evaluer(VkCommandBuffer commande, const KytyDlssEvaluate* v) {
 	auto& p = *e.parametres;
 	p.Set("Color", static_cast<void*>(&couleur)); p.Set("Depth", static_cast<void*>(&profondeur));
 	p.Set("MotionVectors", static_cast<void*>(&mouvement)); p.Set("Output", static_cast<void*>(&sortie));
-	p.Set("ExposureTexture", static_cast<void*>(nullptr));
+	const bool a_expo = Archstone::DlssExpo::ShouldBindExposureTexture(
+	    a.desc.hdr, v->exposure.image != VK_NULL_HANDLE, v->exposure.view != VK_NULL_HANDLE);
+	Image exposition {};
+	if (a_expo) exposition = Vue(v->exposure, false);
+	p.Set("ExposureTexture", a_expo ? static_cast<void*>(&exposition) : static_cast<void*>(nullptr));
 	p.Set("Jitter.Offset.X", v->jitter_x); p.Set("Jitter.Offset.Y", v->jitter_y);
 	p.Set("MV.Scale.X", v->mv_scale_x); p.Set("MV.Scale.Y", v->mv_scale_y);
 	p.Set("DLSS.Pre.Exposure", 1.0f); p.Set("Reset", v->reset || neuve ? 1 : 0); p.Set("Sharpness", 0.0f);

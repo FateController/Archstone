@@ -18,6 +18,7 @@
 #include "graphics/shader/shaderBindings.h"
 #include "common/assert.h"
 #include "frame-gen.h"
+#include "dlss-expo-logic.h"
 #include "fsr-native.h"
 #include "live-switch.h"
 #include "gpu_tiler_shaders/sr_exposure_spv.h"
@@ -188,6 +189,42 @@ const SharpenTarget* SharpenImage(GraphicContext& graphics, vk::Format format, v
 	return made.back().get();
 }
 
+// [dlss-expo-0115] Image 1x1 R32_SFLOAT persistante recevant la valeur d'exposition du jeu (SlotExposure)
+// via vkCmdCopyBufferToImage (4 octets GPU -> GPU, zero lecture CPU) pour NGX ExposureTexture.
+struct DlssExposureTarget {
+	VulkanImage   image;
+	vk::ImageView view = nullptr;
+};
+const DlssExposureTarget* DlssExposureImage(GraphicContext& graphics) {
+	static verrous::mutex                      mutex;
+	static std::unique_ptr<DlssExposureTarget> target;
+	static bool                                tried = false;
+	std::lock_guard                            lock(mutex);
+	if (tried) return target.get();
+	tried = true;
+	auto                made = std::make_unique<DlssExposureTarget>();
+	vk::ImageCreateInfo create {};
+	create.imageType     = vk::ImageType::e2D;
+	create.extent        = vk::Extent3D {1, 1, 1};
+	create.mipLevels     = 1;
+	create.arrayLayers   = 1;
+	create.format        = vk::Format::eR32Sfloat;
+	create.tiling        = vk::ImageTiling::eOptimal;
+	create.initialLayout = vk::ImageLayout::eUndefined;
+	create.usage         = vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled;
+	create.sharingMode   = vk::SharingMode::eExclusive;
+	create.samples       = vk::SampleCountFlagBits::e1;
+	if (!graphics.CreateImage(create, made->image)) return nullptr;
+	vk::ImageViewCreateInfo view {};
+	view.image            = made->image.image;
+	view.viewType         = vk::ImageViewType::e2D;
+	view.format           = vk::Format::eR32Sfloat;
+	view.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+	if (graphics.device.createImageView(&view, nullptr, &made->view) != vk::Result::eSuccess) return nullptr;
+	target = std::move(made);
+	return target.get();
+}
+
 // DLSS records into the command buffer itself (Streamline, NGX), so it runs where the renderer's own commands are
 // recorded, in their order: on the recording worker (KYTY_VULKAN_RECORDING) as a packet, else here.
 struct UpscaleRecord {
@@ -208,6 +245,9 @@ struct UpscaleRecord {
 	ExposurePass            sharpen_pass;                 // (no pipeline: none)
 	FrameGen::UpscaleImage  game_output;
 	float                   sharpness = 0.0f;             // the lobe's scale
+	// [dlss-expo-0115] Copie GPU 4 octets SlotExposure -> image 1x1 R32F pour DLSS NGX ExposureTexture.
+	vk::Buffer              dlss_exposure_buffer = nullptr;
+	vk::DeviceSize          dlss_exposure_offset = 0;
 	// [probe-expo] (24/12) Sonde lecture seule ARCHSTONE_PROBE_EXPO=1 : lit SlotExposure + lum avant/apres SR sans rien muter.
 	vk::Buffer              probe_expo_buf   = nullptr;
 	vk::DeviceSize          probe_expo_off   = 0;
@@ -566,6 +606,52 @@ void RunUpscale(const UpscaleRecord& record, const vk::detail::DispatchLoaderDyn
 		record.command.pipelineBarrier2(dependency, dispatch);
 	}
 	ProbeExpo::Before(record, dispatch);
+	// [dlss-expo-0115] Copie GPU->GPU (4 octets) du tampon d'exposition du jeu vers l'image 1x1 R32F lue par DLSS.
+	if (record.dlss_exposure_buffer != nullptr && record.inputs.exposure.image != nullptr) {
+		vk::MemoryBarrier2 mb {};
+		mb.srcStageMask  = vk::PipelineStageFlagBits2::eAllCommands;
+		mb.srcAccessMask = vk::AccessFlagBits2::eMemoryWrite;
+		mb.dstStageMask  = vk::PipelineStageFlagBits2::eTransfer;
+		mb.dstAccessMask = vk::AccessFlagBits2::eTransferRead;
+		vk::ImageMemoryBarrier2 to_dst {};
+		to_dst.srcStageMask        = vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eTransfer;
+		to_dst.srcAccessMask       = vk::AccessFlagBits2::eNone;
+		to_dst.dstStageMask        = vk::PipelineStageFlagBits2::eTransfer;
+		to_dst.dstAccessMask       = vk::AccessFlagBits2::eTransferWrite;
+		to_dst.oldLayout           = vk::ImageLayout::eUndefined;
+		to_dst.newLayout           = vk::ImageLayout::eTransferDstOptimal;
+		to_dst.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		to_dst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		to_dst.image               = record.inputs.exposure.image;
+		to_dst.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+		vk::DependencyInfo dep_dst {};
+		dep_dst.memoryBarrierCount      = 1;
+		dep_dst.pMemoryBarriers         = &mb;
+		dep_dst.imageMemoryBarrierCount = 1;
+		dep_dst.pImageMemoryBarriers    = &to_dst;
+		record.command.pipelineBarrier2(dep_dst, dispatch);
+		vk::BufferImageCopy copy {};
+		copy.bufferOffset      = record.dlss_exposure_offset;
+		copy.imageSubresource  = {vk::ImageAspectFlagBits::eColor, 0, 0, 1};
+		copy.imageExtent       = vk::Extent3D {1, 1, 1};
+		record.command.copyBufferToImage(record.dlss_exposure_buffer, record.inputs.exposure.image,
+		                                 vk::ImageLayout::eTransferDstOptimal, 1, &copy, dispatch);
+		vk::ImageMemoryBarrier2 to_read {};
+		to_read.srcStageMask        = vk::PipelineStageFlagBits2::eTransfer;
+		to_read.srcAccessMask       = vk::AccessFlagBits2::eTransferWrite;
+		to_read.dstStageMask        = vk::PipelineStageFlagBits2::eComputeShader;
+		to_read.dstAccessMask       = vk::AccessFlagBits2::eShaderRead;
+		to_read.oldLayout           = vk::ImageLayout::eTransferDstOptimal;
+		to_read.newLayout           = vk::ImageLayout::eShaderReadOnlyOptimal;
+		to_read.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		to_read.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		to_read.image               = record.inputs.exposure.image;
+		to_read.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+		vk::DependencyInfo dep_read {};
+		dep_read.imageMemoryBarrierCount = 1;
+		dep_read.pImageMemoryBarriers    = &to_read;
+		record.command.pipelineBarrier2(dep_read, dispatch);
+	}
 	// [fix-clignotement] Barriere memoire legere avant/apres SR (0 copie) : avec KYTY_SR_EXPOSURE=0, ApplyExposure ne
 	// pose plus de barriere, et l'auto-exposition/tone-mapping qui suit pouvait lire une sortie/expo non flushee (1/3).
 	{
@@ -819,6 +905,41 @@ void RenderExecutor::RunSuperResolution(CommandBuffer& buffer, const SuperResolu
 			record.probe_expo_flags |= 8u;
 			if (img.IsGpuModified()) record.probe_expo_flags |= 16u;
 			if (img.IsBufferModified()) record.probe_expo_flags |= 32u;
+		}
+	}
+	// [dlss-expo-0115] KYTY_DLSS_GAME_EXPOSURE=1 (live dlss_game_exposure, defaut 0 = inerte) : transmet SlotExposure (1x1 R32F) a DLSS NGX.
+	static auto& dlss_game_expo_switch = LiveSwitch::Find("dlss_game_exposure", 0);
+	const bool   dlss_game_expo_on     = dlss_game_expo_switch.load(std::memory_order_relaxed) != 0;
+	if (dlss && dlss_game_expo_on && (packet.textures_given & (1u << SlotExposure)) != 0 && !exposure_texture.IsNull() &&
+	    exposure_texture.Format() == Prospero::BufferFormat::k32Float) {
+		const auto [values, offset] = m_context.GetBufferCache().ObtainBuffer(exposure_texture.Base40(), sizeof(float), false);
+		const auto* target          = values != nullptr ? DlssExposureImage(m_context.GetGraphics()) : nullptr;
+		Archstone::DlssExpo::SlotCheck sc {};
+		sc.switch_on     = dlss_game_expo_on;
+		sc.is_dlss       = dlss;
+		sc.slot_given    = true;
+		sc.slot_non_null = true;
+		sc.format_r32f   = true;
+		sc.buffer_valid  = values != nullptr;
+		sc.buffer_offset = offset;
+		sc.target_valid  = target != nullptr && target->image.image != nullptr && target->view != nullptr;
+		if (Archstone::DlssExpo::CanUseGameExposure(sc)) {
+			record.dlss_exposure_buffer   = values->Handle();
+			record.dlss_exposure_offset   = offset;
+			inputs.exposure.image         = target->image.image;
+			inputs.exposure.view          = target->view;
+			inputs.exposure.layout        = vk::ImageLayout::eShaderReadOnlyOptimal;
+			inputs.exposure.format        = vk::Format::eR32Sfloat;
+			inputs.exposure.extent        = vk::Extent2D {1, 1};
+			inputs.exposure.usage         = target->image.usage;
+			inputs.exposure.base_level    = 0;
+			inputs.exposure.base_layer    = 0;
+			inputs.exposure.image_format  = vk::Format::eR32Sfloat;
+			static std::atomic<bool> logged {false};
+			if (!logged.exchange(true, std::memory_order_relaxed)) {
+				std::fprintf(stderr, "[dlss-expo] exposition du jeu 1x1 R32F liee a DLSS (KYTY_DLSS_GAME_EXPOSURE=1)\n");
+				std::fflush(stderr);
+			}
 		}
 	}
 	if (exposure && (packet.textures_given & (1u << SlotExposure)) != 0 && !exposure_texture.IsNull() &&

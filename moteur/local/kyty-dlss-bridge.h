@@ -45,7 +45,7 @@ typedef struct KytyDlssFeature {
 	int32_t  quality;        // 0 DLAA, 1 Quality, 2 Balanced, 3 Performance, 4 Ultra Performance
 	int32_t  depth_inverted; // 1: near is 1
 	uint32_t preset;         // NVSDK_NGX_DLSS_Hint_Render_Preset (1 = A ...), 0 = the driver's default
-	int32_t  hdr;            // 1: linear HDR color with automatic exposure, 0: tone-mapped color
+	int32_t  hdr;            // 0: tone-mapped color, 1: linear HDR + auto exposure, 2: linear HDR + game ExposureTexture
 } KytyDlssFeature;
 
 typedef struct KytyDlssEvaluate {
@@ -60,6 +60,7 @@ typedef struct KytyDlssEvaluate {
 	int32_t       reset;
 	float         frame_ms;
 	float         sharpness; // 0..1; 0 leaves the output unsharpened
+	KytyDlssImage exposure;  // optional 1x1 R32F sampled game exposure (image=NULL when unused, [dlss-expo-0115])
 } KytyDlssEvaluate;
 
 // DLSS frame generation: frames between two finished frames.
