@@ -139,6 +139,7 @@ sealed partial class Fenetre {
     return code == 0 ? 0 : Raconter(code, ErrLang("game_stopped", lg, "0x" + code.ToString("x8")) + "\r\n" + LastCrashHint());
   }
   // le lanceur joint le .log le plus recent au rapport du joueur : la raison, puis la fin du journal du jeu
+  public static int DonneesOccupees(string x) { return Raconter(PasLance, x); }
   static int Raconter(int code, string x) {
     try {
       Console.Error.WriteLine(x); string d = Don("journaux"), t = ""; Directory.CreateDirectory(d); string n = Path.Combine(d, "dernier-journal.txt");
