@@ -66,6 +66,16 @@ def check_zip(zip_path: str) -> int:
             "Archstone/moteur/libs/libSceAgcDriver.prx",
             "Archstone/moteur/libs/libSceAjm.prx",
             "Archstone/moteur/libs/libSceAjm.native.prx",
+            "Archstone/LICENSE",
+            "Archstone/CREDITS.md",
+            "Archstone/LICENSES/INDEX.md",
+            "Archstone/LICENSES/Kyty-MIT.txt",
+            "Archstone/LICENSES/mimalloc-MIT.txt",
+            "Archstone/LICENSES/AMD-FidelityFX-MIT.txt",
+            "Archstone/LICENSES/FFmpeg-SOURCE.txt",
+            "Archstone/LICENSES/FFmpeg-copyright.txt",
+            "Archstone/LICENSES/LGPL-2.1.txt",
+            "Archstone/LICENSES/libjpeg-turbo-README.ijg",
         ]
         for r in required:
             if r not in names:
@@ -127,6 +137,30 @@ def check_zip(zip_path: str) -> int:
                     for dll in sorted(set(re.findall(r"DLL Name:\s+(\S+)", out))):
                         if not is_windows_dll(dll) and dll.lower() not in bundled_dlls:
                             errors.append(f"DLL MANQUANTE POUR {os.path.basename(prx)}: {dll}")
+
+        # 5b. Modules exclus (retires depuis 0.1.9)
+        excluded_prx = {
+            "libscevideodec2.prx",
+            "libscenkwebkitrequirements.prx",
+            "libscevideodec.prx",
+            "libscevdecsw.prx",
+        }
+        for n in sorted(names):
+            if os.path.basename(n).lower() in excluded_prx:
+                errors.append(f"MODULE EXCLU PRESENT: {n}")
+
+        # 5c. Absence SPIRV-Tools (Apache 2.0) dans les binaires du moteur
+        spirv_needles = (b"spvtools", b"SPIR-V Tools", b"Invalid SPIR-V magic number")
+        for bin_entry in (
+            "Archstone/moteur/libs/libSceAgcDriver.prx",
+            "Archstone/moteur/shaders/libSceAgcDriver.prx",
+            "Archstone/moteur/shaders/archshaders.exe",
+        ):
+            if bin_entry in names:
+                blob = z.read(bin_entry)
+                found = [s.decode() for s in spirv_needles if s in blob]
+                if found:
+                    errors.append(f"SPIRV-TOOLS PRESENT DANS {bin_entry}: {found}")
 
         # 6. SHA256
         h = hashlib.sha256()

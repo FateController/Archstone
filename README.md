@@ -1,8 +1,10 @@
 # Archstone
 
-**Demon's Souls (PS5) on PC — native Windows port (v0.1.14 beta).**
+**Demon's Souls (PS5) on PC — unofficial native Windows port (v0.1.15 beta).**
 
-[![Latest Release](https://img.shields.io/github/v/release/FateController/Archstone?label=release)](https://github.com/FateController/Archstone/releases/tag/v0.1.14-beta) [![License: GPL-2.0](https://img.shields.io/badge/license-GPL--2.0-blue.svg)](LICENSE)
+[![Latest Release](https://img.shields.io/github/v/release/FateController/Archstone?label=release)](https://github.com/FateController/Archstone/releases/tag/v0.1.15-beta) [![License: GPL-2.0](https://img.shields.io/badge/license-GPL--2.0-blue.svg)](LICENSE)
+
+Unofficial Windows port based on [AnyPS5](https://github.com/boykopovar/AnyPS5) (AnyKyty branch) and [KytyPS5](https://github.com/chenxiao07/KytyPS5), built on the original [Kyty](LICENSES/Kyty-MIT.txt) project by InoriRus. See [CREDITS.md](CREDITS.md) and [LICENSES/](LICENSES/INDEX.md) for full attribution and third-party license texts.
 
 Archstone converts *your own decrypted copy* of the game into a native Windows executable on your PC and replaces the console's graphics driver with a high-performance Vulkan renderer.
 

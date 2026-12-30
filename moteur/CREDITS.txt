@@ -1,2 +1,11 @@
-Moteur graphique de KytyPS5-DSW v20261221 (DevList1454), derive de KytyPS5 (chenxiao07) et de Kyty (InoriRus). GPL-2.0.
-Repris tel quel de src/graphics, src/common, src/local. contrat/ : en-tetes de src/kernel, src/libs, src/loader seulement.
+Moteur graphique derive de KytyPS5-DSW v20261221 (DevList1454, commit 342b776c619771e1db5b3a21e6186b3709e94668),
+lui-meme derive de KytyPS5 (chenxiao07) et de Kyty (InoriRus, MIT — voir ../LICENSES/Kyty-MIT.txt).
+Licence : GPL-2.0 (voir ../LICENSE).
+
+Origine : repris de src/graphics, src/common et src/local ; contrat/ contient des en-tetes adaptes de src/kernel, src/libs et src/loader.
+Modifications Archstone (decembre 2026, conformement a la GPL-2.0 art. 2a) :
+- 23/12–29/12/2026 : integration pont Windows (moteur-pont/), bascule a chaud DLSS/FSR/TAA et resolution 3D,
+  visibilite CPU (visibiliteCpu.h / visibiliteLien.h), gestion memoire Windows (MargeWindows.hpp, cache/pression),
+  correctifs stabilite/halo/pochoir/icones/video, PGO Windows + ThinLTO.
+- 30/12/2026 : retrait de SPIRV-Tools (validation debug optionnelle KYTY_ENABLE_SPIRV_TOOLS=OFF par defaut)
+  pour la conformite GPL-2.0 des binaires distribues.

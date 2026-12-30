@@ -2,6 +2,22 @@
 
 All notable releases of **Archstone** are documented here.
 
+## v0.1.15-beta — 2026-12-30
+
+### License compliance & packaging
+- Removed `SPIRV-Tools` (Apache 2.0 debug shader validation, unused at runtime) from the distributed graphics driver (`-28.6 MB` unstripped) and shader tool for full GPL-2.0 compatibility.
+- Bundled complete verbatim third-party licenses and notices in `LICENSES/` (47 files, including Kyty MIT, mimalloc MIT, AMD FidelityFX MIT, FFmpeg LGPL-2.1+ with source pointers, and libjpeg-turbo / IJG).
+- Updated `README.md`, `CREDITS.md`, and `moteur/CREDITS.txt` with clear upfront attribution and dated modification notes.
+- Hardened local and GitHub Actions ZIP packaging (`Assembler-Version.ps1` and `verify_release_zip.py`) to require `LICENSES/`, exclude the 4 unused runtime PRX modules, and reject any `SPIRV-Tools` linkage.
+
+### Performance & stability
+- Removed unnecessary CPU label waits on ready visibility masks (`vis8`), eliminating multi-millisecond CPU wait spikes.
+- Added native game exposure texture forwarding to DLSS Super Resolution (`KYTY_DLSS_GAME_EXPOSURE=1`, with automatic fallback to auto-exposure and multi-view cache preservation across menus).
+- Fixed `KYTY_PRESENT_MODE` (`Immediate` / `Mailbox` / `Fifo`) parsing in the renderer bridge.
+- Measured A/B improvement vs `v0.1.14-beta` (1440p DLSS Quality, 0 generated frames, Nexus): `+2.3 fps` (`69.7 -> 72.0 fps`), lower CPU render time (`7.9 -> 7.4 ms`), and `0` DLSS re-creations when opening/closing menus.
+
+---
+
 ## v0.1.14-beta — 2026-12-29
 
 **SHA-256 (`Archstone-0.1.14-beta.zip`):** `933DEAC7100B848801211034B83F316C274AB5BCD513B2BED6387AC7CE548E09`

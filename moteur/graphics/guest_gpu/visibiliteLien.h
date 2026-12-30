@@ -112,6 +112,8 @@ public:
 			moteur.env.copier = [](u64 a, void* d, u64 n) { return Libs::LibKernel::Memory::TryReadBacking(a, d, n); };
 			moteur.env.carte  = [](u64 a, u64 n) { return g_voisins.Ecrite(a, n); };
 			moteur.env.ecrire = &Ecrire;
+			// [vis8-0117] Ecrire ne fait plus rien depuis [greffe2] : attendre avant lui ne protege rien. ARCHSTONE_VIS_ETIQUETTE=1 : comme avant.
+			moteur.env.sans_attente = [] { const char* v = std::getenv("ARCHSTONE_VIS_ETIQUETTE"); return v == nullptr || v[0] != '1'; }();
 			moteur.env.fil    = [](int) { SetThreadPriority(GetCurrentThread(), 1); };
 			moteur.apres      = [this](const PTravail& t) { Apres(t); };
 			analyse = std::make_unique<VisCpu::Analyse>(moteur.env);

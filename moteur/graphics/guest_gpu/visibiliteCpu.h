@@ -44,6 +44,7 @@ struct Env {
 	// Memoire du programme lui-meme (tables de reglages constantes, ex. 0x2ae11d0) : absente de la memoire partagee
 	// avec la carte. Le moteur les lit par leur adresse directe ; meme chose ici, sur le fil du jeu seulement.
 	const u8* (*brut)(u64, u64) = nullptr;
+	bool sans_attente = false;   // [vis8-0117] les masques sont ecrits par le fil de rendu, a leur place : rien a attendre ici
 	const u8* Commandes(u64 a, u64 n) const {
 		const u8* p = direct(a, n);
 		return p != nullptr || a == 0 || brut == nullptr ? p : brut(a, n);
@@ -631,7 +632,7 @@ public:
 		while (p.dedans.load(std::memory_order_acquire) != 0) _mm_pause();
 		const u64 e4 = Us();
 		t.etapes = {e0 - t.t_debut, e1 - e0, e2 - e1, e3 - e2, e4 - e3};
-		AttendreEcriture(t);
+		if (!env.sans_attente || t.mode < 2) AttendreEcriture(t);   // [vis8-0117] sinon une etiquette en retard de la carte retenait des masques deja prets (jusqu a 50 ms)
 		if (t.mode >= 2) for (const auto& s: t.sorties) env.ecrire(s.a, s.v.data(), u64 {s.mots} * 4u);
 		t.t_fini = Us();
 		t.fini.store(true, std::memory_order_release);

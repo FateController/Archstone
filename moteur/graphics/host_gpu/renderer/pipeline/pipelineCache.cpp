@@ -66,7 +66,9 @@
 #include <optional>
 #include <set>
 #include <span>
+#ifdef KYTY_ENABLE_SPIRV_TOOLS
 #include <spirv-tools/libspirv.hpp>
+#endif
 #include <string_view>
 #include <thread>
 #include <tuple>
@@ -475,6 +477,12 @@ void DumpShaderOriginal(const char* stage_name, uint64_t shader_hash,
 
 bool ValidateShaderSpirv(const char* label, uint64_t shader_hash,
                          const std::vector<uint32_t>& spirv) {
+#ifndef KYTY_ENABLE_SPIRV_TOOLS
+	(void)label;
+	(void)shader_hash;
+	(void)spirv;
+	return true;
+#else
 	if (!Config::ShaderValidationEnabled()) {
 		return true;
 	}
@@ -502,6 +510,7 @@ bool ValidateShaderSpirv(const char* label, uint64_t shader_hash,
 	std::fprintf(stderr, "%s SPIR-V validation failed hash=0x%016" PRIx64 ":\n%s", label, shader_hash, messages.c_str());
 	LOGF("%s\n", text.c_str());
 	return false;
+#endif
 }
 
 } // namespace

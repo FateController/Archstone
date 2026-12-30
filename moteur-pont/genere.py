@@ -113,10 +113,13 @@ moteur = [
     f'{MOTEUR_BUILD}/tp/fmt/libfmt.a',
     f'{MOTEUR_BUILD}/tp/xxHash/libxxhash.a',
     f'{MOTEUR_BUILD}/tp/zstd/lib/libzstd.a',
-    f'{MOTEUR_BUILD}/tp/SPIRV-Tools/source/opt/libSPIRV-Tools-opt.a',
-    f'{MOTEUR_BUILD}/tp/SPIRV-Tools/source/libSPIRV-Tools.a',
     f'{CORE_BUILD}/core/ArchstoneGPU/3rdparty/tracy/libTracyClient.a',
 ]
+if os.environ.get('KYTY_ENABLE_SPIRV_TOOLS') == '1':
+    moteur.extend([
+        f'{MOTEUR_BUILD}/tp/SPIRV-Tools/source/opt/libSPIRV-Tools-opt.a',
+        f'{MOTEUR_BUILD}/tp/SPIRV-Tools/source/libSPIRV-Tools.a',
+    ])
 sortie.append(
     'build pont/sortie/libSceAgcDriver.prx: lien_lld '
     + ' '.join(objs.values())

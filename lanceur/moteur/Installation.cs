@@ -125,7 +125,7 @@ static class Rapports {
 }
 static class Maj {
   static string empreinte = "", empreinteDe = "";   // [maj-0114] SHA-256 annoncee par GitHub pour le ZIP de cette version
-  public const string CurrentTag = "v0.1.14-beta";
+  public const string CurrentTag = "v0.1.15-beta";
   const string ReleasesApi = "https://api.github.com/repos/FateController/Archstone/releases?per_page=5";
   const string RepoPrefix = "https://github.com/FateController/Archstone"; public const string Depot = RepoPrefix;
   static int[] ParseVer(string tag, out bool pre) {

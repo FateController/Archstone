@@ -1,5 +1,6 @@
 #include "../contrat/ReglagesVif.hpp"
 #include "frame-gen.h"
+#include "dlss-expo-logic.h"
 #include "frame-gen-hudless.h"
 #include "fsr-native.h"
 
@@ -2690,7 +2691,13 @@ bool Upscale(vk::CommandBuffer command, const UpscaleInputs& inputs, const vk::d
 	static uint32_t     reports = 0;
 	if (refus != 0 && std::chrono::steady_clock::now() < prochain) return false;
 	static uint32_t created_model = 0; // [f1-direct]
-	if (!created || created_render != inputs.color.extent || created_output != inputs.output.extent || created_model != ReglagesVif::Modele()) {
+	static bool     created_game_expo = false; // [dlss-expo-0115]
+	static bool     game_expo_fallback = false;
+	const int32_t   want_hdr = Archstone::DlssExpo::SelectHdrMode(inputs.exposure.image != nullptr,
+	                                                              inputs.exposure.view != nullptr, game_expo_fallback);
+	const bool      want_game_expo = (want_hdr == Archstone::DlssExpo::kHdrGameExposure);
+	if (!created || created_render != inputs.color.extent || created_output != inputs.output.extent ||
+	    created_model != ReglagesVif::Modele() || created_game_expo != want_game_expo) {
 		// The mode by the input's share of the output's height, as Windows' (Streamline) way: PS5 Pro's 1512 of 2160 and
 		// 1440 are quality, 1080 performance, the output's own DLAA.
 		const double    share = static_cast<double>(inputs.color.extent.height) / inputs.output.extent.height;
@@ -2701,13 +2708,21 @@ bool Upscale(vk::CommandBuffer command, const UpscaleInputs& inputs, const vk::d
 		feature.output_height  = inputs.output.extent.height;
 		feature.quality        = share >= 0.95 ? 0 : share >= 0.62 ? 1 : share >= 0.55 ? 2 : share >= 0.45 ? 3 : 4;
 		feature.depth_inverted = 1;
-		feature.hdr            = 1; // (the game's linear HDR scene, before its tone mapping; automatic exposure)
+		feature.hdr            = want_hdr; // 1: HDR+AutoExposure, 2: HDR+game ExposureTexture ([dlss-expo-0115])
 		// KYTY_DLSS_PRESET=<letter> (a test): that DLSS model for every mode instead of the mode's default.
 		if (const char* preset = std::getenv("KYTY_DLSS_PRESET"); preset != nullptr && *preset >= 'A' && *preset <= 'O')
 			feature.preset = static_cast<uint32_t>(*preset - 'A' + 1);
 		created_model = ReglagesVif::Modele();
 		if (created_model != 0) feature.preset = created_model;
-		const int32_t made = g_dlss->CreateFeature(static_cast<VkCommandBuffer>(command), &feature); // (2: this size already had one)
+		int32_t made = g_dlss->CreateFeature(static_cast<VkCommandBuffer>(command), &feature); // (2: this size already had one)
+		if (made == 0 && want_game_expo) {
+			// Repli sur AutoExposure sans couper DLSS si le pilote refuse hdr=2
+			game_expo_fallback = true;
+			feature.hdr        = Archstone::DlssExpo::kHdrAutoExposure;
+			std::printf("[dlss-expo] NGX refuse game-exposure : repli auto-exposure\n");
+			std::fflush(stdout);
+			made = g_dlss->CreateFeature(static_cast<VkCommandBuffer>(command), &feature);
+		}
 		if (made == 0) {
 			std::printf("DLSS super resolution: NGX did not make the feature for %ux%u -> %ux%u (the stretch instead)\n",
 			            feature.input_width, feature.input_height, feature.output_width, feature.output_height);
@@ -2722,13 +2737,15 @@ bool Upscale(vk::CommandBuffer command, const UpscaleInputs& inputs, const vk::d
 			return false;
 		}
 		static constexpr const char* Modes[] {"DLAA", "Quality", "Balanced", "Performance", "Ultra Performance"};
-		if (made != 2) std::printf("DLSS super resolution: %ux%u -> %ux%u, %s (NVIDIA NGX)\n", feature.input_width, feature.input_height,
-		            feature.output_width, feature.output_height, Modes[feature.quality]);
+		if (made != 2) std::printf("DLSS super resolution: %ux%u -> %ux%u, %s, %s (NVIDIA NGX)\n", feature.input_width,
+		            feature.input_height, feature.output_width, feature.output_height, Modes[feature.quality],
+		            feature.hdr == Archstone::DlssExpo::kHdrGameExposure ? "game-exposure" : "auto-exposure");
 		if (made != 2) std::fflush(stdout);
-		refus          = 0;
-		created        = true;
-		created_render = inputs.color.extent;
-		created_output = inputs.output.extent;
+		refus             = 0;
+		created           = true;
+		created_render    = inputs.color.extent;
+		created_output    = inputs.output.extent;
+		created_game_expo = (feature.hdr == Archstone::DlssExpo::kHdrGameExposure);
 	}
 	static auto last = std::chrono::steady_clock::now();
 	const auto  now  = std::chrono::steady_clock::now();
@@ -2742,6 +2759,8 @@ bool Upscale(vk::CommandBuffer command, const UpscaleInputs& inputs, const vk::d
 	                                                                               : vk::ImageAspectFlagBits::eColor);
 	evaluate.motion = BridgeImage(inputs.motion, vk::ImageAspectFlagBits::eColor);
 	evaluate.output = BridgeImage(inputs.output, vk::ImageAspectFlagBits::eColor);
+	if (created_game_expo && inputs.exposure.image != nullptr && inputs.exposure.view != nullptr)
+		evaluate.exposure = BridgeImage(inputs.exposure, vk::ImageAspectFlagBits::eColor);
 	evaluate.jitter_x   = inputs.jitter_x; // (render pixels, as NGX takes them)
 	evaluate.jitter_y   = inputs.jitter_y;
 	evaluate.mv_scale_x = inputs.motion_scale_x; // (the game's vectors to render pixels, NGX's units)

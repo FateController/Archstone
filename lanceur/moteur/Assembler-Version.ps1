@@ -51,7 +51,9 @@ $binDir = Join-Path $Msys2 'ucrt64\bin'
 if (Test-Path -LiteralPath $binDir) { $env:PATH = "$binDir;$env:PATH" }
 
 # 1. Core PS5 shim PRX modules + patched Vulkan engine modules (libSceAgcDriver, libSceAgc, libScePsml*)
-Copy-Item "$corePrxDir\*.prx" "$M\libs" -Force
+# Exclure les 4 modules retires depuis 0.1.9 (faux positifs Defender + dependances)
+$exclusPrx = @('libSceVideodec2.prx','libSceNKWebKitRequirements.prx','libSceVideodec.prx','libSceVdecsw.prx')
+Get-ChildItem "$corePrxDir" -Filter '*.prx' | Where-Object { $exclusPrx -notcontains $_.Name } | Copy-Item -Destination "$M\libs" -Force
 foreach ($n in 'libSceAgcDriver','libSceAgc','libScePsml','libScePsml_debug') { Copy-Item -LiteralPath "$pretDir\$n.prx" -Destination "$M\libs" -Force }
 
 # 2. Runtime DLLs (MinGW + mimalloc)
@@ -88,6 +90,9 @@ Copy-Item "$PSScriptRoot\icones\xbox\*.rgba"    "$M\icones\xbox"    -Force
 Copy-Item (Join-Path $Lanceur 'archstone-epee.png') "$M\icone.png" -Force
 Copy-Item (Join-Path $Lanceur 'Archstone.exe.config') "$Vers\Archstone.exe.config" -Force
 foreach ($doc in 'LICENSE','CREDITS.md') { Copy-Item (Join-Path $RepoRoot $doc) $Vers -Force }
+$licDir = Join-Path $RepoRoot 'LICENSES'
+if (!(Test-Path -LiteralPath $licDir -PathType Container)) { throw "Missing LICENSES folder: $licDir" }
+Copy-Item $licDir "$Vers\LICENSES" -Recurse -Force
 foreach ($doc in 'LISEZ-MOI.txt','README.txt') {
     $p = Join-Path $Lanceur $doc
     if (Test-Path -LiteralPath $p) { Copy-Item $p $Vers -Force }
