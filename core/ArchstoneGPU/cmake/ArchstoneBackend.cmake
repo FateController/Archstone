@@ -55,6 +55,7 @@ if(WIN32)
         -DCMAKE_SYSROOT=${ARCHPC_ARCH_SYSROOT}
         -DCMAKE_CXX_FLAGS=-stdlib=libstdc++
         -DCMAKE_C_FLAGS=-stdlib=libstdc++
+        -DCMAKE_EXE_LINKER_FLAGS=--rtlib=libgcc
     )
 endif()
 

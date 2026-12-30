@@ -17,7 +17,7 @@ if (Test-Path -LiteralPath "$Msys2\ucrt64\bin") {
 $B    = Join-Path $CoreBuildDir 'core\libs'
 $Pret = Join-Path $WorkDir 'pret'
 $Log  = Join-Path $WorkDir 'nid.txt'
-[void](New-Item -ItemType Directory -Force $Pret)
+[void](New-Item -ItemType Directory -Force "$Pret\prep")
 
 function Patch-Prx([string]$Name, [string]$SrcPrx, [string]$DstPrx, [switch]$StripDebug) {
     if ($StripDebug) {
@@ -41,4 +41,6 @@ Patch-Prx 'libSceAgcDriver'  "$WorkDir\pont\sortie\libSceAgcDriver.prx" "$Pret\l
 Patch-Prx 'libSceAgc'        "$WorkDir\agc\sortie\libSceAgc.prx"        "$Pret\libSceAgc.prx"
 Patch-Prx 'libScePsml'       "$WorkDir\psml\sortie\libScePsml.prx"      "$Pret\libScePsml.prx"
 Patch-Prx 'libScePsml_debug' "$WorkDir\psml\sortie\libScePsml.prx"      "$Pret\libScePsml_debug.prx"
+# The preparation variant (moteur/shaders) is loaded next to the same libc and libkernel, so it needs the same names.
+Patch-Prx 'libSceAgcDriver'  "$WorkDir\pont\sortie\prep\libSceAgcDriver.prx" "$Pret\prep\libSceAgcDriver.prx" -StripDebug
 'DONE' | Out-File -Append -Encoding utf8 $Log

@@ -24,7 +24,7 @@ Build in a clean source checkout. Use short absolute local paths without spaces 
    ```
 3. **.NET Framework 4** (`%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`, pre-installed on Windows 10/11).
 4. Microsoft.Web.WebView2 from NuGet (tested with 1.0.4370.26). Copy Microsoft.Web.WebView2.Core.dll and Microsoft.Web.WebView2.WinForms.dll from lib/net462, WebView2Loader.dll from runtimes/win-x64/native and LICENSE.txt to build\webview2. Record the package name and version in build\webview2\VERSION.txt.
-5. Obtain the separate far-ps5pkg source by danzig666 (reference revision 55f7c7c). Set PS5PKG_SOURCE_DIR to its absolute source directory containing CMakeLists.txt and src/image.h. The helper build enables PS5PKG_GPL2_ONLY. The local test used a source snapshot, not an authenticated remote checkout.
+5. Obtain the separate far-ps5pkg source by danzig666 (commit 55f7c7cde98e4842b18153f4c8b3ca4a6e9f877f of https://github.com/danzig666/far-ps5pkg). Set PS5PKG_SOURCE_DIR to its absolute source directory containing CMakeLists.txt and src/image.h. The helper build enables PS5PKG_GPL2_ONLY. The local test used a source snapshot, not an authenticated remote checkout.
 6. Install Git for Windows with Bash, Windows PowerShell 5.1 and Python 3. Keep all submodule metadata. The FFmpeg submodule selects its package by commit ID. For offline use, pass -DFFMPEG_PREBUILT_DIR=... to the first CMake command with the extracted MinGW x64 release for that submodule (9ac4cfd195f1). A locally available package was used for testing.
 
 ## Build from the repository root
@@ -45,7 +45,7 @@ The arch backend generates the EntryGpu.cpp rule used by the bridge. The default
 ### 2. Renderer and launcher shader tool
 
 ~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File moteur-pont\compile.ps1 -PgoMode OFF -Jobs 6
+powershell -NoProfile -ExecutionPolicy Bypass -File moteur-pont\compile.ps1 -PgoMode USE -Jobs 6
 ninja -C build\moteur -j 3 archshaders
 Get-ChildItem lanceur\moteur\shaders\*.hints | ForEach-Object {
     & .\build\moteur\archshaders.exe --check-hints $_.FullName
@@ -85,14 +85,39 @@ powershell -NoProfile -ExecutionPolicy Bypass -File lanceur\moteur\Assembler-Ver
 
 ### 6. Verify the Release Archive
 
-`powershell
+```powershell
+Compress-Archive build\release\Archstone build\release\Archstone-0.1.14-beta.zip
 python outils\verify_release_zip.py build\release\Archstone-0.1.14-beta.zip
-`
+```
 
-erify_release_zip.py validates required runtime DLLs, PRX exports/imports, moteur-neuf.json (_pour), and confirms no game or NVIDIA binaries were packaged.
+`verify_release_zip.py` validates required runtime DLLs, PRX exports/imports, moteur-neuf.json (_pour), and confirms no game or NVIDIA binaries were packaged.
 
 ---
 
+## Build on GitHub
+
+`.github/workflows/release-zip.yml` runs the steps above from a fresh checkout for every push to `main` and every pull request, or by hand (Actions > Release zip > Run workflow). Each run has the zip as an artifact, and its summary shows the commit, the submodule versions and the SHA-256. Pushes and pull requests that only change `.md` files are skipped. A version tag always builds.
+
+For a release, set the new version in `Installation.cs` (`CurrentTag`) as usual, then push the tag:
+
+```powershell
+git tag v0.1.15-beta
+git push origin v0.1.15-beta
+```
+
+The workflow puts `Archstone-0.1.15-beta.zip` on a draft release for that tag. Read it over and publish it by hand. Push only the tag and do not create the release by hand: that would start the workflow too and leave a second, draft release beside yours.
+
+The MSYS2 packages are pinned in `.github/msys2-packages.sha256`. To move to newer ones, run this in an MSYS2 shell and commit the file:
+
+```bash
+mkdir -p /tmp/db && pacman -Sy --dbpath /tmp/db
+pacman -Sp --dbpath /tmp/db --print-format '%h  %r/%f' \
+  mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,python,binutils,ccache} \
+  mingw-w64-clang-x86_64-{clang,lld} > .github/msys2-packages.sha256
+```
+
+---
+
 ## Release Asset Provenance
 
 Selected package inputs and build dependencies are listed below.
