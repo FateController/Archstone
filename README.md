@@ -58,22 +58,23 @@ Measured in Boletaria Palace (1-1), **1440p native Ultra** (no upscaling, 0 gene
 
 ## Installation
 
-**[Download Archstone 0.1.14 beta (`Archstone-0.1.14-beta.zip`, 77.6 MB)](https://github.com/FateController/Archstone/releases/download/v0.1.14-beta/Archstone-0.1.14-beta.zip)**
+**[Download Archstone 0.1.15 beta (`Archstone-0.1.15-beta.zip`, 78.1 MB)](https://github.com/FateController/Archstone/releases/download/v0.1.15-beta/Archstone-0.1.15-beta.zip)**
 
-SHA-256: `933DEAC7100B848801211034B83F316C274AB5BCD513B2BED6387AC7CE548E09`
+SHA-256: `4F8F47B580797FC1FBEAAB43B833A48FB1CAC06A0B9830C752969DC144FD5D6A`
 
-1. Download `Archstone-0.1.14-beta.zip` above (or from the [Releases page](https://github.com/FateController/Archstone/releases)).
+1. Download `Archstone-0.1.15-beta.zip` above (or from the [Releases page](https://github.com/FateController/Archstone/releases)).
 2. Extract the archive anywhere on an **NTFS** drive.
 3. Run `Archstone.exe`. The launcher detects your game copy automatically (or lets you select its folder).
 4. Archstone verifies your copy and builds the native Windows executable locally. Your original game files are only read and never modified. Keep them in place: the installed game still reads its data from that folder.
 5. Archstone prepares the shaders. **Prepare every world now** gives the smoothest result but takes longer (about 55 minutes on a Ryzen 5 7600X). Leave it unchecked for a shorter setup.
 
-### What's New in v0.1.14-beta
+### What's New in v0.1.15-beta
 
-- Improved memory management when Windows is running low on available memory, with more proactive cleanup of unused graphical resources.
-- Reduced shader preparation overhead after a memory-related shutdown.
-- Improved memory diagnostics, clearer error messages distinguishing RAM from the Windows page file / commit limit, and additional logging (`limite=` / `prive=`).
-- Full version history is in [CHANGELOG.md](CHANGELOG.md); build instructions are in [BUILD.md](BUILD.md).
+- Reduced CPU waits when the game already knows which objects are visible.
+- DLSS Super Resolution now uses the game's exposure when available and falls back to automatic exposure.
+- Fixed how the renderer reads the Immediate, Mailbox and Fifo presentation modes.
+- The ZIP includes third-party notices in [LICENSES](LICENSES/). See [CREDITS.md](CREDITS.md) for attribution.
+- See the [full changelog](CHANGELOG.md) and [build instructions](BUILD.md).
 
 | Game Copy Format | Status |
 | --- | --- |
@@ -81,9 +82,9 @@ SHA-256: `933DEAC7100B848801211034B83F316C274AB5BCD513B2BED6387AC7CE548E09`
 | `.zar`, `.pkg`, `.ffpkg`, `.ffpfs`, `.ffpfsc`, `.exfat` | Detected and extracted automatically (untested on full retail dumps) |
 | `.zip`, `.rar`, `.7z` | Extract first |
 
-### Updating (from v0.1.13-beta or earlier)
+### Updating from an earlier version
 
-Open `Archstone.exe` and click **Update** when the banner appears, or use **Help → Check for updates** in the launcher (the update is checked against the published SHA-256 and rolls back automatically if interrupted). You can also extract `Archstone-0.1.14-beta.zip` directly over your existing Archstone folder while the launcher and game are closed. Your converted game, saves, settings, shaders and DLSS files are kept.
+Open `Archstone.exe` and click **Update** when the banner appears, or use **Help → Check for updates** in the launcher (the update is checked against the published SHA-256 and rolls back automatically if interrupted). You can also extract `Archstone-0.1.15-beta.zip` directly over your existing Archstone folder while the launcher and game are closed. Your converted game, saves, settings, shaders and DLSS files are kept.
 
 > **NVIDIA DLSS:** DLSS binaries are not redistributed in Archstone. On RTX cards, the launcher offers to download them directly from NVIDIA after you accept NVIDIA's license.
 
