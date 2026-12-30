@@ -92,7 +92,7 @@
     "{data}/donnees/trophees"
   ],
   "folders": {
-    "game": [{ "path": "{data}/copie-du-jeu" }],
+    "game": [{ "path": "{data}/copie-du-jeu", "if": "{data}/donnees/archstone-extracted-v1.flag" }],
     "logs": [{ "path": "{data}/donnees/journaux" }]
   },
   "actions": [
@@ -101,7 +101,7 @@
   "exit_codes": {
     "20": "Archstone can't find your copy of the game. Plug its drive back in, or choose the copy again on the game's page.",
     "21": "The game isn't built yet. Press Set Up Again on the game's page.",
-    "22": "Your PC ran out of memory, so Archstone closed the game. Use Medium or Low textures (F1 in the game) and close other programs.",
+    "22": "Archstone closed the game because Windows was nearly out of available memory. This can happen even with free RAM. Use Medium or Low textures (F1 in the game) and close other programs.",
     "23": "Archstone couldn't start the game. The reason is in archstone.log: press Open Logs Folder."
   },
   "system": {

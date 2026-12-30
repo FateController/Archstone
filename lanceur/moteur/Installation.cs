@@ -19,6 +19,10 @@ static class Depart {
   // [recomplauncher] sous RecompLauncher, c'est lui qui fait les mises a jour, et tout ce qu'Archstone ecrit va dans le dossier qu'il donne (sinon : a cote d'Archstone.exe, comme avant)
   public static readonly bool Gere = Environment.GetEnvironmentVariable("RECOMPLAUNCHER") == "1";
   public static readonly string Ecriture = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RECOMPLAUNCHER_DATA")) ? Racine : Path.GetFullPath(Environment.GetEnvironmentVariable("RECOMPLAUNCHER_DATA")).TrimEnd('\\');
+  internal static FileStream LockData(string folder) {
+    Directory.CreateDirectory(folder);
+    return new FileStream(Path.Combine(folder, ".archstone-session.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+  }
   [STAThread] static int Main(string[] a) {
     string w = Path.Combine(Moteur, "webview2");
     if (a.Length == 3 && a[0] == "--test-maj") { return Maj.AutoTest(a[1], a[2]); } if (a.Length == 3 && a[0] == "--test-rapport") { return Rapports.Essai(a[1], a[2]); }
@@ -36,8 +40,18 @@ static class Depart {
         foreach (Process p in Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName)) if (p.Id != Process.GetCurrentProcess().Id && p.MainWindowHandle != IntPtr.Zero) { ShowWindow(p.MainWindowHandle, 9); SetForegroundWindow(p.MainWindowHandle); PostMessageW(p.MainWindowHandle, WmReveil, IntPtr.Zero, IntPtr.Zero); }
         return 0;
       }
+      // Separate installations can point to the same data folder, including through junctions.
+      FileStream session;
+      try { session = LockData(Ecriture); }
+      catch (Exception x) {
+        string reason = (fr ? "Dossier des données occupé ou inaccessible. " : "Data folder busy or inaccessible. ") + x.Message;
+        if (prepare || joue) Console.Error.WriteLine(reason); else MessageBox.Show(reason, "Archstone");
+        return joue ? 23 : 2;
+      }
+      using (session) {
       if (prepare) return Fenetre.Preparer(a); if (joue) return Fenetre.Lancer(a);
       LoadLibraryW(Path.Combine(w, "WebView2Loader.dll")); return Ouvrir(a);
+      }
     }
   }
   static int Ouvrir(string[] a) { bool su = a.Length == 4 && a[0] == "--suite"; using (Fenetre f = new Fenetre(!su && a.Length > 1 && a[0] == "--essai" ? a[1] : null, !su && a.Length > 2 ? a[2] : null)) { if (su) f.Reprise = a; Application.Run(f); return f.Code; } }

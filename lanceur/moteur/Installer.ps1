@@ -417,12 +417,18 @@ try {
  if($fichier){
   Dire 'extraction' (L 'extracting') 0
   if(!$dejaExtrait){
+   $enCours="$copie\.extraction-en-cours"
+   if((Test-Path -LiteralPath $copie -PathType Container) -and !(Test-Path -LiteralPath $marque) -and !(Test-Path -LiteralPath $enCours) -and @(Get-ChildItem -LiteralPath $copie -Force -ErrorAction SilentlyContinue).Count -gt 0){
+    throw $(if($Lang -like 'fr*'){"Le dossier copie-du-jeu existe déjà et contient des fichiers inconnus : déplace-le ou vide-le avant d'extraire une archive."}else{"The copie-du-jeu folder already exists with unrelated files: move or empty it before extracting an archive."})
+   }
+   [void](New-Item -ItemType Directory -Force $copie)
+   [IO.File]::WriteAllText($enCours,'Archstone-v1')
    if($SansFenetre -and (Test-Path -LiteralPath $marque)){ [IO.File]::Delete($marque) }   # une extraction coupee par-dessus une ancienne copie ne doit pas garder l'ancienne marque
    $er=[IO.Path]::GetTempFileName(); $psi=New-Object Diagnostics.ProcessStartInfo "$Moteur\outils\extraire.exe","x `"$Source`" `"$copie`""; $psi.UseShellExecute=$false; $psi.CreateNoWindow=$true; $psi.RedirectStandardOutput=$true; $psi.RedirectStandardError=$true
    $p=[Diagnostics.Process]::Start($psi); $te=$p.StandardError.ReadToEndAsync()
    while($null -ne ($l=$p.StandardOutput.ReadLine())){ if($l -match '^#progress (\d+) (\d+)' -and [long]$Matches[2]){ Dire 'extraction' (L 'extracting') ([double]$Matches[1]/[double]$Matches[2]) } }
    $p.WaitForExit(); if($p.ExitCode){ throw (L 'extract_fail' @(($te.Result -replace '^erreur : ',''))) }
-   [IO.File]::WriteAllText($marque,$cle)
+   [IO.File]::WriteAllText($marque,$cle); Remove-Item -LiteralPath $enCours -Force -ErrorAction SilentlyContinue
   }
   # [copie-0114] une extraction incomplete n est plus gardee comme bonne : sans cela, un nouvel essai ne refaisait rien et redonnait la meme erreur
   try{ $c=Controler $copie }catch{ [IO.File]::Delete($marque); throw }
