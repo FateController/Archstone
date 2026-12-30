@@ -115,6 +115,12 @@ Open `Archstone.exe` and click **Update** when the banner appears, or use **Help
 
 ---
 
+## Contributing
+
+Want to help improve Archstone? I welcome bug reports, testing on different PCs, documentation improvements, and code contributions. If you can reproduce a crash or a frame rate drop, sharing the exact spot and the steps that trigger it is a great place to start.
+
+Read the [contribution guide](CONTRIBUTING.md) or [browse open issues](https://github.com/FateController/Archstone/issues).
+
 ## Source Layout
 
 | Folder | Description |
