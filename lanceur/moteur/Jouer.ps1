@@ -30,6 +30,8 @@ function ReparerLiens {
   $k=$app.LastIndexOf('\copie-du-jeu',[StringComparison]::OrdinalIgnoreCase); if($k -ge 0){ $essais+=$Racine+$app.Substring($k) }
   $n=$essais | Where-Object { [IO.File]::Exists("$_\sce_sys\param.json") } | Select-Object -First 1; if($n){ $app=$n; $change=$true }
  }
+ $baseCopie=Join-Path $Racine 'copie-du-jeu'
+ if((Test-Path -LiteralPath "$baseCopie\.extraction-en-cours") -and ($app.TrimEnd('\')+'\').StartsWith(($baseCopie+'\'),[StringComparison]::OrdinalIgnoreCase)){ throw (LJ 'not_installed') }
  $L=New-Object Collections.Generic.List[object]
  if([IO.File]::Exists("$app\sce_sys\param.json")){ foreach($d in [IO.Directory]::GetDirectories($app)){ $n=[IO.Path]::GetFileName($d); if($n -notin 'sce_module','source','decrypted'){ $L.Add(@("$Jeu\app0\$n",$d)) } } }
  foreach($k in @('libs',"$Moteur\libs"),@('_sd',"$Don\sauvegardes"),@('_sd_mem',"$Don\sauvegardes-memoire"),@('_trophy',"$Don\trophees"),@('_PipelineCache',"$Don\shaders"),@('streamline',"$Racine\nvidia"),@('dlss',"$Racine\nvidia")){ $L.Add(@("$Jeu\$($k[0])",$k[1])) }

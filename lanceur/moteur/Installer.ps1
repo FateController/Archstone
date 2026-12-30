@@ -3,7 +3,7 @@
 #   -Racine  dossier ou ecrire (celui d'Archstone si absent) ; tout ce qui est fabrique va dans <Racine>\jeu
 #   -Verifier  controle rapide, rien n'est ecrit
 #   -Etat <fichier>  avancement en JSON : { etape, texte, part (0 a 1), fini, ok, erreur }
-#   -SansFenetre  donne par --prepare (SansFenetre.cs) : ajoute a l'avancement cle (celle du dernier texte), et retire la marque .complet avant d'extraire une image
+#   -SansFenetre  donne par --prepare (SansFenetre.cs) : ajoute a l'avancement cle (celle du dernier texte)
 #   -Lang <code_langue>  langue du lanceur (ex: en-US, fr-FR, ja-JP, zh-Hans...)
 param([string]$Source='',[string]$Racine='',[switch]$Verifier,[switch]$Reconvertir,[string]$Etat='',[string]$Lang='en-US',[switch]$SansFenetre)
 $ErrorActionPreference='Stop'
@@ -401,11 +401,19 @@ try {
   if(!$paired){ throw (L 'bad_archive') }
   # [place-0114] une copie deja extraite n'est pas redemandee en entier ; une extraction coupee compte pour ce qu'elle a deja ecrit
   $copie=Join-Path $Racine 'copie-du-jeu'; $marque="$copie\.complet"; $cle="$((Get-Item -LiteralPath $Source).Length) $((Get-Item -LiteralPath $Source).LastWriteTimeUtc.Ticks)"
-  $dejaExtrait=(Test-Path -LiteralPath $marque) -and [IO.File]::ReadAllText($marque) -eq $cle
+  $enCours="$copie\.extraction-en-cours"
+   foreach($p in @($copie,$marque,$enCours)){
+    if((Test-Path -LiteralPath $p) -and ((Get-Item -Force -LiteralPath $p).Attributes -band [IO.FileAttributes]::ReparsePoint)){ throw "Unexpected link [$p]" }
+   }
+   if((Test-Path -LiteralPath $enCours) -and [IO.File]::ReadAllText($enCours) -cne 'Archstone-v1'){ throw "Unknown extraction marker [$enCours]" }
+   if((Test-Path -LiteralPath $marque) -and [IO.File]::ReadAllText($marque) -notmatch '^\d+ \d+$'){ throw "Unknown extraction marker [$marque]" }
+  $dejaExtrait=!(Test-Path -LiteralPath $enCours) -and (Test-Path -LiteralPath $marque -PathType Leaf) -and [IO.File]::ReadAllText($marque) -eq $cle
   Assez $dr (Besoin $L $copie $dejaExtrait $aExtraire)
   if($Verifier){ Dire 'verification' (L 'file_ok' @(("{0:N0}" -f ($aExtraire/1GB)))) 1 $true; exit 0 }
  } else {
   $c=Controler $Source
+  $baseCopie=Join-Path $Racine 'copie-du-jeu'
+  if((Test-Path -LiteralPath "$baseCopie\.extraction-en-cours") -and ([IO.Path]::GetFullPath($c.app0).TrimEnd('\')+'\').StartsWith(($baseCopie+'\'),[StringComparison]::OrdinalIgnoreCase)){ throw $(if($Lang -like 'fr*'){"Extraction interrompue. Relance la préparation depuis le fichier original [$baseCopie]."}else{"Extraction interrupted. Run setup again from the archive [$baseCopie]."}) }
   if(!(Test-Path -LiteralPath "$Jeu\fabrique.json")){ Assez $dr 6GB }
   if($Verifier){ Dire 'verification' (L 'copy_ok' @($c.app0)) 1 $true; exit 0 }
  }
@@ -416,22 +424,24 @@ try {
  [void](New-Item -ItemType Directory -Force "$T\app0\sce_module")
  if($fichier){
   Dire 'extraction' (L 'extracting') 0
-  $enCours="$copie\.extraction-en-cours"
   if(!$dejaExtrait){
-   if((Test-Path -LiteralPath $copie -PathType Container) -and !(Test-Path -LiteralPath $marque) -and !(Test-Path -LiteralPath $enCours) -and @(Get-ChildItem -LiteralPath $copie -Force -ErrorAction SilentlyContinue).Count -gt 0){
-    throw $(if($Lang -like 'fr*'){"Le dossier copie-du-jeu existe déjà et contient des fichiers inconnus : déplace-le ou vide-le avant d'extraire une archive."}else{"The copie-du-jeu folder already exists with unrelated files: move or empty it before extracting an archive."})
+   if((Test-Path -LiteralPath $copie -PathType Container) -and !(Test-Path -LiteralPath $marque) -and !(Test-Path -LiteralPath $enCours) -and @(Get-ChildItem -LiteralPath $copie -Force -ErrorAction Stop).Count -gt 0){
+    throw $(if($Lang -like 'fr*'){"Archstone ne reconnaît pas les fichiers dans ce dossier [$copie]. Une extraction interrompue avec une ancienne version peut les avoir laissés. Conserve ce dossier et déplace-le avant de réessayer."}else{"Archstone cannot identify the files in this folder [$copie]. An interrupted setup in an older version may have left them there. Keep the folder and move it before retrying."})
    }
    [void](New-Item -ItemType Directory -Force $copie)
    [IO.File]::WriteAllText($enCours,'Archstone-v1')
-   if($SansFenetre -and (Test-Path -LiteralPath $marque)){ [IO.File]::Delete($marque) }   # une extraction coupee par-dessus une ancienne copie ne doit pas garder l'ancienne marque
+   if(Test-Path -LiteralPath $marque){ [IO.File]::Delete($marque) }   # une extraction coupee par-dessus une ancienne copie ne doit pas garder l'ancienne marque
    $er=[IO.Path]::GetTempFileName(); $psi=New-Object Diagnostics.ProcessStartInfo "$Moteur\outils\extraire.exe","x `"$Source`" `"$copie`""; $psi.UseShellExecute=$false; $psi.CreateNoWindow=$true; $psi.RedirectStandardOutput=$true; $psi.RedirectStandardError=$true
    $p=[Diagnostics.Process]::Start($psi); $te=$p.StandardError.ReadToEndAsync()
    while($null -ne ($l=$p.StandardOutput.ReadLine())){ if($l -match '^#progress (\d+) (\d+)' -and [long]$Matches[2]){ Dire 'extraction' (L 'extracting') ([double]$Matches[1]/[double]$Matches[2]) } }
    $p.WaitForExit(); if($p.ExitCode){ throw (L 'extract_fail' @(($te.Result -replace '^erreur : ',''))) }
-   [IO.File]::WriteAllText($marque,$cle); Remove-Item -LiteralPath $enCours -Force -ErrorAction SilentlyContinue
   }
   # [copie-0114] une extraction incomplete n est plus gardee comme bonne : sans cela, un nouvel essai ne refaisait rien et redonnait la meme erreur
   try{ $c=Controler $copie }catch{ [IO.File]::WriteAllText($enCours,'Archstone-v1'); [IO.File]::Delete($marque); throw }   # une copie refusee reste a Archstone : la prochaine image peut la remplacer
+  if(!$dejaExtrait){
+   [IO.File]::WriteAllText($marque,$cle)
+   Remove-Item -LiteralPath $enCours -Force -ErrorAction Stop
+  }
  }
  Dire 'preparation' (L 'preparing') 0
  $A=$c.app0; CopierCodeJeu $c $T

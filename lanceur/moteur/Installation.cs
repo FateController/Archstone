@@ -701,10 +701,12 @@ sealed partial class Fenetre : Form {
   async Task Installer(string c, bool dlss) {
     repriseShaders = false; occupe = true; bool rate = false; string nv = Path.Combine(Depart.Ecriture, "nvidia");
     if (dlss) try { DateTime der = DateTime.MinValue; await Task.Run(delegate { if (!Dlss.Pret(nv)) Dlss.Prendre(nv, delegate(double v) { if ((DateTime.Now - der).TotalMilliseconds > 120) { der = DateTime.Now; Dire(D("type", "etape", "etape", "dlss", "part", v)); } }); }); } catch (Exception x) { rate = true; Noter("dlss.txt", x); }
+    bool wasExtracted = UsingExtractedCopy();
     string r = await Suivre("-Source " + Q(c), true);
+    try { NoteActiveCopy(Fabrique("app0")); } catch (Exception x) { if (r == null) r = x.Message; }
     if (r == null) { using (Process q = Script(Q(M("Jouer.ps1")) + " -Preparer -Langue " + langue)) { q.OutputDataReceived += delegate { }; q.BeginOutputReadLine(); string er = await Task.Run(delegate { string t = q.StandardError.ReadToEnd(); q.WaitForExit(); return t; }); if (q.ExitCode != 0) r = er.Trim(); }   // reglages de depart ecrits tout de suite : le lanceur les montre
       if (r == null && dlss && !rate) try { Regler("{\"set\":{\"up\":\"2\"}}"); } catch (Exception x) { Noter("dlss.txt", x); } }
-    await FinirInstallation(r, rate, true);
+    await FinirInstallation(r, rate, true, wasExtracted);
   }
   internal static bool LotEnEchec(Dictionary<string, object> etat) {
     object lot, fini, ok, etape;
@@ -713,7 +715,7 @@ sealed partial class Fenetre : Form {
       && etat.TryGetValue("ok", out ok) && false.Equals(ok)
       && etat.TryGetValue("lotEnEchec", out lot) && true.Equals(lot);
   }
-  async Task FinirInstallation(string r, bool rate, bool automatique) {
+  async Task FinirInstallation(string r, bool rate, bool automatique, bool wasExtracted = false) {
     repriseShaders = false; dlssRate = rate;
     if (r == null) {
       for (;;) {
@@ -727,7 +729,7 @@ sealed partial class Fenetre : Form {
       }
     }
     if (r == null && raccourci) try { Raccourcis(); } catch (Exception x) { Noter("raccourci.txt", x); }
-    occupe = false; Dire(D("type", "fini", "ok", r == null, "texte", r, "sansdlss", rate, "secours", repriseShaders));
+    occupe = false; Dire(D("type", "fini", "ok", r == null, "texte", r, "ancienne", r == null ? PreviousCopyNotice(wasExtracted, langue.StartsWith("fr")) : null, "sansdlss", rate, "secours", repriseShaders));
   }
   // ---------------------------------------------------------------- partie
   async Task<Dictionary<string, object>> Jouer(bool aBlanc) {

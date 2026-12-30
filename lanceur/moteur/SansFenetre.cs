@@ -61,8 +61,18 @@ sealed partial class Fenetre {
       File.Delete(ActiveFlag);
     }
   }
+  static bool CompleteCopy { get { return File.Exists(Path.Combine(CopieExtraite, ".complet")) && !File.Exists(Path.Combine(CopieExtraite, ".extraction-en-cours")); } }
+  static bool UsingExtractedCopy() {
+    string app = Fabrique("app0");
+    return CompleteCopy && app != null && Lisible(app) && Dans(app, CopieExtraite);
+  }
+  static string PreviousCopyNotice(bool wasExtracted, bool fr) {
+    if (!wasExtracted || !CompleteCopy || UsingExtractedCopy()) return null;
+    return (fr ? "Le jeu utilise maintenant ton dossier. L’ancienne copie reste sur le disque dans " :
+      "The game now uses your folder. The previous copy still takes up disk space in ") + CopieExtraite;
+  }
   static void NoteActiveCopy(string app) {
-    if (app == null || !Lisible(app) || !File.Exists(Path.Combine(CopieExtraite, ".complet")) || !Dans(app, CopieExtraite)) { ClearActiveFlag(); return; }
+    if (app == null || !Lisible(app) || !CompleteCopy || !Dans(app, CopieExtraite)) { ClearActiveFlag(); return; }
     Directory.CreateDirectory(Path.GetDirectoryName(ActiveFlag));
     if (File.Exists(ActiveFlag) && !OwnFlag) throw new IOException(ActiveFlag);
     using (var file = new FileStream(ActiveFlag, FileMode.Create, FileAccess.Write))
@@ -72,7 +82,7 @@ sealed partial class Fenetre {
   static string FabriqueJson { get { return Path.Combine(Depart.Ecriture, @"jeu\fabrique.json"); } }
   static string Remettre(bool fr) {
     if (!File.Exists(DeCote) || File.Exists(FabriqueJson)) return null; string app = V(LireJson(DeCote), "app0") as string, r = null;
-    if (app != null && Lisible(app) && Directory.Exists(CopieExtraite) && Dans(app, CopieExtraite)) { if (!File.Exists(Path.Combine(CopieExtraite, ".complet"))) return null; }
+    if (app != null && Lisible(app) && Directory.Exists(CopieExtraite) && Dans(app, CopieExtraite)) { if (!CompleteCopy) return null; }
     if (r == null) { File.Move(DeCote, FabriqueJson); NoteActiveCopy(app); } return r;
   }
   // les vrais chemins, liens et noms courts resolus
@@ -91,6 +101,7 @@ sealed partial class Fenetre {
     try {
       NoteActiveCopy(Fabrique("app0"));   // le jeu actuel reste compte, meme si la suite echoue ou est arretee
       string r = null; if (string.IsNullOrEmpty(copie) || !File.Exists(copie) || !File.Exists(DeCote)) { r = Remettre(fr); if (r != null) return Echec(r); }   // une image choisie encore : son extraction continue
+      bool wasExtracted = UsingExtractedCopy();
       bool connue = string.IsNullOrEmpty(copie) || (MemeCopie(copie) && !File.Exists(copie) && !Directory.Exists(copie));
       if (connue) {
         string avant = Fabrique("source"); if (avant == null) return Echec((fr ? "Aucune copie du jeu n'est encore installée : choisis la tienne." : "No copy of the game is set up yet: choose yours.") + " (--prepare --game=<folder or file>)");
@@ -115,6 +126,8 @@ sealed partial class Fenetre {
         Avance(fin, fr ? "Réglages de départ" : "Choosing the starting settings"); r = PreparerJeu(lg); if (r != null) return Echec(r);
       }
       NoteActiveCopy(Fabrique("app0"));   // avant les shaders : ils sont longs, et souvent arretes
+      string notice = PreviousCopyNotice(wasExtracted, fr);
+      if (notice != null) Ecrire(UneLigne(notice));
       // les shaders : l'essentiel, ou tous les mondes si le joueur l'a coche. Un echec n'empeche pas de jouer : le jeu fabrique ce qui manque.
       Dictionary<string, object> s = LireJson(Don(@"shaders\static\installation-shaders.json"));
       if (s != null && V(s, "installationId") as string == Fabrique("installationId") && (!tout || true.Equals(V(s, "tout")))) { NoteActiveCopy(Fabrique("app0")); Avance(1, la ? "Already built" : ErrLang("ready", lg)); return 0; }
