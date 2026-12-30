@@ -53,16 +53,17 @@ sealed partial class Fenetre {
   // The manifest can advertise the extracted copy only for the active installation.
   // Never remove an old folder or its contents when the user changes source.
   static string ActiveFlag { get { return Don("archstone-extracted-v1.flag"); } }
+  static bool OwnFlag { get { string t = File.ReadAllText(ActiveFlag); return t == "" || t == "Archstone-v1"; } }   // vide : arret pendant l'ecriture
   static void ClearActiveFlag() {
     if (File.Exists(ActiveFlag)) {
-      if (File.ReadAllText(ActiveFlag) != "Archstone-v1") throw new IOException(ActiveFlag);
+      if (!OwnFlag) throw new IOException(ActiveFlag);
       File.Delete(ActiveFlag);
     }
   }
   static void NoteActiveCopy(string app) {
     if (app == null || !Lisible(app) || !File.Exists(Path.Combine(CopieExtraite, ".complet")) || !Dans(app, CopieExtraite)) { ClearActiveFlag(); return; }
     Directory.CreateDirectory(Path.GetDirectoryName(ActiveFlag));
-    if (File.Exists(ActiveFlag) && File.ReadAllText(ActiveFlag) != "Archstone-v1") throw new IOException(ActiveFlag);
+    if (File.Exists(ActiveFlag) && !OwnFlag) throw new IOException(ActiveFlag);
     using (var file = new FileStream(ActiveFlag, FileMode.Create, FileAccess.Write))
     using (var text = new StreamWriter(file)) text.Write("Archstone-v1");
   }
