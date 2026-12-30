@@ -25,6 +25,8 @@ $RepoFwd   = $RepoRoot -replace '\\','/'
 $Log       = Join-Path $BuildDir 'compile.log'
 [void](New-Item -ItemType Directory -Force $BuildDir)
 
+# The exit codes are checked below: a CMake warning on stderr must not stop Windows PowerShell 5.1.
+$ErrorActionPreference = 'Continue'
 
 "START $(Get-Date -f HH:mm:ss) moteur" | Out-File -Encoding utf8 $Log
 if (!(Test-Path "$BuildDir\build.ninja") -or (Get-Item "$SrcMoteur\CMakeLists.txt").LastWriteTime -gt (Get-Item "$BuildDir\build.ninja").LastWriteTime) {
