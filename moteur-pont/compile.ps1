@@ -25,6 +25,7 @@ $RepoFwd   = $RepoRoot -replace '\\','/'
 $Log       = Join-Path $BuildDir 'compile.log'
 [void](New-Item -ItemType Directory -Force $BuildDir)
 
+
 "START $(Get-Date -f HH:mm:ss) moteur" | Out-File -Encoding utf8 $Log
 if (!(Test-Path "$BuildDir\build.ninja") -or (Get-Item "$SrcMoteur\CMakeLists.txt").LastWriteTime -gt (Get-Item "$BuildDir\build.ninja").LastWriteTime) {
     & cmake.exe -DCMAKE_BUILD_TYPE=Release `
@@ -37,6 +38,7 @@ if (!(Test-Path "$BuildDir\build.ninja") -or (Get-Item "$SrcMoteur\CMakeLists.tx
         "-DCMAKE_SYSROOT=$M/ucrt64" `
         -DCMAKE_CXX_FLAGS=-stdlib=libstdc++ `
         -DCMAKE_C_FLAGS=-stdlib=libstdc++ `
+        -DCMAKE_EXE_LINKER_FLAGS=--rtlib=libgcc `
         -GNinja -S $SrcMoteur -B $BuildDir *>&1 | Out-File -Encoding utf8 (Join-Path $BuildDir 'configure.txt')
     "CONFIGURE=$LASTEXITCODE $(Get-Date -f HH:mm:ss)" | Out-File -Append -Encoding utf8 $Log
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
